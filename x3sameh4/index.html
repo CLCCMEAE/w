@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitSalles
-  Version : 1.1.15 - 30/11/2026
+  Version : 1.1.16 - 30/11/2026
   Description : réservation de salles, règles, validation et pages des agents.
 -->
 <head>
@@ -116,6 +116,21 @@
     .w-volet__contenu { flex: 1; min-width: 0; overflow-y: auto; padding: .75rem 1rem 1rem; display: flex; flex-direction: column; gap: 1.25rem; }
     .w-volet__tete { display: none; align-items: center; justify-content: space-between; gap: .5rem; }
     .s-pleine { width: 100%; justify-content: center; }
+    .s-aval-agent { margin: 0 0 1rem; padding: .75rem 1rem; border-left: 4px solid var(--border-plain-warning); background: var(--background-contrast-warning); color: var(--text-default-grey); }
+    .s-aval-agent__titre { margin: 0 0 .5rem; font-size: .9rem; font-weight: 700; }
+    .s-aval-agent__liste { list-style: none; margin: 0; padding: 0; }
+    .s-aval-agent__liste li { list-style: none; }
+    .s-aval-agent__liste li::marker { content: ''; }
+    .s-aval-agent__ligne { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .375rem 0; border-top: 1px solid var(--border-default-grey); }
+    .s-aval-agent__ligne:first-child { border-top: 0; }
+    .s-aval-agent__texte { flex: 1; min-width: 14rem; margin: 0; font-size: .875rem; overflow-wrap: break-word; }
+    .s-aval-agent__qui { display: block; font-size: .8125rem; color: var(--text-mention-grey); }
+    .s-pers__table { width: 100%; border-collapse: collapse; margin: .5rem 0 1rem; font-size: .875rem; }
+    .s-pers__table th, .s-pers__table td { text-align: left; padding: .5rem; border-bottom: 1px solid var(--border-default-grey); vertical-align: top; }
+    .s-pers__nom { display: block; font-weight: 700; color: var(--text-title-grey); overflow-wrap: break-word; }
+    .s-pers__role { min-width: 9rem; font-size: .875rem; margin: 0; }
+    .s-pers--inactif { color: var(--text-mention-grey); }
+    .s-pers__ajout { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem 1rem; }
     .w-volet__titre { margin: 0; font-size: .875rem; font-weight: 700; color: var(--text-title-grey); }
     .w-volet__bloc { display: flex; flex-direction: column; gap: .75rem; }
     .w-volet__bloc .fr-input, .w-volet__bloc .fr-select { width: 100%; }
@@ -1198,7 +1213,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.1.15';
+var VERSION_WIDGET = '1.1.16';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -4543,6 +4558,7 @@ var AIDE_AGENTS = {
         { q: 'Ma réservation est « En attente » : pourquoi ?', r: 'La salle ou la réservation demande une validation, selon les règles du poste. Le gestionnaire la valide ou la refuse : le statut change sur cette page.' },
         { q: 'Comment annuler une réservation ?', r: 'Ouvrez-la, puis « Annuler la réservation ». La salle redevient libre sur ce créneau.' },
         { q: 'Une salle n\'apparaît pas.', r: 'Seules les salles ouvertes à la réservation sont proposées. Pour une autre salle, adressez-vous au gestionnaire des salles.' },
+        { q: 'Je suis valideur : où valider ?', r: 'En haut de cette page, le bloc « À valider » liste les réservations qui attendent : « Valider » ou « Refuser ». Il n\'apparaît que pour les valideurs, quand une réservation attend.' },
         { q: 'Je réserve pour quelqu\'un d\'autre.', r: 'Si le poste l\'a prévu, le panneau de réservation propose « Pour quelqu\'un d\'autre » : indiquez le nom de la personne.' }
     ]
 };
@@ -7937,6 +7953,7 @@ function rendrePlan(zone) {
         bouton('Recherche et filtres', 'secondaire', 'filter-line', function () { ouvrirVoletMobile(true); }, { petit: true, id: 'pVoletMobile', classe: 'w-volet-mobile', attrs: { 'aria-controls': 'pVolet', 'aria-expanded': etat.voletMobile ? 'true' : 'false' } })
     ]));
     principal.appendChild(barreOutils());
+    principal.appendChild(creer('div', { id: 'pAValiderAgent' }));
     if (c.description && c.description !== 'Les salles du service, leur capacité et leurs équipements, et les réservations : qui a réservé quelle salle, quand, et où en est la demande.' && MODELES.every(function (m) { return m.description !== c.description; })) {
         principal.appendChild(creer('p', { classe: 'w-explication c-description', texte: c.description }));
     }
@@ -8003,6 +8020,7 @@ function majPrincipal() {
         p.textContent = (c.name || 'Planning') + ' · ' + pluriel(visibles.length, 'réservation') + (res.s !== null ? ' · ' + textePeriode(res.s, res.e) : '') + ' · Imprimé le ' + texteMur(aujourdhuiMur(fuseauDoc()), false);
     }
     majCompteurs([]);
+    majAValiderAgent();
     dessinerLegende();
     var notes = document.getElementById('pNotes');
     if (notes) {
@@ -10376,6 +10394,8 @@ function modeleBarreAcl(table) {
 }
 function blocDroits() {
     var c = etat.config || (etat.brouillon && etat.brouillon.cfg) || {};
+    var tp = tablePersonnes();
+    var valideur = 'user.Personne.ROLE_SALLES == "' + ROLE_VALIDEUR_SALLES + '" and user.Personne.INACTIF != True';
     var nomRes = c.table ? libelleTable(c.table) : 'des réservations';
     var ts = tableSalles(c);
     var nomSalles = ts ? libelleTable(ts) : 'des salles';
@@ -10395,10 +10415,14 @@ function blocDroits() {
             { condition: 'rec.CLE == "' + CLE_ACCES_PARAMETRAGE + '"' + duW, droits: tout(false) },
             { condition: centrale ? 'rec.WIDGET == "' + NOM_WIDGET + '" or newRec.WIDGET == "' + NOM_WIDGET + '"' : 'user.Access != OWNER', droits: { R: true, U: false, C: false, D: false } },
             { note: 'laisser sans réglage' }] }], 'aAclB') },
+        tp ? { titre: 'Reconnaître chaque personne', texte: 'Bouton « Ajouter des propriétés d\'utilisateur ». Nom : Personne. Table : ' + libelleTable(tp) + '. Colonne de la table : EMAIL. Attribut de l\'utilisateur : user.Email. Si un autre widget de la série l\'a déjà créée, ne la recréez pas.' } : null,
+        tp ? { titre: 'Les personnes', texte: 'Tout le monde voit les noms, pour reconnaître chacun. Le service, le rôle et la case « inactif » ne sont changés que par les propriétaires : sinon un agent pourrait se déclarer valideur. Si un autre widget de la série a déjà posé ces règles, ajoutez seulement ROLE_SALLES à la ligne du service et des rôles.', modele: modeleAcl(libelleTable(tp), [
+            { colonnes: 'SERVICE, ROLE_SALLES, INACTIF', regles: [proprio, { droits: { R: true, U: false } }] },
+            { colonnes: 'Toutes', regles: [proprio, { condition: 'rec.CREE_PAR == user.Email and not rec.EMAIL', droits: tout(true), note: 'ligne provisoire' }, { condition: 'rec.EMAIL == user.Email or rec.CREE_PAR == user.Email', droits: { R: true, U: true, C: true, D: false } }, { droits: { R: true, U: false, C: true, D: false } }] }], 'aAclP') } : null,
         { titre: 'Les salles', texte: 'Tout le monde voit les salles ; seuls les propriétaires les modifient.', modele: modeleAcl(nomSalles, [{ colonnes: 'Toutes', regles: [proprio, { droits: { R: true, U: false, C: false, D: false } }] }], 'aAclS') },
         { titre: 'Les réservations', texte: 'Chacun crée et modifie ses propres réservations, voit celles des autres sans pouvoir les modifier, et personne ne supprime (on annule). Le second bloc est une règle de colonnes : menu « ⋯ » du bloc de la table, « Ajouter une règle de colonne », puis choisissez les colonnes.', modele: modeleAcl(nomRes, [
-            { colonnes: 'Toutes', regles: [proprio, { condition: 'rec.CREE_PAR == user.Email', droits: { R: true, U: true, C: true, D: false } }, { droits: { R: true, U: false, C: true, D: false } }] },
-            { colonnes: colonnesStatut, regles: [{ condition: 'user.Access in [OWNER]', droits: { R: true, U: true } }, { condition: 'newRec.' + colStat + ' in ["' + (sv.annulee || 'Annulée') + '", "' + (sv.attente || 'En attente') + '"]', droits: { R: true, U: true } }, { droits: { R: true, U: false } }] }
+            { colonnes: 'Toutes', regles: [proprio].concat(tp ? [{ condition: valideur, droits: { R: true, U: true, C: true, D: false }, note: 'valideurs' }] : []).concat([{ condition: 'rec.CREE_PAR == user.Email', droits: { R: true, U: true, C: true, D: false } }, { droits: { R: true, U: false, C: true, D: false } }]) },
+            { colonnes: colonnesStatut, regles: [{ condition: 'user.Access in [OWNER]', droits: { R: true, U: true } }].concat(tp ? [{ condition: valideur, droits: { R: true, U: true }, note: 'valideurs' }] : []).concat([{ condition: 'newRec.' + colStat + ' in ["' + (sv.annulee || 'Annulée') + '", "' + (sv.attente || 'En attente') + '"]', droits: { R: true, U: true } }, { droits: { R: true, U: false } }]) }
         ], 'aAclR') },
         tableAccesSalles() ? { titre: 'Les demandes d\'accès', texte: 'Seuls les propriétaires les lisent. La deuxième ligne laisse le formulaire publié créer une réponse, sans rien pouvoir lire.', modele: modeleAcl(libelleTable(tableAccesSalles()), [{ colonnes: 'Toutes', regles: [proprio, { condition: 'user.ShareRef is not None', droits: { R: false, U: false, C: true, D: false } }, { droits: tout(false) }] }], 'aAclQ') } : null,
         { titre: 'Enregistrer', texte: 'Cliquez sur le bouton « Enregistrer », en haut à gauche des Permissions avancées. Il devient gris et affiche « Enregistré » : c\'est le seul signe que vos règles sont prises en compte. Si vous quittez la page avant, toutes les règles posées sont perdues, sans avertissement.', modele: creer('p', { classe: 's-acl__enregistrer' }, [creer('span', { classe: 's-acl__btn', texte: 'Enregistrer' }), ' devient ', creer('span', { classe: 's-acl__btn s-acl__btn--fait', texte: 'Enregistré' })]) },
@@ -10624,6 +10648,7 @@ function etapeGeneral(partie) {
     ]);
     var pages = pagesDuPlan(etat.cleConfig);
     var aAgents = pages.some(function (x) { return !etat.copies[x].gestion; });
+    var pageAgentsDoc = Object.keys(etat.copies || {}).filter(function (x) { return etat.copies[x].consultation && !etat.copies[x].admin && !etat.copies[x].gestion && etat.nomsPages && etat.nomsPages[x]; })[0] || null;
     var lst = creer('ul', { classe: 'w-pages-liste' });
     pages.forEach(function (x, k) {
         var nomP = etat.nomsPages[x];
@@ -10643,8 +10668,9 @@ function etapeGeneral(partie) {
         col3 = creer('section', { classe: 'w-section', attrs: { 'aria-labelledby': 'aSecConsult' } }, [
             creer('div', { classe: 'w-champ-aide w-opt' }, [creer('h3', { classe: 'w-c3__titre', id: 'aSecConsult', texte: 'Page des utilisateurs' })]),
             lst.childNodes.length ? lst : null,
-            aAgents ? null : avantPublication(c),
-            aAgents ? null : bouton('Publier la page « Réserver une salle »', null, 'send-plane-line', function () { return creerPageConsultation('🚪 Réserver une salle', JSON.stringify(pageValide({ consultation: true, plans: [etat.cleConfig], titre: 'Réserver une salle', vue: 'jour', ajouter: true, modifier: true, exporter: false })), etat.cleConfig); }, { petit: true, id: 'aPageAgents', classe: 's-gen-bouton' }),
+            !aAgents && pageAgentsDoc ? creer('p', { classe: 'w-texte' }, ['Une seule page pour les agents : « ', creer('strong', { texte: etat.nomsPages[pageAgentsDoc] }), ' ». Pour y montrer ce planning, modifiez-la (crayon) et cochez ce planning.']) : null,
+            aAgents || pageAgentsDoc ? null : avantPublication(c),
+            aAgents || pageAgentsDoc ? null : bouton('Publier la page « Réserver une salle »', null, 'send-plane-line', function () { return creerPageConsultation('🚪 Réserver une salle', JSON.stringify(pageValide({ consultation: true, plans: [etat.cleConfig], titre: 'Réserver une salle', vue: 'jour', ajouter: true, modifier: true, exporter: false })), etat.cleConfig); }, { petit: true, id: 'aPageAgents', classe: 's-gen-bouton' }),
             creer('p', { classe: 'w-mention fr-mt-2w', texte: 'Qui voit chaque page se règle dans les droits du document.' })
         ]);
     }
@@ -10655,7 +10681,7 @@ function etapeGeneral(partie) {
         return creer('div', { classe: 'w-general' }, [creer('p', { classe: 'w-texte', texte: 'Publier crée une page dans le document : « Réserver une salle », pour les agents, et si vous le souhaitez une page pour les gestionnaires, qui valident, refusent ou annulent. Ils y voient le planning sans le paramétrage.' }), grilleParam([[col3, blocFormulaireAcces()]], '2-1')]);
     }
     if (partie === 'droits') {
-        return creer('div', { classe: 'w-general' }, [grilleParam([[col2]], '2-1')]);
+        return creer('div', { classe: 'w-general' }, [grilleParam([[col2]], '2-1'), sectionPersonnesSalles()]);
     }
     return creer('div', { classe: 'w-general' }, [grilleParam([[col1], [col2], [col3]], '1-1-1')]);
 }
@@ -11118,6 +11144,249 @@ var _promesseAcces = new Promise(function (ok) { _accesRecu = ok; });
 function accesComplet() { return !etat.niveauAcces || etat.niveauAcces === 'full'; }
 function accesRefuse() { return etat.niveauAcces === 'none' || etat.niveauAcces === 'read table'; }
 function attendreAcces() { return Promise.race([_promesseAcces, new Promise(function (ok) { setTimeout(ok, 3000); })]); }
+var TITRE_PERSONNES = '👥 PERSONNES DU POSTE ⚡', ROLES_SALLES = ['Agent', 'Valideur'], ROLE_VALIDEUR_SALLES = 'Valideur';
+var COLONNES_PERSONNES = [{ id: 'PRENOM', type: 'Text', label: 'PRÉNOM' }, { id: 'NOM', type: 'Text', label: 'NOM' }, { id: 'EMAIL', type: 'Text', label: 'ADRESSE E-MAIL PROFESSIONNELLE' },
+    { id: 'SERVICE', type: 'Choice', label: 'SERVICE' }, { id: 'ROLE_SALLES', type: 'Choice', label: 'RÔLE SALLES' }, { id: 'INACTIF', type: 'Bool', label: 'INACTIF' }, { id: 'CONNEXION', type: 'Text', label: 'CONNEXION' }];
+var DESCRIPTIONS_PERSONNES = { PRENOM: 'Prénom de la personne.', NOM: 'Nom de famille de la personne.', EMAIL: 'Adresse avec laquelle la personne se connecte au document.', SERVICE: 'Service de la personne.',
+    ROLE_SALLES: 'Agent ou Valideur, dans WuitSalles : le valideur valide les réservations des salles qui le demandent.', INACTIF: 'Coché : la personne ne peut plus rien demander ni valider.', CONNEXION: 'Identifiant technique de connexion, rempli par les widgets. Ne pas modifier.' };
+function tablePersonnes() {
+    return Object.keys(etat.meta.tables || {}).filter(function (t) { return /^PERSONNES_DU_POSTE/i.test(t) && infoColonne(t, 'EMAIL'); }).sort(function (a, b) { return a.length - b.length; })[0] || null;
+}
+async function assurerPersonnes() {
+    if (etat.niveauAcces !== 'full' || !estConsoleAdmin()) {
+        return tablePersonnes();
+    }
+    var t = tablePersonnes();
+    try {
+        if (!t) {
+            var cols = COLONNES_PERSONNES.map(function (c) { return c.id === 'ROLE_SALLES' ? Object.assign({}, c, { widgetOptions: { choices: ROLES_SALLES } }) : c; }).concat(COLONNES_META);
+            var tids = await creerTables([{ id: 'PERSONNES_DU_POSTE', colonnes: cols }]);
+            await chargerMeta();
+            await renommerTables([[tids[0], TITRE_PERSONNES]]);
+            await chargerMeta();
+            t = tablePersonnes();
+        }
+        if (!t) {
+            return null;
+        }
+        var act = [];
+        COLONNES_PERSONNES.forEach(function (c) {
+            if (!infoColonne(t, c.id)) {
+                act.push(['AddColumn', t, c.id, { type: c.type, label: c.label, description: DESCRIPTIONS_PERSONNES[c.id] || '', widgetOptions: c.id === 'ROLE_SALLES' ? JSON.stringify({ choices: ROLES_SALLES }) : '' }]);
+            }
+        });
+        if (act.length) {
+            await agir(act);
+            await chargerMeta();
+        }
+        if (infoColonne(t, 'VALIDE_SALLES') && infoColonne(t, 'ROLE_SALLES')) {
+            var d0 = await lireTable(t);
+            var ids = (d0.id || []).filter(function (x, i) { return d0.VALIDE_SALLES[i] === true && !d0.ROLE_SALLES[i]; });
+            if (ids.length) {
+                await agir([['BulkUpdateRecord', t, ids, { ROLE_SALLES: ids.map(function () { return ROLE_VALIDEUR_SALLES; }) }]]);
+            }
+        }
+    }
+    catch (e) {
+        logSecurite('INFO', 'Liste des personnes non préparée', e);
+    }
+    return tablePersonnes();
+}
+function contenuJeton(jeton) {
+    var p = String(jeton || '').split('.')[1];
+    if (!p) {
+        return null;
+    }
+    p = p.replace(/-/g, '+').replace(/_/g, '/');
+    while (p.length % 4) {
+        p += '=';
+    }
+    var bin = atob(p);
+    var octets = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) {
+        octets[i] = bin.charCodeAt(i);
+    }
+    return JSON.parse(new TextDecoder().decode(octets));
+}
+async function idConnexion() {
+    try {
+        var j = await gristAvecTimeout(grist.docApi.getAccessToken({ readOnly: true }), 10000);
+        var c = contenuJeton(j && j.token);
+        var u = c ? c.userId : null;
+        if ((typeof u === 'number' || typeof u === 'string') && String(u).length && String(u).length < 40) {
+            return 'u' + String(u);
+        }
+    }
+    catch (e) {
+        logSecurite('INFO', 'Identifiant de connexion non lu dans le jeton', e);
+    }
+    return '';
+}
+function personnesDe(d) {
+    return (d.id || []).map(function (id, i) {
+        return { id: id, prenom: String(colonneDe(d, 'PRENOM', i) || '').slice(0, 80), nom: String(colonneDe(d, 'NOM', i) || '').slice(0, 80), email: String(colonneDe(d, 'EMAIL', i) || '').trim().toLowerCase().slice(0, 200),
+            service: String(colonneDe(d, 'SERVICE', i) || '').slice(0, 80), role: colonneDe(d, 'ROLE_SALLES', i) === ROLE_VALIDEUR_SALLES ? ROLE_VALIDEUR_SALLES : 'Agent', actif: colonneDe(d, 'INACTIF', i) !== true,
+            connexion: String(colonneDe(d, 'CONNEXION', i) || ''), creePar: String(colonneDe(d, 'CREE_PAR', i) || '').trim().toLowerCase() };
+    });
+}
+function nomDepuisAdresse(email) {
+    var local = String(email || '').split('@')[0].replace(/-ext$/i, '');
+    var morceaux = local.split(/[._]/).filter(Boolean);
+    var maj = function (m) { return m.split('-').map(function (x) { return x.charAt(0).toUpperCase() + x.slice(1).toLowerCase(); }).join('-'); };
+    if (morceaux.length >= 2) {
+        return { prenom: maj(morceaux[0]), nom: morceaux.slice(1).map(maj).join(' ').toUpperCase() };
+    }
+    return { prenom: '', nom: local ? maj(local).toUpperCase() : '' };
+}
+async function identifierPersonne() {
+    etat.moi = null;
+    etat.personnes = [];
+    var t = await assurerPersonnes();
+    if (!t) {
+        return;
+    }
+    try {
+        etat.personnes = personnesDe(await lireTable(t));
+        var cx = await idConnexion();
+        if (cx) {
+            etat.moi = etat.personnes.filter(function (p) { return p.connexion === cx; })[0] || null;
+            if (etat.moi) {
+                return;
+            }
+        }
+        try {
+            var m = JSON.parse(window.localStorage.getItem(cleStockage('moi')) || 'null');
+            var p0 = m && typeof m.id === 'number' ? etat.personnes.filter(function (p) { return p.id === m.id; })[0] : null;
+            if (p0 && p0.email && p0.email === String(m.email || '')) {
+                etat.moi = p0;
+                return;
+            }
+        }
+        catch (eL) {
+            logSecurite('INFO', 'Personne non retrouvée par le navigateur', eL);
+        }
+        if (!accesComplet() || !infoColonne(t, 'CREE_PAR')) {
+            return;
+        }
+        var r = await agir([['AddRecord', t, null, {}]]);
+        var nouvel = r && r.retValues ? r.retValues[0] : null;
+        if (typeof nouvel !== 'number') {
+            return;
+        }
+        var d = personnesDe(await lireTable(t));
+        var ligne = d.filter(function (p) { return p.id === nouvel; })[0];
+        var email = ligne ? ligne.creePar : '';
+        if (!email) {
+            await agir([['RemoveRecord', t, nouvel]]);
+            return;
+        }
+        var deja = d.filter(function (p) { return p.id !== nouvel && p.email === email; })[0];
+        if (deja) {
+            await agir([['RemoveRecord', t, nouvel], ['UpdateRecord', t, deja.id, { CONNEXION: cx }]]);
+            deja.connexion = cx;
+            etat.moi = deja;
+        }
+        else {
+            var n = nomDepuisAdresse(email);
+            await agir([['UpdateRecord', t, nouvel, { EMAIL: email, PRENOM: n.prenom, NOM: n.nom, CONNEXION: cx }]]);
+            etat.moi = Object.assign(ligne, { email: email, prenom: n.prenom, nom: n.nom, role: 'Agent', actif: true, connexion: cx });
+        }
+        etat.personnes = d.filter(function (p) { return p.id !== nouvel && p.id !== etat.moi.id; }).concat([etat.moi]);
+        try {
+            window.localStorage.setItem(cleStockage('moi'), JSON.stringify({ id: etat.moi.id, email: etat.moi.email }));
+        }
+        catch (eS) {
+            logSecurite('INFO', 'Personne non retenue par le navigateur', eS);
+        }
+    }
+    catch (e) {
+        logSecurite('AVERTISSEMENT', 'Personne connectée non reconnue', e);
+    }
+}
+function sectionPersonnesSalles() {
+    var t = tablePersonnes();
+    var sec = creer('section', { classe: 'w-section s-pers', attrs: { 'aria-labelledby': 'aSecPers' } }, [creer('div', { classe: 'w-champ-aide w-opt' }, [creer('h3', { classe: 'w-c3__titre', id: 'aSecPers', texte: 'Les personnes et les valideurs' })]),
+        creer('p', { classe: 'w-texte' }, ['Les valideurs valident les réservations des salles qui le demandent, depuis la page « Réserver une salle ». La liste est celle de ', creer('strong', { texte: t ? libelleTable(t) : TITRE_PERSONNES }), ', commune aux widgets de la série.'])]);
+    if (!t) {
+        sec.appendChild(creer('p', { classe: 'w-mention', texte: 'La liste sera créée à la prochaine ouverture de cette page, avec l\'accès complet au document.' }));
+        return sec;
+    }
+    var tb = creer('tbody');
+    var ajouterLigne = function (p, k) {
+        var s1 = creer('select', { classe: 'fr-select s-pers__role', id: 'aPersRole' + k, attrs: { 'aria-label': 'Rôle de ' + nomPersonneSalles(p) } }, ROLES_SALLES.map(function (r) { var o = creer('option', { texte: r, attrs: { value: r } }); o.selected = r === p.role; return o; }));
+        s1.disabled = !p.actif || etat.niveauAcces !== 'full';
+        s1.addEventListener('change', function () { relayer(changerRoleSalles(p, s1.value), 'Rôle'); });
+        tb.appendChild(creer('tr', { classe: p.actif ? '' : 's-pers--inactif' }, [creer('th', { attrs: { scope: 'row' } }, [creer('span', { classe: 's-pers__nom', texte: nomPersonneSalles(p) }), creer('span', { classe: 'w-mention', texte: [p.actif ? p.service : 'Inactive', p.email].filter(Boolean).join(' · ') })]), creer('td', {}, [s1])]));
+    };
+    (etat.personnes || []).slice().sort(function (a, b) { return nomPersonneSalles(a).localeCompare(nomPersonneSalles(b), 'fr'); }).forEach(ajouterLigne);
+    if (!tb.childNodes.length) {
+        tb.appendChild(creer('tr', {}, [creer('td', { classe: 'w-mention', texte: 'Aucune personne pour le moment.', attrs: { colspan: '2' } })]));
+    }
+    sec.appendChild(creer('table', { classe: 's-pers__table' }, [creer('caption', { classe: 'fr-sr-only', texte: 'Les personnes et leur rôle dans WuitSalles' }),
+        creer('thead', {}, [creer('tr', {}, [creer('th', { attrs: { scope: 'col' }, texte: 'Personne' }), creer('th', { attrs: { scope: 'col' }, texte: 'Rôle' })])]), tb]));
+    var email = saisie('aPersEmail', '', { type: 'email', indice: 'prenom.nom@exemple.fr' });
+    email.setAttribute('maxlength', '200');
+    sec.appendChild(creer('div', { classe: 's-pers__ajout' }, [groupeChamp('Ajouter une personne', email, 'Son adresse professionnelle. Ajoutez-la aussi dans « Partager » et prévenez-la vous-même.'),
+        bouton('Ajouter', 'secondaire', 'add-line', function () { return ajouterPersonneSalles(email.value); }, { petit: true, id: 'aPersAjout', desactive: etat.niveauAcces !== 'full' })]));
+    return sec;
+}
+function nomPersonneSalles(p) { return [p.prenom, String(p.nom || '').toUpperCase()].filter(Boolean).join(' ') || p.email || 'Sans nom'; }
+async function changerRoleSalles(p, role) {
+    try {
+        await agir([['UpdateRecord', tablePersonnes(), p.id, { ROLE_SALLES: role }]]);
+        p.role = role;
+        afficherSucces(nomPersonneSalles(p) + ' : ' + role + '.');
+    }
+    catch (e) {
+        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de changer les rôles.' : 'Le rôle n\'a pas été enregistré. Réessayez.', e);
+    }
+}
+async function ajouterPersonneSalles(adresse) {
+    var email = String(adresse || '').trim().toLowerCase();
+    if (!/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(email) || email.length > 200) {
+        afficherErreur('Indiquez une adresse valide.');
+        return;
+    }
+    if ((etat.personnes || []).some(function (p) { return p.email === email; })) {
+        afficherErreur('Cette adresse est déjà dans la liste.');
+        return;
+    }
+    var n = nomDepuisAdresse(email);
+    try {
+        await agir([['AddRecord', tablePersonnes(), null, { EMAIL: email, PRENOM: n.prenom, NOM: n.nom, ROLE_SALLES: 'Agent' }]]);
+        etat.personnes = personnesDe(await lireTable(tablePersonnes()));
+        redessinerEtape('aPersEmail');
+        afficherSucces(email + ' est ajoutée. Ajoutez aussi son adresse dans « Partager » et prévenez-la vous-même.');
+    }
+    catch (e) {
+        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier la liste.' : 'La personne n\'a pas été ajoutée. Réessayez.', e);
+    }
+}
+function estValideurSalles() { return !!(etat.moi && etat.moi.actif && etat.moi.role === ROLE_VALIDEUR_SALLES); }
+function majAValiderAgent() {
+    var z = document.getElementById('pAValiderAgent');
+    if (!z) {
+        return;
+    }
+    vider(z);
+    if (!etat.page || estPageGestion() || !(estValideurSalles() || etat.peutParametrer)) {
+        return;
+    }
+    var l = demandesAValider();
+    if (!l.length) {
+        return;
+    }
+    var sv = statutsDe(etat.config);
+    z.appendChild(creer('section', { classe: 's-aval-agent', attrs: { 'aria-labelledby': 'pAValT' } }, [creer('h3', { classe: 's-aval-agent__titre', id: 'pAValT', texte: 'À valider (' + l.length + ')' }),
+        creer('ul', { classe: 's-aval-agent__liste' }, l.slice(0, 30).map(function (it, k) {
+            var sl = salleParCle(it.couloirs[0]);
+            var qui = texteValeur(it, etat.config.colDemandeur);
+            return creer('li', { classe: 's-aval-agent__ligne' }, [creer('p', { classe: 's-aval-agent__texte' }, [creer('strong', { texte: (sl ? sl.nom + ' · ' : '') + majusculeInitiale(texteJourCourt(Math.floor(it.s / JOUR) * JOUR)) + ', ' + texteHeureMur(it.s) + ' - ' + texteHeureMur(it.e) }),
+                    creer('span', { classe: 's-aval-agent__qui', texte: [it.titre, qui].filter(Boolean).join(' · ') })]),
+                bouton('Valider', null, null, function () { return changerStatut(it, sv.validee, 'validee'); }, { petit: true, id: 'pAvOui' + k, aria: 'Valider la réservation ' + it.titre }),
+                bouton('Refuser', 'tertiaire', null, function () { return changerStatut(it, sv.refusee, 'refusee'); }, { petit: true, id: 'pAvNon' + k, aria: 'Refuser la réservation ' + it.titre })]);
+        }))]));
+}
 var ANCIENS_TITRES_SALLES = { '🚪 Salles': '🚪 SALLES WUITSALLES ⚡', '🚪 SALLES ⚡': '🚪 SALLES WUITSALLES ⚡',
     '🚪 Réservations des salles': '📅 RÉSERVATIONS WUITSALLES ⚡', '🚪 RÉSERVATIONS DES SALLES ⚡': '📅 RÉSERVATIONS WUITSALLES ⚡' };
 function tablesAMigrer() {
@@ -11141,6 +11410,7 @@ var DESCRIPTIONS_SALLES = [
     { titre: '📝 DEMANDES D\'ACCÈS WUITSALLES ⚡', table: 'Demandes d\'accès envoyées par le formulaire : une ligne par demande, traitée par les propriétaires du document. Créée par WuitSalles.',
         colonnes: { EMAIL: 'Adresse professionnelle de la personne qui demande l\'accès.', STATUT: 'À traiter, Acceptée ou Refusée.', MOTIF: 'Motif donné en cas de refus.' } }
 ];
+DESCRIPTIONS_SALLES.push({ titre: TITRE_PERSONNES, table: 'Personnes du poste qui utilisent les outils de la série : une ligne par personne, avec son service et ses rôles.', colonnes: DESCRIPTIONS_PERSONNES });
 var DESCRIPTIONS_META = { CREE_LE: 'Date de création de la ligne, posée automatiquement.', CREE_PAR: 'Personne qui a créé la ligne, posée automatiquement.',
     MODIFIE_LE: 'Date de la dernière modification, posée automatiquement.', MODIFIE_PAR: 'Personne qui a fait la dernière modification, posée automatiquement.' };
 async function poserDescriptionsSalles() {
@@ -16963,6 +17233,8 @@ async function initialiser() {
         if (!etat.page) {
             relayer(poserDescriptionsSalles(), 'Descriptions des tables');
         }
+        await identifierPersonne();
+        majAValiderAgent();
         relayer(chargerLogo(), 'Chargement du logo impossible');
         masquerLoader();
     }
