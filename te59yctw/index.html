@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitFAQ
-  Version : 1.0.5 - 24/11/2026
+  Version : 1.0.6 - 24/11/2026
   Description : foire aux questions, avec questions des utilisateurs et réponses.
 -->
 <head>
@@ -487,7 +487,7 @@ body {margin:0;font-family:"Marianne",Arial,sans-serif;background:var(--backgrou
   </div>
 </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.0.5';
+var VERSION_WIDGET = '1.0.6';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -1175,7 +1175,7 @@ function appliquerModePage() {
     var cons = !!_cfgPage;
     var bt = $('bandeauTitre');
     if (bt) {
-        bt.textContent = cons && _cfgPage.titre ? _cfgPage.titre : '❓ WuitFAQ';
+        bt.textContent = _nomPage || (cons && _cfgPage.titre ? _cfgPage.titre : '❓ WuitFAQ');
     }
     var aideBtn = $('bandeauAide');
     if (aideBtn) {
@@ -1330,6 +1330,20 @@ function refCentrale(meta) {
         }
     }
     return null;
+}
+var _nomPage = null;
+async function lireNomPage() {
+    _nomPage = '';
+    try {
+        var d = await grist.docApi.fetchTable('_grist_Views_section');
+        var v = await grist.docApi.fetchTable('_grist_Views');
+        var vue = _badge && _pages[_badge] ? vueDuBadge(d, _badge) : vueDeCetteConsole(d);
+        var k = vue ? v.id.indexOf(vue) : -1;
+        _nomPage = k !== -1 ? String((v.name || [])[k] || '').split('🔔').join('').replace(/\s+/g, ' ').trim() : '';
+    }
+    catch (e) {
+        logSecurite('INFO', 'Nom de la page non lu', e);
+    }
 }
 async function majPages() {
     _pageProtegee = false;
@@ -2655,6 +2669,9 @@ async function refreshFaq(silent) {
             bascAlerte.checked = alertePage;
         appliquerAccesAdmin();
         appliquerModePage();
+        if (_nomPage === null) {
+            relayer(lireNomPage().then(appliquerModePage), 'Nom de la page');
+        }
         renderConsultation();
         _faqChargee = true;
         if (alertePage) {
