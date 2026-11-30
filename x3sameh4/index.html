@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitSalles
-  Version : 1.1.17 - 30/11/2026
+  Version : 1.1.18 - 30/11/2026
   Description : réservation de salles, règles, validation et pages des agents.
 -->
 <head>
@@ -1213,7 +1213,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.1.17';
+var VERSION_WIDGET = '1.1.18';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -1323,6 +1323,7 @@ var ID_BIBLIO = 'BIBLIOTHEQUE_WUITSALLES';
 var ID_CENTRALE = 'BIBLIOTHEQUE_CENTRALE';
 var LABEL_CENTRALE = '📦 BIBLIOTHÈQUE CENTRALE ⚡';
 var CLE_CONFIG = 'CONFIG';
+var ID_TRAITEMENT = 'TRAITEMENT_WUITSALLES', TITRE_TRAITEMENT = '🔑 TRAITEMENT WUITSALLES ⚡', NOM_PAGE_TRAITEMENT = '📥 Traiter les réservations';
 var CLE_COPIE = 'COPIE', ID_OWNER = 'ADMIN_ONLY', ID_OWNER_ANCIEN = 'OWNER_ONLY', TITRE_OWNER = '❌ ADMIN ONLY ⚡', TITRE_DEFAUT = '🚪 WuitSalles';
 var FENETRES_PAGE = [{ valeur: '', libelle: 'Toutes les dates' }, { valeur: 'avenir', libelle: 'À partir d\'aujourd\'hui' }, { valeur: 'j30', libelle: 'Depuis 30 jours' },
     { valeur: 'm3', libelle: 'Depuis 3 mois' }, { valeur: 'annee', libelle: 'Cette année' }];
@@ -1547,6 +1548,82 @@ async function creerTableOwner() {
     }
     await chargerMeta();
     return trouverOwner();
+}
+function trouverTraitement() {
+    return Object.keys(etat.meta.tables).filter(function (t) { return t.toUpperCase().replace(/_+$/, '').indexOf(ID_TRAITEMENT) === 0; })[0] || null;
+}
+function titreTraitement() { var t = etat.meta && etat.meta.tables ? trouverTraitement() : null; return t ? libelleTable(t) : TITRE_TRAITEMENT; }
+async function creerTableTraitement() {
+    var tids = await creerTables([{ id: ID_TRAITEMENT, colonnes: [{ id: 'INFO', type: 'Text', label: 'INFO' }] }]);
+    var noms = await renommerTables([[tids[0], TITRE_TRAITEMENT]]);
+    var tid = noms[tids[0]] || tids[0];
+    var m = etat.meta.tables[tid];
+    if (m && m.rawViewSectionRef) {
+        try {
+            await agir([['UpdateRecord', '_grist_Views_section', m.rawViewSectionRef, { description: 'Protection de la page de traitement des réservations : une vue de cette table posée sur la page la cache aux personnes qui ne peuvent pas lire la table. Ses règles d\'accès la réservent aux propriétaires et aux valideurs. Ne pas supprimer.' }]]);
+        }
+        catch (eT) {
+            logSecurite('INFO', 'Description non posée sur ' + tid, eT);
+        }
+    }
+    await chargerMeta();
+    return trouverTraitement();
+}
+function validationPrevue(c) {
+    if (!c) {
+        return false;
+    }
+    var r = reglesDe(c);
+    return r.validation !== 'jamais' || !!r.validationPersonnes || !!r.validationDuree || !!r.validationRepetees;
+}
+function pagesTraitement(cle) {
+    return Object.keys(etat.copies || {}).filter(function (x) { return etat.copies[x].gestion && (etat.copies[x].plans || []).indexOf(cle) !== -1 && etat.nomsPages && etat.nomsPages[x]; });
+}
+async function protegerTraitement(vue) {
+    var o = trouverTraitement() || await creerTableTraitement();
+    var ref = o && etat.meta.tables[o] ? etat.meta.tables[o].ref : null;
+    if (!ref) {
+        throw new Error('La table « ' + TITRE_TRAITEMENT + ' » n\'a pas été retrouvée après sa création');
+    }
+    var d = await lireTable('_grist_Views_section');
+    var existante = d.id.filter(function (x, i) { return d.parentId[i] === vue && d.tableRef[i] === ref; })[0];
+    if (existante) {
+        return reduireVue(vue, existante);
+    }
+    var r = await agir([['CreateViewSection', ref, vue, 'record', null, null]]);
+    var sec = r && r.retValues && r.retValues[0] ? r.retValues[0].sectionRef : null;
+    if (!sec) {
+        return false;
+    }
+    await agir([['UpdateRecord', '_grist_Views_section', sec, { title: 'Page réservée', description: 'Vue de la table ' + titreTraitement() + ' : elle cache cette page aux personnes qui ne peuvent pas lire la table.' }]]);
+    return reduireVue(vue, sec);
+}
+async function publierPageTraitement() {
+    var cle = etat.cleConfig;
+    var avant = Object.keys(etat.copies || {});
+    var ok = await creerPageConsultation(NOM_PAGE_TRAITEMENT, JSON.stringify(pageValide({ consultation: true, gestion: true, plans: [cle] })), cle, true);
+    if (!ok) {
+        return;
+    }
+    afficherLoader('Protection de la page…');
+    try {
+        var badge = Object.keys(etat.copies || {}).filter(function (b) { return avant.indexOf(b) === -1 && etat.copies[b].gestion; })[0];
+        var d = await lireTable('_grist_Views_section');
+        var vue = badge ? vueDuBadge(d, badge) : null;
+        if (!vue) {
+            throw new Error('La page de traitement n\'a pas été retrouvée');
+        }
+        await protegerTraitement(vue);
+        await lirePlans();
+        await majPages();
+        masquerLoader();
+        afficherSucces('La page « ' + NOM_PAGE_TRAITEMENT + ' » est créée. Posez la règle d\'accès de la table « ' + titreTraitement() + ' » (étape « Les droits ») pour la cacher aux agents.');
+    }
+    catch (e) {
+        masquerLoader();
+        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier la structure du document.' : 'La page est créée, mais elle n\'a pas pu être cachée aux agents. Réessayez avec « Cacher la page » depuis la page de traitement.', e);
+    }
+    redessinerEtape('aPageTraitement');
 }
 function pagesDuPlan(cle) {
     return Object.keys(etat.copies || {}).filter(function (x) { return etat.copies[x].consultation && etat.copies[x].plans.indexOf(cle) !== -1 && etat.nomsPages && etat.nomsPages[x]; });
@@ -4558,7 +4635,7 @@ var AIDE_AGENTS = {
         { q: 'Ma réservation est « En attente » : pourquoi ?', r: 'La salle ou la réservation demande une validation, selon les règles du poste. Le gestionnaire la valide ou la refuse : le statut change sur cette page.' },
         { q: 'Comment annuler une réservation ?', r: 'Ouvrez-la, puis « Annuler la réservation ». La salle redevient libre sur ce créneau.' },
         { q: 'Une salle n\'apparaît pas.', r: 'Seules les salles ouvertes à la réservation sont proposées. Pour une autre salle, adressez-vous au gestionnaire des salles.' },
-        { q: 'Je suis valideur : où valider ?', r: 'En haut de cette page, le bloc « À valider » liste les réservations qui attendent : « Valider » ou « Refuser ». Il n\'apparaît que pour les valideurs, quand une réservation attend.' },
+        { q: 'Je suis valideur : où valider ?', r: 'Dans la page « ' + NOM_PAGE_TRAITEMENT + ' », si l\'administrateur l\'a publiée : vous y validez, refusez ou annulez. Sinon, en haut de cette page, le bloc « À valider » liste les réservations qui attendent. Il n\'apparaît que pour les valideurs, quand une réservation attend.' },
         { q: 'Je réserve pour quelqu\'un d\'autre.', r: 'Si le poste l\'a prévu, le panneau de réservation propose « Pour quelqu\'un d\'autre » : indiquez le nom de la personne.' }
     ]
 };
@@ -10411,6 +10488,7 @@ function blocDroits() {
         { titre: 'Ouvrir les règles', texte: 'Panneau de gauche, rubrique « Outils », « Permissions avancées ». En bas de la page, dans « Règles spéciales », la case « Autoriser les Éditeurs à modifier la structure » doit être décochée : sinon les agents contournent toutes les règles. Si votre document a une règle commune en tête de chaque table (personnes inactives, par exemple), gardez-la en première ligne de chaque table ci-dessous.', modele: modeleReglesSpeciales() },
         { titre: 'Comment poser une règle', texte: 'Bouton « Ajouter des règles pour la table », choisissez la table : un bloc « Règles pour la table » apparaît. Le « + » ajoute une ligne ; collez la condition copiée ici. Cliquez sur une lettre pour la passer au vert (autorisé), cliquez encore pour la passer au rouge barré (refusé). R : lecture, U : modification, C : création, D : suppression. Les lignes se lisent de haut en bas : la première qui correspond à la personne s\'applique.', modele: modeleBarreAcl(titreOwner()) },
         { titre: 'Cacher la page Admin', texte: 'Cette table n\'a qu\'une colonne : ne recopiez pas les règles d\'une autre table.', modele: modeleAcl(titreOwner(), [{ colonnes: 'Toutes', regles: [proprio, { droits: tout(false) }] }], 'aAclA') },
+        trouverTraitement() || validationPrevue(c) ? { titre: 'Cacher la page de traitement', texte: 'La page « ' + NOM_PAGE_TRAITEMENT + ' » n\'est vue que par les propriétaires et les valideurs.', modele: modeleAcl(titreTraitement(), [{ colonnes: 'Toutes', regles: [proprio].concat(tp ? [{ condition: valideur, droits: { R: true, U: false, C: false, D: false }, note: 'valideurs' }] : []).concat([{ droits: tout(false) }]) }], 'aAclT') } : null,
         { titre: 'Protéger les réglages du widget', texte: 'La deuxième ligne rend la ligne témoin illisible : c\'est ainsi que le widget sait qui est propriétaire. Laissez « Tous les autres » sans réglage : la table sert aussi aux autres widgets.', modele: modeleAcl(biblio, [{ colonnes: 'Toutes', regles: [proprio,
             { condition: 'rec.CLE == "' + CLE_ACCES_PARAMETRAGE + '"' + duW, droits: tout(false) },
             { condition: centrale ? 'rec.WIDGET == "' + NOM_WIDGET + '" or newRec.WIDGET == "' + NOM_WIDGET + '"' : 'user.Access != OWNER', droits: { R: true, U: false, C: false, D: false } },
@@ -10653,7 +10731,7 @@ function etapeGeneral(partie) {
     pages.forEach(function (x, k) {
         var nomP = etat.nomsPages[x];
         lst.appendChild(creer('li', { classe: 'w-pages-liste__item' }, [
-            creer('div', { classe: 'w-pages-liste__texte' }, [creer('span', { classe: 'w-pages-liste__nom', texte: nomP }), creer('span', { classe: 'w-mention', texte: etat.copies[x].gestion ? 'Pour les gestionnaires : valider, refuser, annuler' : 'Pour les agents : réserver' })]),
+            creer('div', { classe: 'w-pages-liste__texte' }, [creer('span', { classe: 'w-pages-liste__nom', texte: nomP }), creer('span', { classe: 'w-mention', texte: etat.copies[x].gestion ? 'Pour les valideurs : valider, refuser, annuler' : 'Pour les agents : réserver' })]),
             boutonIcone('Modifier « ' + nomP + ' »', 'edit-line', function () { return editerPage(x, false); }, { variante: 'discret', id: 'aPageModif' + k, classe: 'w-infobulle--dessus' }),
             boutonIcone('Supprimer « ' + nomP + ' »', 'delete-line', function () { return supprimerPageConsultation(x); }, { variante: 'discret', id: 'aPageSuppr' + k, classe: 'w-infobulle--dessus' })
         ]));
@@ -10671,6 +10749,9 @@ function etapeGeneral(partie) {
             !aAgents && pageAgentsDoc ? creer('p', { classe: 'w-texte' }, ['Une seule page pour les agents : « ', creer('strong', { texte: etat.nomsPages[pageAgentsDoc] }), ' ». Pour y montrer ce planning, modifiez-la (crayon) et cochez ce planning.']) : null,
             aAgents || pageAgentsDoc ? null : avantPublication(c),
             aAgents || pageAgentsDoc ? null : bouton('Publier la page « Réserver une salle »', null, 'send-plane-line', function () { return creerPageConsultation('🚪 Réserver une salle', JSON.stringify(pageValide({ consultation: true, plans: [etat.cleConfig], titre: 'Réserver une salle', vue: 'jour', ajouter: true, modifier: true, exporter: false })), etat.cleConfig); }, { petit: true, id: 'aPageAgents', classe: 's-gen-bouton' }),
+            validationPrevue(c) && !pagesTraitement(etat.cleConfig).length ? creer('div', { classe: 'fr-mt-3w' }, [
+                creer('p', { classe: 'w-texte', texte: 'Des réservations doivent être validées : publiez une page pour les valideurs. Elle est cachée aux agents.' }),
+                bouton('Publier la page « ' + NOM_PAGE_TRAITEMENT + ' »', 'secondaire', 'send-plane-line', publierPageTraitement, { id: 'aPageTraitement' })]) : null,
             creer('p', { classe: 'w-mention fr-mt-2w', texte: 'Qui voit chaque page se règle dans les droits du document.' })
         ]);
     }
@@ -10678,7 +10759,7 @@ function etapeGeneral(partie) {
         return creer('div', { classe: 'w-general' }, [grilleParam([[col1]], '2-1')]);
     }
     if (partie === 'publier') {
-        return creer('div', { classe: 'w-general' }, [creer('p', { classe: 'w-texte', texte: 'Publier crée une page dans le document : « Réserver une salle », pour les agents, et si vous le souhaitez une page pour les gestionnaires, qui valident, refusent ou annulent. Ils y voient le planning sans le paramétrage.' }), grilleParam([[col3, blocFormulaireAcces()]], '2-1')]);
+        return creer('div', { classe: 'w-general' }, [creer('p', { classe: 'w-texte', texte: 'Publier crée la page « Réserver une salle », pour les agents. Si des réservations doivent être validées, publiez aussi la page « ' + NOM_PAGE_TRAITEMENT + ' », pour les valideurs : ils y valident, refusent ou annulent, et elle est cachée aux agents.' }), grilleParam([[col3, blocFormulaireAcces()]], '2-1')]);
     }
     if (partie === 'droits') {
         return creer('div', { classe: 'w-general' }, [grilleParam([[col2]], '2-1'), sectionPersonnesSalles()]);
