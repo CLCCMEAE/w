@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitBillets
-  Version : 1.0.13 - 27/11/2026
+  Version : 1.0.14 - 30/11/2026
   Description : demandes de déplacement du poste, du profil voyageur aux billets émis, avec circuit de validation conditionnel.
 -->
 <head>
@@ -455,7 +455,8 @@
     .w-barre-vue__texte { min-width: 0; display: flex; align-items: center; gap: .5rem .75rem; flex-wrap: wrap; }
     .w-barre-vue__titre { margin: 0; }
     .w-barre-vue__compteurs { display: flex; flex-wrap: wrap; gap: .375rem; }
-    .w-compteur { padding: .125rem .625rem; border-radius: 999px; font-size: .8125rem; font-weight: 700; font-variant-numeric: tabular-nums; background: var(--background-contrast-blue-france); color: var(--text-action-high-blue-france); }
+    .w-compteur { font-size: .875rem; font-variant-numeric: tabular-nums; color: var(--text-mention-grey); }
+    .w-compteur strong { color: var(--text-default-grey); }
     .w-barre-vue__commandes { display: flex; align-items: center; justify-content: flex-end; gap: .5rem; flex-wrap: wrap; margin-left: auto; }
     .w-segment { display: inline-flex; flex-wrap: nowrap; border: 1px solid var(--border-action-high-blue-france);
       background: var(--background-default-grey); color: var(--text-action-high-blue-france); }
@@ -662,7 +663,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.0.13';
+var VERSION_WIDGET = '1.0.14';
 var HOMOLOGUE = false;
 var NOM_WIDGET = 'WuitBillets';
 var ID_CENTRALE = 'BIBLIOTHEQUE_CENTRALE';
@@ -860,7 +861,7 @@ var etat = {
     t: {}, personnes: [], demandes: [], voyageurs: [], ayants: [], cartes: [], acces: [],
     moi: null, identiteTentee: false, vue: 'chargement',
     onglet: 'cours', admin: 'traiter', ongletPersonnes: 'toutes', recherchePersonnes: '', filtreDemandes: 'toutes', filtreService: '', filtreType: '', filtreAnnee: '',
-    panneau: null, pagePubliee: null, pageProtegee: null, formulaire: null, initEnCours: false, empreinte: '', nomDoc: '', profilPropose: false
+    panneau: null, pagePubliee: null, pageProtegee: null, formulaire: null, initEnCours: false, empreinte: '', nomDoc: ''
 };
 
 function partiesMaintenant() {
@@ -904,6 +905,11 @@ function texteHorodatage(sec) {
     }
 }
 var MOTS_INVARIABLES = ['travail', 'de', 'du', 'des', 'à', 'au', 'sur', 'par', 'avec', 'sans', 'le', 'la', 'les', 'déjà'];
+function compteurTexte(n, un, des) {
+    var t = pluriel(n, un, des);
+    var esp = t.indexOf(' ');
+    return creer('span', { classe: 'w-compteur' }, [creer('strong', { texte: t.slice(0, esp) }), t.slice(esp)]);
+}
 function pluriel(n, un, des) {
     if (n <= 1) {
         return n + ' ' + un;
@@ -3136,8 +3142,8 @@ function vueUtilisateurs(racine) {
         cont.appendChild(creer('section', { classe: 'w-volet__bloc', attrs: { 'aria-labelledby': 'uVoletLeg' } }, [titreVolet('palette-line', 'Statuts', 'uVoletLeg'), ul]));
     }
     cont.appendChild(creer('section', { classe: 'w-volet__bloc', attrs: { 'aria-labelledby': 'uVoletProfil' } }, [titreVolet('user-line', 'Mon profil voyageur', 'uVoletProfil'),
-        creer('p', { classe: 'w-mention', texte: profilComplet(etat.moi) ? 'Prénoms, date de naissance, cartes et ayants droit, repris dans chaque demande.' : 'À compléter avant votre première demande.' }),
-        bouton(profilComplet(etat.moi) ? 'Modifier mon profil' : 'Compléter mon profil', profilComplet(etat.moi) ? 'secondaire' : null, 'user-line', function () { ouvrirProfil(!profilComplet(etat.moi)); }, { petit: true, id: 'uProfil' })]));
+        creer('p', { classe: 'w-mention', texte: profilComplet(etat.moi) ? 'Prénoms, date de naissance, cartes et ayants droit, repris dans chaque demande.' : 'À remplir une fois : il est repris dans les demandes où vous voyagez.' }),
+        bouton(profilComplet(etat.moi) ? 'Modifier mon profil' : 'Compléter mon profil', profilComplet(etat.moi) ? 'secondaire' : null, 'user-line', function () { ouvrirProfil(); }, { petit: true, id: 'uProfil' })]));
     volet.appendChild(cont);
     var nb = filtresActifs();
     volet.appendChild(creer('button', { classe: 'w-volet__poignee', id: 'uPoignee', attrs: { type: 'button', 'aria-expanded': replie ? 'false' : 'true', 'aria-controls': 'uVoletContenu',
@@ -3171,12 +3177,6 @@ function vueUtilisateurs(racine) {
         dessiner('uVoletMobile');
     } });
     remplirListeU(vue, mode);
-    if (!profilComplet(etat.moi) && !etat.profilPropose && !etat.modaleOuverte && accesComplet()) {
-        etat.profilPropose = true;
-        setTimeout(function () { if (!etat.modaleOuverte) {
-            ouvrirProfil(true);
-        } }, 0);
-    }
 }
 function remplirListeU(vue, mode) {
     var zone = document.getElementById('uListe');
@@ -3188,10 +3188,10 @@ function remplirListeU(vue, mode) {
     var l = demandesVisibles(vue.demandes, mode);
     if (cpt) {
         vider(cpt);
-        cpt.appendChild(creer('span', { classe: 'w-compteur', texte: pluriel(l.length, 'demande') }));
+        cpt.appendChild(compteurTexte(l.length, 'demande'));
         var acomp = l.filter(function (d) { return d.STATUT === ST.completer; }).length;
         if (acomp && mode === 'agent') {
-            cpt.appendChild(creer('span', { classe: 'w-compteur', texte: acomp + ' à compléter' }));
+            cpt.appendChild(compteurTexte(acomp, 'à compléter', 'à compléter'));
         }
     }
     if (!l.length) {
@@ -3544,7 +3544,7 @@ function editeurProfil(p, prefixe, o) {
         }
     };
 }
-function ouvrirProfil(premiere) {
+function ouvrirProfil(retour) {
     var p = etat.moi;
     if (!p) {
         return;
@@ -3567,6 +3567,9 @@ function ouvrirProfil(premiere) {
         if (r) {
             fermerPanneau();
             dessiner();
+            if (retour) {
+                retour();
+            }
         }
     };
     var etapeOk = function () {
@@ -3582,7 +3585,7 @@ function ouvrirProfil(premiere) {
     var rendre = function (focus) {
         var corps = [];
         if (!profilComplet(p)) {
-            corps.push(alerte('info', null, 'Complétez votre profil voyageur : il est nécessaire pour faire une demande de déplacement.'));
+            corps.push(alerte('info', null, 'Votre profil voyageur est repris dans toutes les demandes où vous voyagez.'));
         }
         if (etape === 0) {
             corps = corps.concat(ed.moi);
@@ -3601,7 +3604,7 @@ function ouvrirProfil(premiere) {
         corps = [etapesVerticales(noms, etape, corps, { prefixe: 'pfEtape_', aller: function (i) { return function () { if (i > etape && !etapeOk()) {
                 return;
             } etape = i; rendre('pfEtape_' + i); }; } })];
-        var pied = [premiere ? bouton('Plus tard', 'tertiaire', null, fermerPanneau, { id: 'pfPlusTard' }) : null, creer('span', { classe: 'w-pousse' })];
+        var pied = [retour ? bouton('Retour à la demande', 'tertiaire', 'arrow-left-line', function () { retour(true); }, { id: 'pfRetour' }) : null, creer('span', { classe: 'w-pousse' })];
         if (etape > 0) {
             pied.push(bouton('Précédent', 'secondaire', null, function () { etape--; rendre('pfSuiv'); }, { id: 'pfPrec' }));
         }
@@ -3631,11 +3634,11 @@ function etapesDemande() {
 function brouillonDepuis(dem) {
     var moi = etat.moi;
     var b = {
-        voyageur: moi.id, nouveau: null, autresPrenoms: moi.autresPrenoms, naissance: moi.naissance,
-        raison: '', type: '', conges: false, ouverture: null, ayantsSeuls: false, autres: [], omPermanent: moi.omPermanent && (moi.omFin === null || moi.omFin >= aujourdhui()), fichier: null, omExistant: [],
+        pourQui: '', voyageur: null, nouveau: null, autresPrenoms: '', naissance: null,
+        raison: '', type: '', conges: false, ouverture: null, ayantsSeuls: false, autres: [], omPermanent: false, fichier: null, omExistant: [],
         trajet: 'Aller-retour', memesDates: true, posteAPoste: false, horsPays: false,
         aller: { date: null, depart: '', arrivee: '', contraintes: '' }, retour: { date: null, depart: '', arrivee: '', contraintes: '' },
-        modes: [], autreMode: '', precisions: '', cartes: cartesTexte(moi.id), bagage: false, sagaie: false,
+        modes: [], autreMode: '', precisions: '', cartes: '', bagage: false, sagaie: false,
         hebergement: false, heb: { ville: '', arrivee: null, depart: null, personnes: null, precisions: '' }, frais: []
     };
     if (!dem) {
@@ -3645,7 +3648,7 @@ function brouillonDepuis(dem) {
     var principal = vs.filter(function (v) { return v.principal; })[0];
     var vp = personneParId(dem.VOYAGEUR);
     Object.assign(b, {
-        voyageur: dem.VOYAGEUR || moi.id, autresPrenoms: principal ? principal.autresPrenoms : (vp ? vp.autresPrenoms : ''), naissance: principal ? principal.naissance : (vp ? vp.naissance : null),
+        pourQui: (dem.VOYAGEUR || moi.id) === moi.id ? 'moi' : 'autre', voyageur: dem.VOYAGEUR || moi.id, autresPrenoms: principal ? principal.autresPrenoms : (vp ? vp.autresPrenoms : ''), naissance: principal ? principal.naissance : (vp ? vp.naissance : null),
         raison: dem.RAISON, type: dem.TYPE, conges: dem.CONGES_SUR_PLACE, ouverture: dem.OUVERTURE_DROITS, ayantsSeuls: dem.AYANTS_SEULS, omPermanent: dem.OM_PERMANENT, omExistant: dem.ORDRE_MISSION.slice(),
         autres: vs.filter(function (v) { return !v.principal; }).map(function (v) { return { prenom: v.prenom, autresPrenoms: v.autresPrenoms, nom: v.nom, naissance: v.naissance, aller: v.aller, retour: v.retour }; }),
         trajet: dem.TRAJET === 'Aller simple' ? 'Aller simple' : 'Aller-retour', posteAPoste: dem.POSTE_A_POSTE, horsPays: dem.HORS_PAYS,
@@ -3664,10 +3667,6 @@ function ouvrirDemande(o) {
     if (!etat.moi || !accesComplet()) {
         return;
     }
-    if (!profilComplet(etat.moi)) {
-        ouvrirProfil(true);
-        return;
-    }
     var dem = o.dem || null;
     _dem = { mode: o.mode, id: o.mode === 'modifier' && dem ? dem.id : null, source: dem, b: brouillonDepuis(dem), etape: 0, vus: {}, recherche: '' };
     if (o.mode === 'refaire') {
@@ -3679,6 +3678,9 @@ function typeCourant() { return typeDe(_dem.b.type); }
 function voyageurCourant() { return _dem.b.nouveau ? null : personneParId(_dem.b.voyageur); }
 function nomVoyageurCourant() {
     var b = _dem.b;
+    if (!b.voyageur && !b.nouveau) {
+        return '';
+    }
     if (b.nouveau) {
         return [b.nouveau.prenom, b.nouveau.nom].filter(Boolean).join(' ') || 'Nouvelle personne';
     }
@@ -3689,6 +3691,12 @@ function controleEtape(i) {
     var e = [];
     var nom = etapesDemande()[i];
     if (nom === 'Qui voyage') {
+        if (!b.pourQui) {
+            return [{ id: 'dPourQui_0', t: 'Indiquez pour qui est ce déplacement.' }];
+        }
+        if (b.pourQui === 'moi' && !profilComplet(etat.moi)) {
+            return [{ id: 'dProfilMoi', t: 'Remplissez d\'abord votre profil voyageur.' }];
+        }
         if (b.nouveau) {
             if (!texteBorne(b.nouveau.prenom, 80) || !texteBorne(b.nouveau.nom, 80)) {
                 e.push({ id: 'dNvPrenom', t: 'Indiquez le prénom et le nom de la personne.' });
@@ -3923,9 +3931,55 @@ function caseDem(id, libelle, chemin, o) {
     var v = chemin.split('.').reduce(function (x, k) { return x[k]; }, _dem.b);
     return caseACocher(id, libelle, v, { aide: o.aide, change: function (e) { maj(chemin, e.target.checked, !!o.redessiner, id); } });
 }
+function choisirPourQui(v) {
+    var b = _dem.b;
+    var moi = etat.moi;
+    b.pourQui = v;
+    _dem.vus[0] = false;
+    if (v === 'moi') {
+        b.voyageur = moi.id;
+        b.nouveau = null;
+        b.autresPrenoms = moi.autresPrenoms;
+        b.naissance = moi.naissance;
+        b.omPermanent = moi.omPermanent && (moi.omFin === null || moi.omFin >= aujourdhui());
+        b.cartes = cartesTexte(moi.id);
+    }
+    else if (b.voyageur === moi.id) {
+        b.voyageur = null;
+        b.autresPrenoms = '';
+        b.naissance = null;
+        b.omPermanent = false;
+        b.cartes = '';
+        _dem.recherche = '';
+    }
+    rendreDemande('dPourQui_' + (v === 'moi' ? 0 : 1));
+}
+function remplirProfilDepuisDemande() {
+    ouvrirProfil(function (annule) {
+        if (!annule && _dem && _dem.b.pourQui === 'moi') {
+            choisirPourQui('moi');
+            return;
+        }
+        rendreDemande('dPourQui_0');
+    });
+}
 function etapeQui() {
     var b = _dem.b;
-    var l = [];
+    var l = [groupeRadios('Pour qui est ce déplacement ?', 'dPourQui', [{ valeur: 'moi', libelle: 'Pour moi', aide: 'Je voyage' },
+            { valeur: 'autre', libelle: 'Pour quelqu\'un d\'autre', aide: 'Je fais la demande pour une autre personne' }], b.pourQui, choisirPourQui, { enLigne: true })];
+    if (!b.pourQui) {
+        return l;
+    }
+    if (b.pourQui === 'moi') {
+        if (!profilComplet(etat.moi)) {
+            l.push(alerte('info', null, 'Votre profil voyageur n\'est pas encore rempli. Il est repris dans toutes vos demandes : date de naissance, cartes, ayants droit.'));
+            l.push(creer('div', {}, [bouton('Remplir mon profil', null, 'user-line', remplirProfilDepuisDemande, { petit: true, id: 'dProfilMoi', desactive: !accesComplet() })]));
+            return l;
+        }
+        l.push(creer('div', { classe: 'bi-deux' }, [champTexte('dAutres', 'Autres prénoms', 'autresPrenoms', { aide: 'Demandés pour certains billets.', max: 120 }),
+            champDate('dNaiss', 'Date de naissance', 'naissance', { max: aujourdhui(), messageMax: 'La date de naissance ne peut pas être dans le futur.', verifier: function (j) { return age(j) < 18 ? 'Le voyageur principal doit avoir au moins 18 ans.' : ''; } })]));
+        return l;
+    }
     var choisi = voyageurCourant();
     var rech = creer('input', { classe: 'fr-input', id: 'dRecherche', valeur: b.nouveau ? '' : (choisi ? nomListe(choisi) : _dem.recherche),
         attrs: { role: 'combobox', 'aria-expanded': 'false', 'aria-controls': 'dResultats', 'aria-autocomplete': 'list', placeholder: 'Tapez un nom ou un prénom' } });
@@ -3936,16 +3990,14 @@ function etapeQui() {
         b.nouveau = null;
         b.autresPrenoms = p.autresPrenoms;
         b.naissance = p.naissance;
-        if (p.id !== etat.moi.id) {
-            b.omPermanent = p.omPermanent && (p.omFin === null || p.omFin >= aujourdhui());
-            b.cartes = cartesTexte(p.id);
-        }
+        b.omPermanent = p.omPermanent && (p.omFin === null || p.omFin >= aujourdhui());
+        b.cartes = cartesTexte(p.id);
         rendreDemande('dRecherche');
     };
     var remplir = function () {
         vider(res);
         var q = normaliser(rech.value);
-        var l2 = etat.personnes.filter(function (p) { return p.actif && (!q || normaliser(nomListe(p) + ' ' + p.prenom + ' ' + p.email).indexOf(q) !== -1); })
+        var l2 = etat.personnes.filter(function (p) { return p.actif && p.id !== etat.moi.id && (!q || normaliser(nomListe(p) + ' ' + p.prenom + ' ' + p.email).indexOf(q) !== -1); })
             .sort(function (a, c) { return comparerTexte(nomListe(a), nomListe(c)); }).slice(0, 20);
         l2.forEach(function (p, k) {
             var li = creer('li', { classe: 'bi-combo__opt', id: 'dOpt' + k, attrs: { role: 'option', tabindex: '-1', 'aria-selected': p.id === b.voyageur ? 'true' : 'false' } }, [creer('span', { texte: nomListe(p) }), creer('span', { classe: 'w-mention', texte: [p.service, p.email].filter(Boolean).join(' · ') })]);
@@ -4907,7 +4959,7 @@ function ouvrirAcces(a) {
             a.precisions ? creer('p', { classe: 'w-mention', texte: '« ' + a.precisions + ' »' }) : null,
             existe ? alerte('info', null, 'Cette adresse est déjà dans la liste : sa fiche sera mise à jour.') : null,
             champ('Service', srv), radiosRole('acRole', 'Agent'),
-            creer('p', { classe: 'w-mention', texte: 'Le prénom et le nom sont repris de l\'adresse. Ensuite, ajoutez la personne dans « Partager » et prévenez-la vous-même ; à sa première ouverture de « ' + NOM_PAGE_UTILISATEURS + ' », elle complète son profil voyageur, nécessaire pour faire une demande.' })],
+            creer('p', { classe: 'w-mention', texte: 'Le prénom et le nom sont repris de l\'adresse. Ensuite, ajoutez la personne dans « Partager » et prévenez-la vous-même ; dans « ' + NOM_PAGE_UTILISATEURS + ' », elle remplit son profil voyageur quand elle voyage elle-même.' })],
         pied: [creer('span', { classe: 'w-pousse' }), bouton('Refuser', 'secondaire', null, function () { refuserAcces(a); }, { id: 'acRefuser' }), bouton('Accepter', null, null, accepter, { id: 'acAccepter', desactive: !accesComplet() })] });
 }
 function refuserAcces(a) {
@@ -5435,7 +5487,7 @@ async function remplirPublier(zone) {
     etat.pagePubliee = info.utilisateurs.length > 0;
     etat.pageProtegee = info.adminCachee;
     var s1 = creer('section', { classe: 'w-section', attrs: { 'aria-labelledby': 'aSecForm' } }, [creer('h3', { classe: 'w-c3__titre', id: 'aSecForm', texte: '1. Le formulaire de demande d\'accès', attrs: { tabindex: '-1' } }),
-        creer('p', { classe: 'w-mention', texte: 'L\'adresse professionnelle seulement, et le service si vous le demandez. La personne complète ensuite son profil voyageur dans « ' + NOM_PAGE_UTILISATEURS + ' ». Les réponses arrivent dans « Les personnes », onglet « Demandes d\'accès ».' }),
+        creer('p', { classe: 'w-mention', texte: 'L\'adresse professionnelle seulement, et le service si vous le demandez. La personne remplit son profil voyageur dans « ' + NOM_PAGE_UTILISATEURS + ' » quand elle voyage elle-même. Les réponses arrivent dans « Les personnes », onglet « Demandes d\'accès ».' }),
         caseACocher('aFormService', 'Demander le service dans le formulaire', cfg().serviceFormulaire, { aide: 'Facultatif pour la personne. Vous le choisissez de toute façon à l\'acceptation.', change: function (e) {
             var c = copieConfig();
             c.serviceFormulaire = e.target.checked;
@@ -5673,7 +5725,7 @@ async function cacherPageGestion() {
 }
 function vueInstallation(racine) {
     var carteD = creer('div', { classe: 's-depart__carte' }, [
-        creer('span', { classe: 'fr-icon-plane-line fr-icon--lg s-depart__icone', attrs: { 'aria-hidden': 'true' } }),
+        creer('span', { classe: 'fr-icon-suitcase-2-line fr-icon--lg s-depart__icone', attrs: { 'aria-hidden': 'true' } }),
         creer('h2', { classe: 's-depart__titre', id: 'iTitre', texte: 'Les demandes de déplacement du poste, prêtes en quelques minutes', attrs: { tabindex: '-1' } }),
         creer('p', { classe: 'w-texte', texte: 'WuitBillets crée la liste des personnes, des demandes de déplacement, des voyageurs, des cartes et abonnements, des ayants droit et des demandes d\'accès. Vous réglez ensuite les types de déplacement et le circuit de validation.' }),
         creer('ul', { classe: 's-depart__points' }, ['Les types de déplacement et le circuit de validation', 'Un formulaire de demande d\'accès pour les agents', 'Une page « ' + NOM_PAGE_UTILISATEURS + ' » pour les demandeurs et les valideurs'].map(function (x) { return creer('li', { texte: x }); }))
@@ -5732,8 +5784,8 @@ var AIDE = {
         'Les agents demandent leur accès par le formulaire ; le service des billets l\'accepte, leur ouvre le document dans « Partager » et les prévient lui-même.'
     ],
     etapes: {
-        'Remplir son profil': { titre: 'une seule fois', points: ['À la première ouverture, le widget propose trois étapes : moi, mes cartes, mes ayants droit.', 'Tout se modifie ensuite avec « Mon profil voyageur ».'] },
-        'Faire sa demande': { titre: 'six étapes', points: ['Qui voyage, le déplacement, le trajet, le transport, sur place, le récapitulatif.', 'Le récapitulatif montre le circuit que suivra la demande.'] },
+        'Remplir son profil': { titre: 'une seule fois', points: ['Seulement si vous voyagez vous-même : trois étapes, moi, mes cartes, mes ayants droit.', 'Il est proposé quand vous faites une demande « Pour moi », et se modifie à tout moment avec « Mon profil voyageur ».'] },
+        'Faire sa demande': { titre: 'six étapes', points: ['Pour moi ou pour quelqu\'un d\'autre, puis qui voyage, le déplacement, le trajet, le transport, sur place, le récapitulatif.', 'Le récapitulatif montre le circuit que suivra la demande.'] },
         'Suivre et télécharger': { titre: 'jusqu\'aux billets', points: ['Chaque ligne montre le statut et la personne qui doit agir.', 'Les billets se téléchargent depuis la demande, une fois émis.'] },
         'Installer': { titre: 'les listes et les réglages', points: ['Le widget crée ses listes et ses réglages dans le document.'] },
         'Types de déplacement': { titre: 'ce que chaque demande propose', points: ['Autres voyageurs, congés sur place, ordre de mission, poste à poste, validation.', 'Les modes de transport proposés.'] },
