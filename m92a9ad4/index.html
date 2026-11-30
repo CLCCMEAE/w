@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitAchats
-  Version : 1.0.5 - 30/11/2026
+  Version : 1.1.0 - 30/11/2026
   Description : fournitures et achats du poste : catalogue, achats hors catalogue, validation du chef de service, traitement, commandes fournisseur et stock en option.
 -->
 <head>
@@ -700,7 +700,9 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.0.5';
+var VERSION_WIDGET = '1.1.0';
+var ID_TRAITEMENT = 'TRAITEMENT_WUITACHATS', TITRE_TRAITEMENT = '🔑 TRAITEMENT WUITACHATS ⚡', NOM_PAGE_TRAITEMENT = '📥 Traiter les achats';
+var SCENES_TRAITEMENT = ['traiter', 'demandes', 'stats', 'acommander', 'commandes', 'catalogue'];
 var HOMOLOGUE = false;
 var NOM_WIDGET = 'WuitAchats';
 var ID_CENTRALE = 'BIBLIOTHEQUE_CENTRALE';
@@ -2586,14 +2588,48 @@ async function creerTableOwner() {
 }
 async function protegerVue(vue) {
     var o = trouverOwner() || await creerTableOwner();
-    var ref = o && etat.meta.tables[o] ? etat.meta.tables[o].ref : null;
-    if (!ref) {
+    if (!o || !etat.meta.tables[o]) {
         await chargerMeta();
         o = trouverOwner();
-        ref = o && etat.meta.tables[o] ? etat.meta.tables[o].ref : null;
     }
+    return poserVueProtection(vue, o, titreOwner());
+}
+function trouverTraitement() {
+    return Object.keys(etat.meta.tables).filter(function (t) { return t.toUpperCase().replace(/_+$/, '') === ID_TRAITEMENT; })[0] || null;
+}
+function titreTraitement() { var t = etat.meta && etat.meta.tables ? trouverTraitement() : null; return t ? libelleTable(t) : TITRE_TRAITEMENT; }
+async function creerTableTraitement() {
+    var tids = await creerTables([{ id: ID_TRAITEMENT, garderPage: true, colonnes: [{ id: 'INFO', type: 'Text', label: 'INFO' }] }]);
+    await chargerMeta();
+    var tid = trouverTraitement() || tids[0];
+    var m = etat.meta.tables[tid];
+    if (m && m.primaryViewId) {
+        try {
+            await agir([['RemoveRecord', '_grist_Views', m.primaryViewId]]);
+        }
+        catch (eV) {
+            logSecurite('INFO', 'Page de la table de protection du traitement non retirée', eV);
+        }
+    }
+    if (m && m.rawViewSectionRef) {
+        try {
+            await agir([['UpdateRecord', '_grist_Views_section', m.rawViewSectionRef, { title: TITRE_TRAITEMENT, description: 'Protection de la page de traitement : une vue de cette table posée sur la page la cache aux personnes qui ne peuvent pas lire la table. Ses règles d\'accès la réservent aux propriétaires et aux gestionnaires. Ne pas supprimer.' }]]);
+        }
+        catch (eT) {
+            logSecurite('INFO', 'Nom de la table de protection du traitement non posé', eT);
+        }
+    }
+    await chargerMeta();
+    return trouverTraitement();
+}
+async function protegerTraitement(vue) {
+    var o = trouverTraitement() || await creerTableTraitement();
+    return poserVueProtection(vue, o, titreTraitement());
+}
+async function poserVueProtection(vue, o, titre) {
+    var ref = o && etat.meta.tables[o] ? etat.meta.tables[o].ref : null;
     if (!ref) {
-        throw new Error('La table « ' + titreOwner() + ' » n\'a pas été retrouvée après sa création');
+        throw new Error('La table « ' + titre + ' » n\'a pas été retrouvée après sa création');
     }
     var d = await lireTable('_grist_Views_section');
     var existante = d.id.filter(function (x, i) { return d.parentId[i] === vue && d.tableRef[i] === ref; })[0];
@@ -2605,7 +2641,7 @@ async function protegerVue(vue) {
     if (!sec) {
         return false;
     }
-    await agir([['UpdateRecord', '_grist_Views_section', sec, { title: 'Page cachée', description: 'Vue de la table ' + titreOwner() + ' : elle cache cette page aux personnes qui ne peuvent pas lire la table. Ne pas supprimer.' }]]);
+    await agir([['UpdateRecord', '_grist_Views_section', sec, { title: 'Page cachée', description: 'Vue de la table ' + titre + ' : elle cache cette page aux personnes qui ne peuvent pas lire la table. Ne pas supprimer.' }]]);
     return reduireVue(vue, sec);
 }
 function vueProtegee(d, vue) {
@@ -3546,7 +3582,7 @@ var TITRES_ADMIN = { traiter: 'À traiter', demandes: 'Toutes les demandes', sta
 function titreScene() { return TITRES_ADMIN[etat.admin] || TITRES_ADMIN.traiter; }
 function accesATraiter() { return etat.acces.filter(function (a) { return a.statut === 'À traiter'; }); }
 function vueAdmin(racine) {
-    if (!TITRES_ADMIN[etat.admin]) {
+    if (!TITRES_ADMIN[etat.admin] || (etat.traitement && SCENES_TRAITEMENT.indexOf(etat.admin) === -1)) {
         etat.admin = 'traiter';
     }
     var corps = creer('div', { classe: 'wb-scene-corps' });
@@ -3590,6 +3626,9 @@ function allerA(cle) {
 function menuAdmin() {
     var menu = creer('nav', { classe: 'w-acc__menu', attrs: { 'aria-label': 'Paramétrage' } }, [creer('p', { classe: 'w-titre-fluo', texte: 'Gestion' })]);
     var item = function (texte, icone, cle, extra, pastille, classe) {
+        if (etat.traitement && SCENES_TRAITEMENT.indexOf(cle) === -1) {
+            return creer('span');
+        }
         var actif = etat.admin === cle;
         var bt = creer('button', { classe: 'w-acc__item' + (classe ? ' ' + classe : ''), id: 'aNav_' + cle, attrs: { 'aria-current': actif ? 'page' : null } }, [
             pastille || (icone ? creer('span', { classe: 'w-acc__ico fr-icon-' + icone, attrs: { 'aria-hidden': 'true' } }) : null), creer('span', { classe: 's-acc-nom', texte: texte }), extra || null]);
@@ -3607,6 +3646,9 @@ function menuAdmin() {
     item('Commandes fournisseur', iconeDispo(['truck-line', 'inbox-line']), 'commandes', compte(etat.commandes.filter(function (c) { return c.STATUT !== CMD.recue; }).length));
     item('Le catalogue', iconeDispo(['price-tag-3-line', 'list-check']), 'catalogue');
     item('Les personnes', 'team-line', 'personnes', compte(accesATraiter().length));
+    if (etat.traitement) {
+        return menu;
+    }
     menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: 'Pour tout le poste' }));
     [['reglages', 'La demande et le stock'], ['publier', 'Publier']].forEach(function (d, k, t) {
         var bt = item(d[1], null, d[0], null, creer('span', { classe: 's-acc-num', texte: String(k + 1), attrs: { 'aria-hidden': 'true' } }), 's-acc-etape' + (k === t.length - 1 ? ' s-acc-etape--derniere' : ''));
@@ -4663,12 +4705,13 @@ async function poserChoix() {
         }
     }
 }
-function sectionsUtilisateurs(d) {
+function sectionsUtilisateurs(d) { return sectionsPage(d, 'utilisateurs'); }
+function sectionsPage(d, page) {
     var l = [];
     var chemin = location.origin + location.pathname.replace(/index\.html?$/, '');
     for (var i = 0; i < d.id.length; i++) {
         var cv = optionsSection(d, i);
-        if (cv.widgetOptions && cv.widgetOptions.page === 'utilisateurs' && (d.parentId || [])[i] && String((d.options || [])[i] || '').indexOf(chemin) !== -1) {
+        if (cv.widgetOptions && cv.widgetOptions.page === page && (d.parentId || [])[i] && String((d.options || [])[i] || '').indexOf(chemin) !== -1) {
             l.push({ section: d.id[i], vue: d.parentId[i] });
         }
     }
@@ -4718,11 +4761,14 @@ async function lirePages() {
     v.id.forEach(function (id, i) { noms[id] = (v.name || [])[i] || ''; });
     var u = sectionsUtilisateurs(d).map(function (x) { return { vue: x.vue, nom: noms[x.vue] || '' }; });
     var f = sectionsFormulaire(d).map(function (x) { return Object.assign(x, { nom: noms[x.vue] || '' }); });
+    var tr = trouverTraitement();
+    var refTr = tr && etat.meta.tables[tr] ? etat.meta.tables[tr].ref : null;
+    var t = sectionsPage(d, 'traitement').map(function (x) { return { vue: x.vue, nom: noms[x.vue] || '', cachee: !!refTr && d.id.some(function (y, i) { return d.parentId[i] === x.vue && d.tableRef[i] === refTr; }) }; });
     var admin = vueDeCetteConsole(d);
-    return { utilisateurs: u, formulaires: f, admin: admin, nomAdmin: admin ? noms[admin] || '' : '', adminCachee: admin ? vueProtegee(d, admin) : false };
+    return { utilisateurs: u, traitement: t, formulaires: f, admin: admin, nomAdmin: admin ? noms[admin] || '' : '', adminCachee: admin ? vueProtegee(d, admin) : false };
 }
 function vuePublier(main) {
-    main.appendChild(creer('p', { classe: 'w-texte wb-hors-section', texte: 'Deux pages à créer dans le document : le formulaire de demande d\'accès, dont vous donnez le lien aux agents, et la page où chacun passe ses commandes et les suit.' }));
+    main.appendChild(creer('p', { classe: 'w-texte wb-hors-section', texte: 'Trois pages à créer dans le document : le formulaire de demande d\'accès, dont vous donnez le lien aux agents, la page où chacun passe ses commandes et les suit, et la page de traitement des gestionnaires.' }));
     var zone = creer('div', { classe: 'wb-hors-section', id: 'gPagesZone', attrs: { 'aria-live': 'polite' } }, [creer('p', { classe: 'w-mention', texte: 'Lecture des pages…' })]);
     main.appendChild(zone);
     relayer(remplirPublier(zone), 'Lecture des pages');
@@ -4782,8 +4828,52 @@ async function remplirPublier(zone) {
     else if (accesComplet()) {
         s2.appendChild(bouton('Publier la page « ' + NOM_PAGE_UTILISATEURS + ' »', null, 'send-plane-line', function () { return publierPageUtilisateurs(zone); }, { petit: true, id: 'aPageAgents' }));
     }
-    s2.appendChild(creer('p', { classe: 'w-mention fr-mt-2w', texte: 'Qui voit chaque page et chaque demande se règle dans « Les droits ».' }));
     zone.appendChild(s2);
+    var s3 = creer('section', { classe: 'w-section', attrs: { 'aria-labelledby': 'aSecTraitement' } }, [creer('h3', { classe: 'w-c3__titre', id: 'aSecTraitement', texte: '3. La page de traitement des gestionnaires', attrs: { tabindex: '-1' } }),
+        creer('p', { classe: 'w-mention', texte: 'Les gestionnaires des achats y traitent les commandes, le stock, les commandes fournisseur et le catalogue, sans les réglages. Elle est cachée aux agents par la table ' + titreTraitement() + '.' })]);
+    if (info.traitement.length) {
+        s3.appendChild(creer('ul', { classe: 'w-pages-liste' }, info.traitement.map(function (x, k) { return lignePage(x, k, x.cachee ? 'Pour les gestionnaires, cachée aux agents' : 'Pas encore cachée aux agents', 'aTraitSuppr', zone); })));
+    }
+    else if (accesComplet()) {
+        s3.appendChild(bouton('Publier la page « ' + NOM_PAGE_TRAITEMENT + ' »', null, 'send-plane-line', function () { return publierPageTraitement(zone); }, { petit: true, id: 'aPageTraitement' }));
+    }
+    s3.appendChild(creer('p', { classe: 'w-mention fr-mt-2w', texte: 'Qui voit chaque page et chaque demande se règle dans « Les droits ».' }));
+    zone.appendChild(s3);
+}
+async function publierPageTraitement(zone) {
+    afficherLoader('Création de la page…');
+    var vue = null;
+    try {
+        var ref = etat.meta.tables[etat.t.personnes] ? etat.meta.tables[etat.t.personnes].ref : null;
+        if (!ref) {
+            throw new Error('Liste des personnes introuvable');
+        }
+        var base = await referenceWidget();
+        var cv = Object.assign({}, base, { access: 'full', widgetOptions: { page: 'traitement' } });
+        var r = await agir([['CreateViewSection', ref, 0, 'custom', null, null]]);
+        var res = r && r.retValues ? r.retValues[0] || {} : {};
+        if (!res.viewRef || !res.sectionRef) {
+            throw new Error('Page non créée');
+        }
+        vue = res.viewRef;
+        await agir([['UpdateRecord', '_grist_Views', res.viewRef, { name: NOM_PAGE_TRAITEMENT }],
+            ['UpdateRecord', '_grist_Views_section', res.sectionRef, { title: NOM_PAGE_TRAITEMENT.replace(/^\S+\s/, ''), options: JSON.stringify({ customView: JSON.stringify(cv) }) }]]);
+        await protegerTraitement(vue);
+        masquerLoader();
+        afficherSucces('La page « ' + NOM_PAGE_TRAITEMENT + ' » est publiée, cachée aux agents. Posez la règle de la table ' + titreTraitement() + ' dans « Les droits ».');
+    }
+    catch (e) {
+        masquerLoader();
+        if (vue) {
+            await agir([['RemoveRecord', '_grist_Views', vue]]).catch(function (eA) { logSecurite('AVERTISSEMENT', 'Création de page non annulée', eA); });
+        }
+        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de créer une page dans ce document.' : 'La page n\'a pas été créée. Réessayez.', e);
+    }
+    await remplirPublier(zone);
+    var t = document.getElementById('aSecTraitement');
+    if (t) {
+        t.focus();
+    }
 }
 async function supprimerPage(x, zone) {
     var ok = await confirmerAction('Supprimer la page « ' + (x.nom || 'la page') + ' » ?', 'La page disparaît du document. Les personnes et les commandes ne sont pas touchées : vous pourrez la recréer.', 'Supprimer la page', { danger: true });
@@ -5038,6 +5128,7 @@ var AIDE = {
         'Les achats hors catalogue dans la même commande : description, référence proposée, justification ; validation du chef de service si le poste le demande.',
         'Suivre sa commande article par article, la modifier ou l\'annuler tant qu\'elle n\'est pas traitée, refaire une commande passée.',
         'Pour les chefs de service : les commandes de leur service et les achats hors catalogue à valider.',
+        'Pour les gestionnaires : traiter les commandes, le stock, les commandes fournisseur et le catalogue sur la page « ' + NOM_PAGE_TRAITEMENT + ' », cachée aux agents.',
         'Pour les gestionnaires : les demandes à traiter avec l\'échéance, « À commander », les commandes fournisseur jusqu\'à la réception, le catalogue et, en option, le stock.'
     ],
     avant: [
@@ -5077,16 +5168,17 @@ function majBandeau() {
     var r = document.getElementById('bandeauRole');
     var admin = etat.vue === 'admin';
     var pageUtil = modePage() === 'utilisateurs';
+    var pageTrait = modePage() === 'traitement';
     if (r) {
         r.hidden = !admin && !(etat.moi && etat.vue === 'utilisateurs' && estChef());
-        r.textContent = admin ? (etat.peutParametrer ? 'Admin' : 'Gestion') : (estChef() ? 'Chef de service' : '');
+        r.textContent = admin ? (etat.peutParametrer && !etat.traitement ? 'Admin' : 'Gestion') : (estChef() ? 'Chef de service' : '');
     }
     var h1 = document.getElementById('bandeauTitre');
     var nomP = String(etat.nomPage || '').split(EMOJI_CLOCHE).join('').replace(/\s+/g, ' ').trim();
     if (h1) {
-        h1.textContent = nomP || (pageUtil ? NOM_PAGE_UTILISATEURS : TITRE_DEFAUT);
+        h1.textContent = nomP || (pageUtil ? NOM_PAGE_UTILISATEURS : pageTrait ? NOM_PAGE_TRAITEMENT : TITRE_DEFAUT);
     }
-    document.title = nomP ? nomP.replace(/^[^\p{L}\p{N}]+/u, '') : (pageUtil ? NOM_PAGE_UTILISATEURS.replace(/^\S+\s/, '') : NOM_WIDGET);
+    document.title = nomP ? nomP.replace(/^[^\p{L}\p{N}]+/u, '') : (pageUtil ? NOM_PAGE_UTILISATEURS.replace(/^\S+\s/, '') : pageTrait ? NOM_PAGE_TRAITEMENT.replace(/^\S+\s/, '') : NOM_WIDGET);
     var aideB = document.getElementById('bandeauAide');
     if (aideB) {
         aideB.hidden = false;
@@ -5112,6 +5204,9 @@ function dessiner(focusId) {
     else if (etat.vue === 'absent') {
         racine.appendChild(alerte('info', etat.cleLigne ? 'WuitAchats est en cours de mise à jour' : 'WuitAchats n\'est pas encore installé', etat.cleLigne ? 'Une personne qui gère ce document doit ouvrir sa page de gestion pour terminer la mise à jour.' : 'Une personne qui gère ce document doit d\'abord l\'installer depuis sa page de gestion.', { role: 'status' }));
     }
+    else if (etat.vue === 'reserve') {
+        racine.appendChild(alerte('info', 'Page réservée aux gestionnaires des achats', 'Pour commander, utilisez la page « ' + NOM_PAGE_UTILISATEURS + ' ».', { role: 'status' }));
+    }
     else if (etat.vue === 'admin') {
         vueAdmin(racine);
     }
@@ -5132,13 +5227,14 @@ function dessiner(focusId) {
     etat.phase = phaseHoraire();
 }
 function phaseHoraire() { return String(Math.floor(maintenant() / 300)); }
-function modePage() { return etat.optionsWidget && etat.optionsWidget.page === 'utilisateurs' ? 'utilisateurs' : 'admin'; }
+function modePage() { var p = etat.optionsWidget && etat.optionsWidget.page; return p === 'utilisateurs' || p === 'traitement' ? p : 'admin'; }
 async function chargerTout() {
     await chargerMeta();
     await lireBibliotheque();
     var ok = etat.cleLigne && resoudreTables();
     if (!ok) {
         etat.vue = modePage() === 'admin' ? 'installation' : 'absent';
+        etat.traitement = modePage() === 'traitement';
         etat.peutParametrer = accesComplet();
         dessiner();
         return;
@@ -5160,6 +5256,21 @@ async function chargerTout() {
             logSecurite('INFO', 'Publication de la page des utilisateurs non vérifiée', e);
         }
         etat.vue = etat.peutParametrer || estGestionnaire() ? 'admin' : 'utilisateurs';
+    }
+    else if (modePage() === 'traitement') {
+        etat.traitement = true;
+        etat.vue = etat.peutParametrer || estGestionnaire() ? 'admin' : 'reserve';
+        if (!TITRES_ADMIN[etat.admin] || SCENES_TRAITEMENT.indexOf(etat.admin) === -1) {
+            etat.admin = 'traiter';
+        }
+        try {
+            var pt = await lirePages();
+            etat.nomPage = pt.traitement.length === 1 ? pt.traitement[0].nom : '';
+        }
+        catch (eT) {
+            etat.nomPage = '';
+            logSecurite('INFO', 'Nom de la page non lu', eT);
+        }
     }
     else {
         etat.vue = 'utilisateurs';
@@ -5502,11 +5613,14 @@ function blocDroits() {
     var chef = 'user.Personne.ROLE_ACHATS == "' + ROLE_CHEF + '" and ' + actif + ' and rec.SERVICE_BENEFICIAIRE == user.Personne.SERVICE';
     var duService = 'rec.SERVICE_BENEFICIAIRE == user.Personne.SERVICE and ' + actif;
     var ouverte = 'rec.STATUT in ["' + ST.chef + '", "' + ST.attente + '"]';
+    var gestion = { condition: 'user.Personne.ROLE_ACHATS in ["' + ROLE_GESTION + '", "' + ROLE_GESTION_HC + '"] and ' + actif, droits: { R: true, U: true, C: true, D: false }, note: 'gestionnaires' };
+    var gestionCol = { condition: gestion.condition, droits: { R: true, U: true }, note: 'gestionnaires' };
     return [
         { titre: 'Ouvrir les règles', texte: 'Panneau de gauche, rubrique « Outils », « Permissions avancées ». En bas de la page, dans « Règles spéciales », la case « Autoriser les Éditeurs à modifier la structure » doit être décochée : sinon les personnes contournent toutes les règles.', modele: modeleReglesSpeciales() },
         { titre: 'Reconnaître chaque personne', texte: 'Bouton « Ajouter des propriétés d\'utilisateur ». Nom Personne, table ' + nomT('personnes', 'des personnes') + ', colonne EMAIL, attribut user.Email. Si WuitBillets ou WuitVéhicules est déjà réglé dans ce document, cette propriété existe : ne la recréez pas.', modele: creer('p', { classe: 's-acl__enregistrer' }, [creer('code', { texte: 'Personne' }), ' = ligne de ', creer('strong', { texte: nomT('personnes', 'des personnes') }), ' dont ', creer('code', { texte: 'EMAIL' }), ' = ', creer('code', { texte: 'user.Email' })]) },
         { titre: 'Comment poser une règle', texte: 'Bouton « Ajouter des règles pour la table », choisissez la table : un bloc « Règles pour la table » apparaît. Le « + » ajoute une ligne ; collez la condition copiée ici. Cliquez sur une lettre pour la passer au vert (autorisé), cliquez encore pour la passer au rouge barré (refusé). R : lecture, U : modification, C : création, D : suppression. Pour des colonnes précises, « Ajouter une règle de colonne » dans le menu du bloc. Les lignes se lisent de haut en bas : la première qui correspond à la personne s\'applique.', modele: modeleBarreAcl(titreOwner()) },
         { titre: 'Cacher la page de gestion', texte: 'Cette table n\'a qu\'une colonne : ne recopiez pas les règles d\'une autre table.', modele: modeleAcl(titreOwner(), [{ colonnes: 'Toutes', regles: [proprio, { droits: tout(false) }] }], 'aAclA') },
+        { titre: 'Cacher la page de traitement', texte: 'La page « ' + NOM_PAGE_TRAITEMENT + ' » est cachée aux personnes qui ne lisent pas cette table : seuls les propriétaires et les gestionnaires des achats la voient.', modele: modeleAcl(titreTraitement(), [{ colonnes: 'Toutes', regles: [proprio, { condition: gestion.condition, droits: { R: true, U: false, C: false, D: false }, note: 'gestionnaires' }, { droits: tout(false) }] }], 'aAclG') },
         { titre: 'Protéger les réglages du widget', texte: 'La deuxième ligne rend la ligne témoin illisible : c\'est ainsi que le widget sait qui est propriétaire. Laissez « Tous les autres » sans réglage : la table sert aussi aux autres widgets.', modele: modeleAcl(biblio, [{ colonnes: 'Toutes', regles: [proprio,
             { condition: 'rec.CLE == "' + CLE_ACCES_PARAMETRAGE + '"' + duW, droits: tout(false) },
             { condition: 'rec.WIDGET == "' + NOM_WIDGET + '" or newRec.WIDGET == "' + NOM_WIDGET + '"', droits: { R: true, U: false, C: false, D: false } },
@@ -5515,16 +5629,16 @@ function blocDroits() {
             { colonnes: 'TELEPHONE', regles: [proprio, { condition: moi, droits: { R: true, U: true } }, { droits: rien }] },
             { colonnes: 'SERVICE, ROLE_ACHATS, INACTIF', regles: [proprio, { droits: lu }] },
             { colonnes: 'Toutes', regles: [proprio, { condition: 'rec.CREE_PAR == user.Email and not rec.EMAIL', droits: tout(true), note: 'ligne provisoire' }, { condition: moi + ' or rec.CREE_PAR == user.Email', droits: { R: true, U: true, C: true, D: false } }, { droits: { R: true, U: false, C: true, D: false } }] }], 'aAclP') },
-        { titre: 'Le catalogue', texte: 'Tout le monde lit le catalogue pour commander. Seuls les propriétaires (les gestionnaires) le modifient, et le stock avec lui.', modele: modeleAcl(nomT('articles', 'du catalogue'), [
-            { colonnes: 'Toutes', regles: [proprio, { droits: { R: true, U: false, C: false, D: false } }] }], 'aAclR') },
+        { titre: 'Le catalogue', texte: 'Tout le monde lit le catalogue pour commander. Seuls les propriétaires et les gestionnaires le modifient, et le stock avec lui.', modele: modeleAcl(nomT('articles', 'du catalogue'), [
+            { colonnes: 'Toutes', regles: [proprio, gestion, { droits: { R: true, U: false, C: false, D: false } }] }], 'aAclR') },
         { titre: 'Les demandes', texte: 'Comme dans l\'outil d\'origine : le demandeur et le bénéficiaire voient leurs demandes, le chef de service celles de son service, les collègues du même service les lisent. Tant qu\'une demande n\'est pas traitée, le demandeur peut la modifier ou l\'annuler, et le chef de service valider ou refuser un achat hors catalogue ; avec la validation du chef de service, un agent ne peut pas envoyer lui-même un achat hors catalogue au SGA. Cette règle suit le réglage « validation du chef de service » : si vous le changez, reposez la ligne STATUT. Seuls les propriétaires traitent, servent et refusent ensuite. Une personne inactive ne voit plus rien.', modele: modeleAcl(nomT('lignes', 'des demandes'), [
-            { colonnes: 'QUANTITE_SERVIE, DEJA_DISPONIBLE, AGENT_RESPONSABLE', regles: [proprio, { droits: lu }] },
-            { colonnes: 'STATUT', regles: [proprio, { condition: (circuitHC() ? '(newRec.STATUT in ["' + ST.chef + '", "' + ST.annulee + '"] or (newRec.STATUT == "' + ST.attente + '" and newRec.HORS_CATALOGUE != True))' : 'newRec.STATUT in ["' + ST.chef + '", "' + ST.attente + '", "' + ST.annulee + '"]') + ' and (' + demandeur + ')', droits: { R: true, U: true }, note: 'créer une demande ou l\'annuler' },
+            { colonnes: 'QUANTITE_SERVIE, DEJA_DISPONIBLE, AGENT_RESPONSABLE', regles: [proprio, gestionCol, { droits: lu }] },
+            { colonnes: 'STATUT', regles: [proprio, gestionCol, { condition: (circuitHC() ? '(newRec.STATUT in ["' + ST.chef + '", "' + ST.annulee + '"] or (newRec.STATUT == "' + ST.attente + '" and newRec.HORS_CATALOGUE != True))' : 'newRec.STATUT in ["' + ST.chef + '", "' + ST.attente + '", "' + ST.annulee + '"]') + ' and (' + demandeur + ')', droits: { R: true, U: true }, note: 'créer une demande ou l\'annuler' },
                 { condition: 'newRec.STATUT in ["' + ST.attente + '", "' + ST.refusee + '"] and rec.HORS_CATALOGUE == True and (' + chef + ')', droits: { R: true, U: true }, note: 'validation du chef' }, { droits: lu }] },
-            { colonnes: 'Toutes', regles: [proprio, { condition: 'user.Personne.INACTIF == True', droits: tout(false) }, { condition: '(' + demandeur + ' or ' + chef + ') and ' + ouverte, droits: { R: true, U: true, C: true, D: false } },
+            { colonnes: 'Toutes', regles: [proprio, gestion, { condition: 'user.Personne.INACTIF == True', droits: tout(false) }, { condition: '(' + demandeur + ' or ' + chef + ') and ' + ouverte, droits: { R: true, U: true, C: true, D: false } },
                 { condition: demandeur + ' or ' + chef + ' or ' + duService, droits: { R: true, U: false, C: true, D: false } }, { droits: { R: false, U: false, C: true, D: false } }] }], 'aAclT') },
-        { titre: 'Les commandes fournisseur', texte: 'Les personnes actives les lisent, pour savoir qu\'un article est en commande. Seuls les propriétaires les créent et les réceptionnent.', modele: modeleAcl(nomT('commandes', 'des commandes fournisseur'), [
-            { colonnes: 'Toutes', regles: [proprio, { condition: actif, droits: { R: true, U: false, C: false, D: false } }, { droits: tout(false) }] }], 'aAclV') },
+        { titre: 'Les commandes fournisseur', texte: 'Les personnes actives les lisent, pour savoir qu\'un article est en commande. Seuls les propriétaires et les gestionnaires les créent et les réceptionnent.', modele: modeleAcl(nomT('commandes', 'des commandes fournisseur'), [
+            { colonnes: 'Toutes', regles: [proprio, gestion, { condition: actif, droits: { R: true, U: false, C: false, D: false } }, { droits: tout(false) }] }], 'aAclV') },
         { titre: 'Les demandes d\'accès', texte: 'Seuls les propriétaires les lisent. La deuxième ligne laisse le formulaire publié créer une réponse, sans rien pouvoir lire.', modele: modeleAcl(nomT('acces', 'des demandes d\'accès'), [{ colonnes: 'Toutes', regles: [proprio, { condition: 'user.ShareRef is not None', droits: { R: false, U: false, C: true, D: false } }, { droits: tout(false) }] }], 'aAclQ') },
         { titre: 'Enregistrer', texte: 'Cliquez sur le bouton « Enregistrer », en haut à gauche des Permissions avancées. Il devient gris et affiche « Enregistré » : c\'est le seul signe que vos règles sont prises en compte. Si vous quittez la page avant, toutes les règles posées sont perdues, sans avertissement.', modele: creer('p', { classe: 's-acl__enregistrer' }, [creer('span', { classe: 's-acl__btn', texte: 'Enregistrer' }), ' devient ', creer('span', { classe: 's-acl__btn s-acl__btn--fait', texte: 'Enregistré' })]) },
         { titre: 'Vérifier' }
@@ -5540,10 +5654,10 @@ function etapeDroits() {
                 etat.pageProtegee || !accesComplet() ? null : bouton('Cacher cette page', 'secondaire', 'eye-off-line', cacherPageGestion, { petit: true, id: 'aReserverPage2' })]);
         },
         carte1: 'Les personnes acceptées : vous les ajoutez dans « Partager ».',
-        roles: [['Propriétaire', 'Les gestionnaires des achats', 'Tout : traiter les demandes, passer les commandes fournisseur, gérer le catalogue, le stock et les personnes, ouvrir le document, régler les droits.'],
-            ['Éditeur', 'Les agents et les chefs de service', 'Commander et suivre leurs commandes ; les chefs de service voient celles de leur service et valident les achats hors catalogue.'],
+        roles: [['Propriétaire', 'Les admins du document', 'Tout : régler WuitAchats, gérer les personnes et leurs rôles, ouvrir le document, régler les droits ; et traiter, comme les gestionnaires.'],
+            ['Éditeur', 'Les agents, les chefs de service et les gestionnaires', 'Commander et suivre ses commandes ; les chefs de service voient celles de leur service et valident les achats hors catalogue ; les gestionnaires traitent les commandes sur « ' + NOM_PAGE_TRAITEMENT + ' ».'],
             ['Lecteur', 'Personne', 'Ce rôle ne permet pas de commander : ne le donnez pas.']],
-        quiAdmin: 'Le rôle dans WuitAchats (Agent, Chef de service, Gestionnaire achats' + (cfg().gestionnairesHC ? ', Gestionnaire hors catalogue' : '') + ') se règle dans « Les personnes ». Le rôle dans le document (Propriétaire, Éditeur) se règle dans « Partager ». Les gestionnaires doivent être propriétaires : seuls les propriétaires ouvrent le document à de nouvelles personnes.',
+        quiAdmin: 'Le rôle dans WuitAchats (Agent, Chef de service, Gestionnaire achats' + (cfg().gestionnairesHC ? ', Gestionnaire hors catalogue' : '') + ') se règle dans « Les personnes ». Le rôle dans le document (Propriétaire, Éditeur) se règle dans « Partager ». Un gestionnaire n\'a pas besoin d\'être propriétaire : il travaille sur « ' + NOM_PAGE_TRAITEMENT + ' ».',
         confirmerPlus: 'Envoyez-lui aussi le lien de la page « ' + NOM_PAGE_UTILISATEURS + ' ».',
         carte3: 'Qui voit quelles commandes, et qui peut les changer.',
         alerteBref: 'Sans les règles d\'accès, chaque agent voit les commandes de tous et peut changer leur statut.',
