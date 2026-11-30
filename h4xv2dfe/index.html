@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitViz
-  Version : 1.1.15 - 26/11/2026
+  Version : 1.1.16 - 26/11/2026
   Description : graphiques, chiffres clés, tableaux croisés, plannings et tableaux de bord.
 -->
 <head>
@@ -803,6 +803,8 @@
     .gb-puce:hover { background: var(--background-action-low-blue-france); color: var(--text-active-blue-france); }
     .gb-puce::before { --icon-size: 1rem; }
     .gb-types { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .5rem; }
+    .gb-famille__titre { margin: 1rem 0 .5rem; font-size: .875rem; font-weight: 700; color: var(--text-title-grey); }
+    .gb-familles > .gb-famille__titre:first-child { margin-top: 0; }
     .gb-type { display: flex; flex-direction: column; align-items: flex-start; gap: .25rem; padding: .75rem; border: 1px solid var(--border-default-grey); border-radius: 0;
       background: var(--background-default-grey); color: var(--text-default-grey); font: inherit; text-align: left; cursor: pointer; }
     .gb-type:hover { border-color: var(--border-action-high-blue-france); background: var(--background-alt-blue-france); color: var(--text-default-grey); }
@@ -1115,7 +1117,7 @@ select.w-af__lien-choix { flex: none; width: 3.75rem; margin: 0; padding: .25rem
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.1.15';
+var VERSION_WIDGET = '1.1.16';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -10469,8 +10471,16 @@ function ouvrirChoixType(ctx) {
         });
         corps.push(creer('div', { classe: 'gb-section' }, [creer('h3', { classe: 'gb-section__titre' }, [document.createTextNode('Tuiles prêtes, calculées sur '), etiquetteTable(tid)]), grilleS]));
     }
-    var grille = creer('div', { classe: 'gb-types' });
+    var familles = creer('div', { classe: 'gb-familles' });
+    var grilles = {};
     TYPES_TUILES.forEach(function (ty) {
+        var fam = familleDeType(ty.code) || { cle: 'autres', titre: 'Autres' };
+        if (!grilles[fam.cle]) {
+            grilles[fam.cle] = creer('div', { classe: 'gb-types' });
+            familles.appendChild(creer('h4', { classe: 'gb-famille__titre', texte: fam.titre }));
+            familles.appendChild(grilles[fam.cle]);
+        }
+        var grille = grilles[fam.cle];
         var n = dejaPar[ty.code] || 0;
         var b = creer('button', { classe: 'gb-type', attrs: { id: 'gType-' + ty.code, type: 'button', 'aria-label': ty.nom + (n ? ', ' + n + ' déjà sur le tableau de bord' : '') + '. ' + ty.desc } }, [
             glypheType(ty.code),
@@ -10479,7 +10489,7 @@ function ouvrirChoixType(ctx) {
         b.addEventListener('click', function () { fermerModale(); ouvrirEditeurTuile(ctx, null, nouvelleTuile(ty.code, ty.code === 'text' ? null : tid)); });
         grille.appendChild(b);
     });
-    corps.push(creer('div', { classe: 'gb-section' }, [creer('h3', { classe: 'gb-section__titre', texte: 'Ou partez d\'une sorte de tuile' }), grille]));
+    corps.push(creer('div', { classe: 'gb-section' }, [creer('h3', { classe: 'gb-section__titre', texte: 'Ou partez d\'une sorte de tuile' }), familles]));
     ouvrirModale({ titre: 'Ajouter une tuile', sousTitre: 'Elle s\'ajoute à la fin du tableau de bord ; vous pourrez ensuite la déplacer.', corps: corps, large: true, focus: sug.length ? 'gSug0' : 'gType-kpi' });
 }
 function ouvrirEditeurTuile(ctx, index, tuileNeuve) {
@@ -12685,11 +12695,32 @@ function raisonNom(b) {
     var doublon = etat.tableaux.some(function (t) { return t.cle !== (b.mode === 'parametrage' ? etat.cleConfig : null) && normalizer(t.config.nom) === normalizer(b.cfg.nom); });
     return doublon ? 'Un autre tableau de bord de ce document porte déjà ce nom.' : null;
 }
-var RANGS_DEPART = [{ cle: 'bar', glyphe: 'bar', titre: 'Un graphique', types: ['bar', 'line', 'donut', 'funnel', 'histogram', 'radar'], max: 4 },
-    { cle: 'alertes', glyphe: 'alertes', titre: 'Des points d\'attention', types: ['alertes'], max: 2 },
-    { cle: 'kpi', glyphe: 'kpi', titre: 'Un chiffre', types: ['kpi', 'gauge'], max: 4 },
-    { cle: 'croise', glyphe: 'croise', titre: 'Un tableau croisé', types: ['croise'], max: 3 },
-    { cle: 'gantt', glyphe: 'gantt', titre: 'Un planning', types: ['gantt'], max: 2 }];
+var RANGS_DEPART = [{ cle: 'kpi', glyphe: 'kpi', titre: 'Un chiffre', types: ['kpi', 'gauge', 'kpigrid', 'progress'], max: 4 },
+    { cle: 'bar', glyphe: 'bar', titre: 'Un graphique', types: ['bar', 'line', 'donut', 'funnel', 'histogram', 'radar'], max: 4 },
+    { cle: 'croise', glyphe: 'croise', titre: 'Un tableau', types: ['croise', 'table', 'latest', 'heatmap'], max: 3 },
+    { cle: 'gantt', glyphe: 'gantt', titre: 'Un planning', types: ['gantt'], max: 2 },
+    { cle: 'alertes', glyphe: 'alertes', titre: 'Des points d\'attention', types: ['alertes'], max: 2 }];
+var NOMS_CATEGORIES = { croise: 'Tableau croisé', table: 'Premières lignes' };
+function familleDeType(code) {
+    if (code === 'text') {
+        return { cle: 'text', titre: 'Texte' };
+    }
+    return RANGS_DEPART.filter(function (r) { return r.types.indexOf(code) !== -1; })[0] || null;
+}
+function tuileModeleDeCategorie(ty) {
+    var r = null;
+    MODELES.some(function (m) {
+        var tu = configModeleFictive(m).tuiles;
+        for (var i = 0; i < tu.length; i++) {
+            if (categorieTuile(tu[i]) === ty) {
+                r = { m: m, k: i };
+                return true;
+            }
+        }
+        return false;
+    });
+    return r;
+}
 function suggestionsElements() {
     var tids = [];
     suggestionsDocument().forEach(function (x) { if (tids.indexOf(x.table) === -1) {
@@ -12706,7 +12737,7 @@ function suggestionsElements() {
             l.push(g);
         }
         l.forEach(function (t) {
-            var cle = t.type === 'table' && t.tableMode === 'pivot' ? 'croise' : (t.type === 'heatmap' ? null : t.type);
+            var cle = categorieTuile(t);
             var rang = RANGS_DEPART.filter(function (r) { return r.types.indexOf(cle) !== -1; })[0];
             if (!rang || problemeTuile(t) || vus[normalizer(t.titre)] || res[rang.cle].length >= rang.max * 3) {
                 return;
@@ -12733,9 +12764,9 @@ function carteSuggestion(id, titre, sous, visuel, action, etatTexte, pied) {
         etat.majA = new Date();
     }
     var modele = etatTexte === 'Modèle';
-    var sug = etatTexte === 'Suggestion' || modele;
+    var sug = etatTexte === 'Suggestion' || etatTexte === 'À construire' || modele;
     if (pied === undefined) {
-        pied = { 'Suggestion': 'Utiliser cette suggestion', 'Brouillon': 'Modifier mon brouillon', 'Publié': 'Modifier', 'Modèle': 'Utiliser ce modèle' }[etatTexte] || 'Reprendre ces réglages';
+        pied = { 'Suggestion': 'Utiliser cette suggestion', 'Brouillon': 'Modifier mon brouillon', 'Publié': 'Modifier', 'Modèle': 'Utiliser ce modèle', 'À construire': 'Construire' }[etatTexte] || 'Reprendre ces réglages';
     }
     var bt = creer('button', { classe: 'gb-rang__carte' + (sug ? ' gb-rang__carte--suggestion' : (etatTexte ? ' gb-rang__carte--cree ' + (etatTexte === 'Publié' ? 'gb-rang__carte--publie' : 'gb-rang__carte--brouillon') : '')), id: id, attrs: { type: 'button', 'aria-label': titre + (etatTexte ? ', ' + etatTexte : '') + (sous ? ', ' + (typeof sous === 'string' ? sous : sous.textContent) : '') } }, [visuel,
         etatTexte ? creer('span', { classe: 'gb-etat gb-rang__etat' + (etatTexte === 'Publié' ? '' : (modele ? ' gb-rang__etat--modele' : (sug ? ' gb-rang__etat--suggestion' : ' gb-rang__etat--brouillon'))), texte: etatTexte, attrs: { 'aria-hidden': 'true' } }) : null,
@@ -12891,11 +12922,18 @@ function rendreDepart(bloc) {
             var vis = vignetteReelle({ tuiles: [t2] }, 'dv' + rang.cle + k + '-', 460) || miniApercu([t]);
             grille.appendChild(carteSuggestion('dS-' + rang.cle + '-' + k, t.titre, etiquetteTable(t.table), vis, function () { ouvrirConstructionAvec(t); return Promise.resolve(); }, 'Suggestion'));
         });
-        if (rang.cle === 'bar') {
+        if (rang.types.length > 1) {
             rang.types.forEach(function (ty) {
-                var src = tuileModeleDeType(ty);
-                var def = TYPES_TUILES.filter(function (x) { return x.code === ty; })[0] || { nom: ty, desc: '' };
-                grille.appendChild(carteSuggestion('dM-bar-' + ty, def.nom, src ? 'Modèle « ' + src.m.nom + ' »' : 'Modèle « ' + MODELES[0].nom + ' »', vignetteType(ty, def.nom), function () { return src ? utiliserModeleElement(src.m, src.k) : utiliserModeleType(MODELES[0], ty); }, 'Modèle'));
+                var src = tuileModeleDeCategorie(ty);
+                var def = TYPES_TUILES.filter(function (x) { return x.code === ty; })[0] || {};
+                var nomT = NOMS_CATEGORIES[ty] || def.nom || ty;
+                var neuve = !src && (aDesDonnees || ty === 'croise');
+                grille.appendChild(carteSuggestion('dM-' + rang.cle + '-' + ty, nomT, src ? 'Modèle « ' + src.m.nom + ' »' : (neuve ? 'Sur une de vos listes' : 'Modèle « ' + MODELES[0].nom + ' »'), vignetteType(ty, nomT), function () {
+                    if (src) {
+                        return utiliserModeleElement(src.m, src.k);
+                    }
+                    return neuve ? ouvrirConstructionNeuve(ty) : utiliserModeleType(MODELES[0], ty);
+                }, src ? 'Modèle' : 'À construire'));
             });
         }
         else {
