@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitSalles
-  Version : 1.1.20 - 30/11/2026
+  Version : 1.2.0 - 30/11/2026
   Description : réservation de salles, règles, validation et pages des agents.
 -->
 <head>
@@ -1214,7 +1214,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.1.20';
+var VERSION_WIDGET = '1.2.0';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -1599,6 +1599,65 @@ async function protegerTraitement(vue) {
     await agir([['UpdateRecord', '_grist_Views_section', sec, { title: 'Page réservée', description: 'Vue de la table ' + titreTraitement() + ' : elle cache cette page aux personnes qui ne peuvent pas lire la table.' }]]);
     return reduireVue(vue, sec);
 }
+async function publierPagesSalles() {
+    var cle = etat.cleConfig;
+    var avant = Object.keys(etat.copies || {});
+    var ok = await creerPageConsultation('🚪 Réserver une salle', JSON.stringify(pageValide({ consultation: true, plans: [cle], titre: 'Réserver une salle', vue: 'jour', ajouter: true, modifier: true, exporter: false })), cle, true);
+    if (!ok) {
+        return;
+    }
+    try {
+        var b = Object.keys(etat.copies || {}).filter(function (x) { return avant.indexOf(x) === -1 && !etat.copies[x].gestion; })[0];
+        var d = await lireTable('_grist_Views_section');
+        var vue = b ? vueDuBadge(d, b) : null;
+        if (vue) {
+            await rangerPage(vue, /accueil/i);
+        }
+    }
+    catch (e) {
+        logSecurite('INFO', 'Page des agents non rangée', e);
+    }
+    if (!pagesTraitement(cle).length) {
+        await publierPageTraitement();
+    }
+    else {
+        await lirePlans();
+        await majPages();
+        afficherSucces('La page « 🚪 Réserver une salle » est créée.');
+        redessinerEtape('aPageAgents');
+    }
+}
+async function rangerPage(vue, motif) {
+    try {
+        var p = await lireTable('_grist_Pages');
+        var v = await lireTable('_grist_Views');
+        if (!p || !Array.isArray(p.id) || !Array.isArray(p.pagePos)) {
+            return false;
+        }
+        var ordre = p.id.map(function (id, i) { return { id: id, vue: p.viewRef[i], ind: p.indentation[i] || 0, pos: p.pagePos[i], nom: String((v.name || [])[(v.id || []).indexOf(p.viewRef[i])] || '') }; })
+            .sort(function (a, b) { return a.pos - b.pos; });
+        var moi = ordre.filter(function (x) { return x.vue === vue; })[0];
+        var k = -1;
+        ordre.forEach(function (x, i) { if (k === -1 && x.ind === 0 && x.vue !== vue && motif.test(x.nom)) {
+            k = i;
+        } });
+        if (!moi || k === -1) {
+            return false;
+        }
+        var fin = k;
+        while (fin + 1 < ordre.length && ordre[fin + 1].ind > 0 && ordre[fin + 1].vue !== vue) {
+            fin++;
+        }
+        var suivant = ordre[fin + 1];
+        var pos = suivant && suivant.vue === vue ? moi.pos : (suivant ? (ordre[fin].pos + suivant.pos) / 2 : ordre[fin].pos + 1);
+        await agir([['UpdateRecord', '_grist_Pages', moi.id, { indentation: 1, pagePos: pos }]]);
+        return true;
+    }
+    catch (e) {
+        logSecurite('INFO', 'Page non rangée sous sa page parente', e);
+        return false;
+    }
+}
 async function publierPageTraitement() {
     var cle = etat.cleConfig;
     var avant = Object.keys(etat.copies || {});
@@ -1615,6 +1674,7 @@ async function publierPageTraitement() {
             throw new Error('La page de traitement n\'a pas été retrouvée');
         }
         await protegerTraitement(vue);
+        await rangerPage(vue, /^📥.*gestion/i);
         await lirePlans();
         await majPages();
         masquerLoader();
@@ -7697,6 +7757,9 @@ function afficherVue(vue, garderFocus) {
     if (vue === 'plan' || vue === 'invalide' || enCreation() || enParametrage()) {
         envelopperOnglets(zone);
     }
+    if (vue === 'plan' && estPageGestion()) {
+        envelopperGestionSl(zone);
+    }
     if ((vue === 'plan' || vue === 'assistant') && estConsoleAdmin()) {
         envelopperConsoleSl(zone);
         majBadgeAcces();
@@ -7886,6 +7949,12 @@ function ouvrirVoletMobile(ouvrir) {
 function rendrePlan(zone) {
     var c = etat.config;
     var v = etat.v;
+    if (estConsoleAdmin() && !etat.adminVu) {
+        etat.adminVu = true;
+        if (v.mode === 'avalider') {
+            v.mode = 'stats';
+        }
+    }
     if (estPageGestion() && !etat.gestionVue && etat.items.length) {
         etat.gestionVue = true;
         if (demandesAValider().length) {
@@ -7900,11 +7969,11 @@ function rendrePlan(zone) {
     var statsSimple = vueSimple() && v.mode === 'stats';
     cont.appendChild(creer('div', { classe: 'w-volet__tete' }, [creer('p', { classe: 'w-volet__titre', texte: statsSimple ? 'Filtres' : vueSimple() ? 'Rechercher une salle' : 'Réserver et suivre' }),
         bouton('Fermer le panneau', 'discret', 'close-line', function () { ouvrirVoletMobile(false); }, { petit: true, iconeSeule: true, id: 'pVoletFermer' })]));
-    if (etat.page && !statsSimple && peutAjouterEvenements()) {
+    if (etat.page && !statsSimple && peutAjouterEvenements() && !estPageGestion()) {
         cont.appendChild(creer('div', { classe: 'w-volet__bloc' }, [bouton('Réserver une salle', null, 'add-line', ajouterEvenement, { id: 'pNouvelle', classe: 's-pleine' })]));
     }
-    if (vueSimple() && !statsSimple) {
-        if (v.mode === 'avalider') {
+    if (vueSimple() && !statsSimple && !(estPageGestion() && v.mode === 'list')) {
+        if (v.mode === 'avalider' || estPageGestion()) {
             volet.style.display = 'none';
         }
         else {
@@ -8048,7 +8117,7 @@ function rendrePlan(zone) {
 function barreOutils() {
     var nav = barreNavigation();
     var b = barreVue(nav.titre, [], [nav.nav, nav.vues]);
-    if (etat.v && etat.v.mode === 'avalider' && estConsoleAdmin()) {
+    if (etat.v && ((etat.v.mode === 'avalider' && estConsoleAdmin()) || (estPageGestion() && ['jour', 'semaine', 'mois', 'list'].indexOf(etat.v.mode) === -1))) {
         b.hidden = true;
     }
     return b;
@@ -10752,9 +10821,9 @@ function etapeGeneral(partie) {
             lst.childNodes.length ? lst : null,
             !aAgents && pageAgentsDoc ? creer('p', { classe: 'w-texte' }, ['Une seule page pour les agents : « ', creer('strong', { texte: etat.nomsPages[pageAgentsDoc] }), ' ». Pour y montrer ce planning, modifiez-la (crayon) et cochez ce planning.']) : null,
             aAgents || pageAgentsDoc ? null : avantPublication(c),
-            aAgents || pageAgentsDoc ? null : bouton('Publier la page « Réserver une salle »', null, 'send-plane-line', function () { return creerPageConsultation('🚪 Réserver une salle', JSON.stringify(pageValide({ consultation: true, plans: [etat.cleConfig], titre: 'Réserver une salle', vue: 'jour', ajouter: true, modifier: true, exporter: false })), etat.cleConfig); }, { petit: true, id: 'aPageAgents', classe: 's-gen-bouton' }),
-            validationPrevue(c) && !pagesTraitement(etat.cleConfig).length ? creer('div', { classe: 'fr-mt-3w' }, [
-                creer('p', { classe: 'w-texte', texte: 'Des réservations doivent être validées : publiez une page pour les valideurs. Elle est cachée aux agents.' }),
+            aAgents || pageAgentsDoc ? null : bouton(pagesTraitement(etat.cleConfig).length ? 'Publier la page « 🚪 Réserver une salle »' : 'Publier les pages « 🚪 Réserver une salle » et « ' + NOM_PAGE_TRAITEMENT + ' »', null, 'send-plane-line', function () { return publierPagesSalles(); }, { petit: true, id: 'aPageAgents', classe: 's-gen-bouton' }),
+            (aAgents || pageAgentsDoc) && !pagesTraitement(etat.cleConfig).length ? creer('div', { classe: 'fr-mt-3w' }, [
+                creer('p', { classe: 'w-texte', texte: 'La page des valideurs et des gestionnaires : réservations à traiter, planning, annulations et statistiques. Elle est cachée aux agents.' }),
                 bouton('Publier la page « ' + NOM_PAGE_TRAITEMENT + ' »', 'secondaire', 'send-plane-line', publierPageTraitement, { id: 'aPageTraitement' })]) : null,
             creer('p', { classe: 'w-mention fr-mt-2w', texte: 'Qui voit chaque page se règle dans les droits du document.' })
         ]);
@@ -10763,7 +10832,7 @@ function etapeGeneral(partie) {
         return creer('div', { classe: 'w-general' }, [grilleParam([[col1]], '2-1')]);
     }
     if (partie === 'publier') {
-        return creer('div', { classe: 'w-general' }, [creer('p', { classe: 'w-texte', texte: 'Publier crée la page « Réserver une salle », pour les agents. Si des réservations doivent être validées, publiez aussi la page « ' + NOM_PAGE_TRAITEMENT + ' », pour les valideurs : ils y valident, refusent ou annulent, et elle est cachée aux agents.' }), grilleParam([[col3, blocFormulaireAcces()]], '2-1')]);
+        return creer('div', { classe: 'w-general' }, [creer('p', { classe: 'w-texte', texte: 'Publier crée deux pages : « Réserver une salle », pour les agents, et « ' + NOM_PAGE_TRAITEMENT + ' », pour les valideurs et les gestionnaires, cachée aux agents.' }), grilleParam([[col3, blocFormulaireAcces()]], '2-1')]);
     }
     if (partie === 'droits') {
         return creer('div', { classe: 'w-general' }, [grilleParam([[col2]], '2-1'), sectionPersonnesSalles()]);
@@ -15722,8 +15791,11 @@ function vuesPermises() {
         return etat.v && etat.v.mode === 'avalider' ? [vue('avalider')] : ['jour', 'semaine', 'mois'].map(vue);
     }
     if (estGestion()) {
-        var n = elementsATraiter().length;
-        return [{ id: 'avalider', libelle: 'À traiter' + (n ? ' (' + n + ')' : '') }, vue('jour'), vue('semaine'), vue('mois')];
+        var mg = etat.v ? etat.v.mode : 'jour';
+        if (['jour', 'semaine', 'mois'].indexOf(mg) !== -1) {
+            return ['jour', 'semaine', 'mois'].map(vue);
+        }
+        return [vue(mg) || { id: mg, libelle: '' }];
     }
     return VUES_CALENDRIER.filter(function (x) { return x.id !== 'stats' || etat.peutParametrer; });
 }
@@ -16166,13 +16238,63 @@ function listeSallesAdmin(salles, c) {
     });
     return ul;
 }
+var SCENES_GESTION_SL = [['avalider', 'Réservations à traiter', 'checkbox-circle-line'], ['jour', 'Planning', 'calendar-2-line'], ['list', 'Toutes les réservations', 'list-unordered'], ['stats', 'Statistiques', 'bar-chart-box-line']];
+function sceneGestionSl() {
+    var m = etat.v ? etat.v.mode : 'jour';
+    return ['jour', 'semaine', 'mois'].indexOf(m) !== -1 ? 'jour' : m;
+}
+function allerSceneGestionSl(cle) {
+    var v = etat.v;
+    if (cle === 'jour') {
+        v.mode = ['jour', 'semaine', 'mois'].indexOf(v.mode) === -1 ? 'jour' : v.mode;
+    }
+    else {
+        v.mode = cle;
+        if (cle === 'avalider') {
+            v.avalVu = false;
+        }
+    }
+    memoriserEtatVue();
+    afficherVue('plan', true);
+    var f = document.getElementById('pGestion_' + cle);
+    if (f) {
+        f.focus();
+    }
+}
+function envelopperGestionSl(zone) {
+    var courant = sceneGestionSl();
+    var menu = creer('nav', { classe: 'w-acc__menu', attrs: { 'aria-label': 'Gestion' } });
+    var item = function (cle, texte, icone, extra) {
+        var bt = creer('button', { classe: 'w-acc__item', id: 'pGestion_' + cle, attrs: { type: 'button', 'aria-current': courant === cle ? 'page' : null } }, [
+            creer('span', { classe: 'w-acc__ico fr-icon-' + icone, attrs: { 'aria-hidden': 'true' } }), creer('span', { classe: 's-acc-nom', texte: texte }), extra || null]);
+        bt.addEventListener('click', function () { allerSceneGestionSl(cle); });
+        menu.appendChild(bt);
+    };
+    var nbT = elementsATraiter().length;
+    var avecTraiter = validationPrevue(etat.config) || nbT > 0;
+    menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: 'Au quotidien' }));
+    SCENES_GESTION_SL.forEach(function (d) {
+        if (d[0] === 'avalider' && !avecTraiter) {
+            return;
+        }
+        item(d[0], d[1], d[2], d[0] === 'avalider' && nbT ? creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon fr-badge--new s-acc-nb', texte: String(nbT) }) : null);
+    });
+    menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: 'Les salles' }));
+    item('salles', 'Les salles', 'building-line');
+    var titre = (SCENES_GESTION_SL.concat([['salles', 'Les salles']]).filter(function (d) { return d[0] === courant; })[0] || [null, 'Planning'])[1];
+    var scene = creer('div', { classe: 'w-acc__scene' }, [creer('h2', { classe: 'w-titre-fluo', texte: titre })]);
+    var nav = zone.querySelector(':scope > .w-onglets');
+    var enfants = Array.prototype.slice.call(zone.childNodes).filter(function (n) { return n !== nav; });
+    enfants.forEach(function (n) { scene.appendChild(n); });
+    zone.appendChild(creer('div', { classe: 'w-acc' }, [menu, scene]));
+}
 function envelopperConsoleSl(zone) {
     var courant = ongletAdminCourant();
     var b = etat.brouillon;
     var param = enParametrage();
     var noms = param ? nomsEtapes(b) : nomsEtapes({ mode: 'parametrage', cfg: etat.config });
     var etapeOuverte = param ? noms[b.etape] : null;
-    var menu = creer('nav', { classe: 'w-acc__menu', attrs: { 'aria-label': 'Paramétrage' } }, [creer('p', { classe: 'w-titre-fluo', texte: 'Paramétrage' })]);
+    var menu = creer('nav', { classe: 'w-acc__menu', attrs: { 'aria-label': 'Paramétrage' } });
     var item = function (id, texte, icone, actif, action, extra, pastille) {
         var bt = creer('button', { classe: 'w-acc__item', id: id, attrs: { type: 'button', 'aria-current': actif ? 'page' : null } }, [
             pastille || (icone ? creer('span', { classe: 'w-acc__ico fr-icon-' + icone, attrs: { 'aria-hidden': 'true' } }) : null), creer('span', { classe: 's-acc-nom', texte: texte }), extra || null]);
@@ -16217,8 +16339,8 @@ function envelopperConsoleSl(zone) {
     var ajout = bouton('Ajouter une salle', 'secondaire', 'add-line', function () { allerA('Les salles', '__nouvelle__'); }, { petit: true, id: 'pAjouterSalle' });
     menu.appendChild(creer('div', { classe: 's-acc-ajout' }, [ajout]));
     var nbT = elementsATraiter().length;
-    menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: 'Au quotidien' }));
-    [['atraiter', 'Validations et demandes spéciales', 'checkbox-circle-line'], ['reservations', 'Calendrier partagé', 'calendar-2-line'], ['statistiques', 'Statistiques', 'bar-chart-box-line']].forEach(function (d) {
+    menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: 'Le suivi' }));
+    [['statistiques', 'Statistiques', 'bar-chart-box-line'], ['reservations', 'Calendrier partagé', 'calendar-2-line']].forEach(function (d) {
         item('pAdmin_' + d[0], d[1], d[2], !param && courant === d[0], function () { relayer(allerOngletAdmin(d[0]), d[1]); },
             d[0] === 'atraiter' && nbT ? creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon fr-badge--new s-acc-nb', texte: String(nbT) }) : null);
     });
