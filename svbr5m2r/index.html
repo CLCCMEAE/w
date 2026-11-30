@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitAdmin
-  Version : 1.2.3 - 30/11/2026
+  Version : 1.2.4 - 30/11/2026
   Description : page d'accueil des admins : mise en route et publication des services pour les agents.
 -->
 <head>
@@ -289,7 +289,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.3';
+var VERSION_WIDGET = '1.2.4';
 var HOMOLOGUE = false;
 /* Couleurs des choix définies dans Grist (fond, texte, gras, italique, souligné, barré) */
 var TAILLE_MAX_SVG = 200000;
@@ -1332,7 +1332,7 @@ function configValide(o) {
         }
     });
     return { v: 1, accueil: { texte: typeof a.texte === 'string' ? a.texte.slice(0, 1500) : '', contact: typeof a.contact === 'string' ? a.contact.slice(0, 200) : '',
-            joindre: typeof a.joindre === 'string' ? a.joindre.slice(0, 200) : '' }, publies: publies, non: non };
+            joindre: typeof a.joindre === 'string' ? a.joindre.slice(0, 200) : '' }, accueilGestion: { texte: o.accueilGestion && typeof o.accueilGestion.texte === 'string' ? o.accueilGestion.texte.slice(0, 1500) : '' }, publies: publies, non: non };
 }
 function trouverCentrale() {
     return Object.keys(etat.meta.tables).filter(function (t) { return t.toUpperCase().replace(/_+$/, '') === 'BIBLIOTHEQUE_CENTRALE'; })[0] || null;
@@ -2086,7 +2086,7 @@ function rendreAdmin(zone) {
         [creer('p', { classe: 'a-etape__texte', texte: tous.length ? 'Chaque service se règle dans sa page de paramétrage. Sa page des agents reste cachée tant que vous n\'avez pas cliqué sur « Publier ». Un service que le poste n\'utilise pas : « Ne pas proposer ce service ».' : 'Aucun service de la série n\'est présent dans ce document.' }),
             tous.length ? tableau : null]));
     etapes.appendChild(etapeAdmin(3, !!(a.texte || a.contact), 'Écrire le mot d\'accueil des agents', [creer('p', { classe: 'a-etape__texte', texte: a.texte ? 'Il s\'affiche en haut de la page d\'accueil des agents.' : 'Sans mot d\'accueil, les agents voient un texte général. Ajoutez la personne à contacter.' })],
-        bouton('Modifier', 'tertiaire', 'edit-line', ouvrirMotAccueil, { petit: true, id: 'aMot' })));
+        creer('div', { classe: 'a-actions' }, [bouton('Modifier', 'tertiaire', 'edit-line', ouvrirMotAccueil, { petit: true, id: 'aMot' }), bouton('Mot des gestionnaires', 'tertiaire', 'edit-line', ouvrirMotGestion, { petit: true, id: 'aMotGestion' })])));
     etapes.appendChild(etapePersonnes(publies, attente));
     zone.appendChild(etapes);
 }
@@ -2104,6 +2104,38 @@ function fermerPanneau() {
     if (p.retour && document.contains(p.retour)) {
         p.retour.focus();
     }
+}
+function ouvrirMotGestion() {
+    fermerPanneau();
+    var t = saisie('pTexteG', etat.cfg && etat.cfg.accueilGestion ? etat.cfg.accueilGestion.texte : '', { multiligne: true, lignes: 6, indice: 'Par exemple : les demandes se traitent le mardi et le jeudi.' });
+    t.setAttribute('maxlength', '1500');
+    var enregistrer = async function () {
+        etat.cfg.accueilGestion = { texte: t.value.trim().slice(0, 1500) };
+        afficherLoader('Enregistrement…');
+        try {
+            await ecrireConfig();
+            masquerLoader();
+            fermerPanneau();
+            afficherSucces('Le mot des gestionnaires est enregistré : il s\'affiche en haut de la page de gestion des demandes.');
+        }
+        catch (e) {
+            masquerLoader();
+            afficherErreur('Le mot n\'a pas été enregistré. Réessayez.', e);
+        }
+    };
+    var el = creer('aside', { classe: 'a-panneau', attrs: { role: 'region', 'aria-labelledby': 'pTitre' } }, [
+        creer('div', { classe: 'a-panneau__tete' }, [creer('h2', { classe: 'a-panneau__titre', id: 'pTitre', texte: 'Mot des gestionnaires' }), bouton('Fermer', 'discret', 'close-line', fermerPanneau, { petit: true, id: 'pFermer' })]),
+        creer('div', { classe: 'a-panneau__corps' }, [groupeChamp('Texte en haut de la page « 📥 Gestion des demandes »', t, 'Laissé vide : rien ne s\'affiche au-dessus des demandes.')]),
+        creer('div', { classe: 'a-panneau__pied' }, [bouton('Annuler', 'secondaire', null, fermerPanneau, { id: 'pAnnuler' }), bouton('Enregistrer', null, 'check-line', enregistrer, { id: 'pEnregistrer' })])
+    ]);
+    el.addEventListener('keydown', function (e) { if (e.key === 'Escape') {
+        e.preventDefault();
+        fermerPanneau();
+    } });
+    document.body.appendChild(el);
+    document.body.classList.add('a-panneau-ouvert');
+    _panneau = { el: el, retour: document.activeElement };
+    t.focus();
 }
 function ouvrirMotAccueil() {
     fermerPanneau();
