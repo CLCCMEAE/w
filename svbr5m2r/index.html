@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitAdmin
-  Version : 1.2.6 - 30/11/2026
+  Version : 1.3.0 - 30/11/2026
   Description : page d'accueil des admins : mise en route et publication des services pour les agents.
 -->
 <head>
@@ -254,6 +254,28 @@
     .a-fp-bloc { margin: 1rem 0 0; padding: .75rem; border: 1px solid var(--border-default-grey); }
     .a-tiers { margin: .375rem 0 0; font-size: .75rem; color: var(--text-mention-grey); }
     .a-pers-barre .fr-input, .a-pers-barre .fr-select { margin-top: .25rem; }
+    #bandeauRole{ text-transform: none; }
+
+    .a-scs { display: grid; grid-template-columns: repeat(var(--a-nb, 4), minmax(0, 1fr)); gap: 1rem; margin-top: .75rem; }
+    @media (max-width: 75em) { .a-scs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 40em) { .a-scs { grid-template-columns: 1fr; } }
+    .a-sc { border: 1px solid var(--border-default-grey); background: var(--background-default-grey); display: flex; flex-direction: column; }
+    .a-sc__tete { display: flex; align-items: center; gap: .5rem; padding: .75rem 1rem; border-bottom: 1px solid var(--border-default-grey); }
+    .a-sc__tete .fr-badge { margin: 0 0 0 auto; text-transform: none; }
+    .a-sc__titre { margin: 0; font-size: 1rem; }
+    .a-sc__corps { padding: .75rem 1rem; display: flex; flex-direction: column; gap: .75rem; font-size: .875rem; }
+    .a-sc__st { margin: 0 0 .25rem; font-size: .875rem; }
+    .a-sc__niv { margin: 0; font-weight: 700; }
+    .a-sc__niv--faits { color: var(--text-default-success); }
+    .a-sc__niv--verifier, .a-sc__niv--fini { color: var(--text-default-warning); }
+    .a-sc__pages { display: flex; flex-direction: column; margin: 0; }
+    .a-sc__chiffres { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+    .a-sc__c { margin: 0; padding: .5rem .75rem; background: var(--background-alt-grey); font-size: .8125rem; display: flex; flex-direction: column; }
+    .a-sc__c strong { font-size: 1rem; color: var(--text-title-blue-france); }
+    .a-sc__pied { margin-top: auto; padding: .75rem 1rem; border-top: 1px solid var(--border-default-grey); background: var(--background-alt-grey); display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+    .a-sc__pied .fr-btn { margin: 0; }
+    .a-sc-faq { margin-top: 1rem; border: 1px solid var(--border-default-grey); padding: .75rem 1rem; display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; font-size: .875rem; }
+    .a-sc-faq .fr-badge { margin: 0; text-transform: none; }
 
 </style>
 </head>
@@ -289,7 +311,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.6';
+var VERSION_WIDGET = '1.3.0';
 var HOMOLOGUE = false;
 /* Couleurs des choix définies dans Grist (fond, texte, gras, italique, souligné, barré) */
 var TAILLE_MAX_SVG = 200000;
@@ -2100,7 +2122,7 @@ function rendreAdmin(zone) {
         etat.pageProtegee ? null : bouton('Cacher cette page', 'secondaire', 'eye-off-line', cacherCettePage, { petit: true, id: 'aReserverPage' })));
     etapes.appendChild(etapeAdmin(2, tous.length > 0 && tous.every(function (r) { var e = etatService(r); return e === 'non' || (e === 'publie' && (etat.verifs[r.def.cle] || {}).niveau !== 'fini'); }), 'Régler chaque service, puis le publier',
         [creer('p', { classe: 'a-etape__texte', texte: tous.length ? 'Chaque service se règle dans sa page de paramétrage. Sa page des agents reste cachée tant que vous n\'avez pas cliqué sur « Publier ». Un service que le poste n\'utilise pas : « Ne pas proposer ce service ».' : 'Aucun service de la série n\'est présent dans ce document.' }),
-            tous.length ? tableau : null]));
+            tous.length ? (typeof grilleServicesAdmin === 'function' ? grilleServicesAdmin(tous) : tableau) : null]));
     etapes.appendChild(etapeAdmin(3, !!(a.texte || a.contact), 'Écrire le mot d\'accueil des agents', [creer('p', { classe: 'a-etape__texte', texte: a.texte ? 'Il s\'affiche en haut de la page d\'accueil des agents.' : 'Sans mot d\'accueil, les agents voient un texte général. Ajoutez la personne à contacter.' })],
         creer('div', { classe: 'a-actions' }, [bouton('Modifier', 'tertiaire', 'edit-line', ouvrirMotAccueil, { petit: true, id: 'aMot' }), bouton('Mot des gestionnaires', 'tertiaire', 'edit-line', ouvrirMotGestion, { petit: true, id: 'aMotGestion' })])));
     etapes.appendChild(etapePersonnes(publies, attente));
@@ -2176,6 +2198,13 @@ function ouvrirMotAccueil() {
     document.body.classList.add('a-panneau-ouvert');
     _panneau = { el: el, retour: document.activeElement };
     champs.texte.focus();
+}
+function tableParPrefixe(prefixe) {
+    return Object.keys(etat.meta.tables).filter(function (t) { return t.toUpperCase().replace(/_+$/, '').indexOf(prefixe) === 0; }).sort(function (a, b) { return a.length - b.length; })[0] || null;
+}
+function lignesColonnes(d) {
+    var ids = d && Array.isArray(d.id) ? d.id : [];
+    return ids.map(function (id, i) { var o = { id: id }; Object.keys(d).forEach(function (k) { o[k] = d[k][i]; }); return o; });
 }
 var NOM_WIDGET = 'WuitAdmin';
 var CLE_AIDE = 'wuitadmin:aide';
@@ -2269,6 +2298,7 @@ async function initialiser() {
             etat.verifs[etat.services[i].def.cle] = await verifier(etat.services[i]);
         }
         await lirePersonnesPoste();
+        await lireActivite();
         masquerLoader();
         afficherVue('admin');
     }
@@ -2296,6 +2326,7 @@ async function recharger() {
         etat.verifs[etat.services[i].def.cle] = await verifier(etat.services[i]);
     }
     await lirePersonnesPoste();
+    await lireActivite();
     afficherVue('admin', true);
 }
 function majBandeauRole() {
@@ -2611,6 +2642,88 @@ function ouvrirFichePersonne(p, demande) {
     document.body.classList.add('a-panneau-ouvert');
     _panneau = { el: el, retour: document.activeElement };
     champs.prenom.focus();
+}
+
+var ACTIVITE = {
+    achats: { table: 'DEMANDES_WUITACHATS', quand: 'CREE_LE', attente: function (l) { return ['En attente de traitement', 'En cours de traitement SGA'].indexOf(l.STATUT) !== -1; }, mot: 'demandes' },
+    billets: { table: 'DEMANDES_DE_DEPLACEMENT_WUITBILLETS', quand: 'CREE_LE', attente: function (l) { return ['À valoriser', 'Validée'].indexOf(l.STATUT) !== -1; }, mot: 'demandes' },
+    trajets: { table: 'TRAJETS_WUITVEHICULES', quand: 'CREE_LE', attente: function (l) { return ['En attente de traitement', 'En cours de traitement'].indexOf(l.STATUT) !== -1 && (typeof l.DEPART !== 'number' || l.DEPART >= Date.now() / 1000); }, mot: 'trajets' },
+    salles: { table: 'RESERVATIONS_WUITSALLES', quand: 'CREE_LE', attente: function (l) { return l.STATUT === 'En attente' && (typeof l.DEBUT !== 'number' || l.DEBUT >= Date.now() / 1000); }, mot: 'réservations', attenteMot: 'à valider' }
+};
+async function lireActivite() {
+    etat.activite = {};
+    var debutMois = new Date();
+    debutMois.setDate(1);
+    debutMois.setHours(0, 0, 0, 0);
+    var dm = debutMois.getTime() / 1000;
+    var cles = Object.keys(ACTIVITE);
+    for (var i = 0; i < cles.length; i++) {
+        var a = ACTIVITE[cles[i]];
+        var tid = tableParPrefixe(a.table);
+        if (!tid) {
+            continue;
+        }
+        try {
+            var l = lignesColonnes(await lireTable(tid));
+            etat.activite[cles[i]] = { attente: l.filter(a.attente).length, mois: l.filter(function (x) { return typeof x[a.quand] === 'number' && x[a.quand] >= dm; }).length };
+        }
+        catch (e) {
+            logSecurite('INFO', 'Activité non lue : ' + cles[i], e);
+        }
+    }
+}
+function actionsService(r) {
+    var cle = r.def.cle, e = etatService(r), l = [];
+    if (e === 'publie') {
+        l.push(bouton('Retirer la publication', 'tertiaire', 'eye-off-line', function () { return retirerPublication(cle); }, { petit: true, id: 'aRetirer_' + cle }));
+    }
+    else if (e === 'attente') {
+        l.push(bouton('Publier', null, 'send-plane-line', function () { return publier(cle); }, { petit: true, id: 'aPublier_' + cle, desactive: !etat.regleOwner }));
+        l.push(bouton('Ne pas proposer', 'tertiaire', null, function () { return nePasProposer(cle); }, { petit: true, id: 'aNon_' + cle }));
+    }
+    else if (e === 'sanspage') {
+        l.push(bouton('Créer les pages', 'secondaire', 'add-line', function () { return creerPageAgents(cle); }, { petit: true, id: 'aCreer_' + cle }));
+        l.push(bouton('Ne pas proposer', 'tertiaire', null, function () { return nePasProposer(cle); }, { petit: true, id: 'aNon_' + cle }));
+    }
+    else {
+        l.push(bouton('Proposer à nouveau', 'secondaire', 'refresh-line', function () { return creerPageAgents(cle); }, { petit: true, id: 'aProposer_' + cle }));
+    }
+    return l;
+}
+function carteServiceAdmin(r) {
+    var cle = r.def.cle, e = etatService(r);
+    var v = etat.verifs[cle] || { niveau: 'faits', points: [] };
+    var act = etat.activite && etat.activite[cle];
+    var A = ACTIVITE[cle] || {};
+    var traitement = (r.traitements || []).length ? etat.vues[r.traitements[0]] || '' : '';
+    var pages = r.pages.length ? [creer('span', { texte: 'Agents : ' + r.pages[0].nom }), traitement ? creer('span', { texte: 'Traitement : ' + traitement }) : null] : [creer('span', { texte: 'Pas encore créées.' })];
+    var corps = [
+        creer('div', {}, [creer('h4', { classe: 'a-sc__st', texte: 'Réglages' }), e === 'non' ? creer('p', { classe: 'w-mention', texte: 'Service non proposé.' }) : creer('p', { classe: 'a-sc__niv a-sc__niv--' + v.niveau, texte: NIVEAUX[v.niveau].libelle }),
+            r.nomConsole ? creer('p', { classe: 'w-mention', texte: 'Dans « ' + r.nomConsole + ' »' }) : null,
+            e !== 'non' && v.points.length ? creer('ul', { classe: 'a-reste' }, v.points.map(function (p) { return creer('li', { classe: 'a-reste--' + p.niveau, texte: p.texte }); })) : null, e === 'non' ? null : texteTiers(r)]),
+        creer('div', {}, [creer('h4', { classe: 'a-sc__st', texte: 'Pages' }), creer('p', { classe: 'w-mention a-sc__pages' }, pages)]),
+        creer('div', {}, [creer('h4', { classe: 'a-sc__st', texte: 'Activité' }), act ? creer('div', { classe: 'a-sc__chiffres' }, [
+            creer('p', { classe: 'a-sc__c' }, [creer('strong', { texte: String(act.attente) }), A.attenteMot || 'en attente']),
+            creer('p', { classe: 'a-sc__c' }, [creer('strong', { texte: String(act.mois) }), A.mot + ' ce mois-ci'])]) : creer('p', { classe: 'w-mention', texte: e === 'publie' ? 'Aucune donnée lisible.' : 'Le service n\'est pas encore ouvert.' })])
+    ];
+    return creer('section', { classe: 'a-sc', attrs: { 'aria-labelledby': 'sc_' + cle } }, [
+        creer('div', { classe: 'a-sc__tete' }, [creer('span', { classe: 'fr-icon-' + r.def.icone + ' fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), creer('h4', { classe: 'a-sc__titre', id: 'sc_' + cle, texte: r.def.court }), badgeDsfr(ETATS[e].libelle, ETATS[e].badge)]),
+        creer('div', { classe: 'a-sc__corps' }, corps),
+        creer('div', { classe: 'a-sc__pied' }, actionsService(r).concat(e === 'attente' && !etat.regleOwner ? [creer('p', { classe: 'w-mention', texte: 'Publier : une fois les droits posés (étape 1).' })] : []))
+    ]);
+}
+function grilleServicesAdmin(tous) {
+    var cartes = tous.filter(function (r) { return r.def.cle !== 'faq'; });
+    var faq = tous.filter(function (r) { return r.def.cle === 'faq'; })[0];
+    var g = creer('div', { classe: 'a-scs' }, cartes.map(carteServiceAdmin));
+    g.style.setProperty('--a-nb', String(Math.max(1, Math.min(4, cartes.length))));
+    var lf = null;
+    if (faq) {
+        var ef = etatService(faq);
+        lf = creer('div', { classe: 'a-sc-faq' }, [creer('span', { classe: 'fr-icon-' + faq.def.icone + ' fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), creer('strong', { texte: faq.def.court }), badgeDsfr(ETATS[ef].libelle, ETATS[ef].badge),
+            creer('span', { classe: 'w-mention', texte: faq.pages[0] ? 'Page : ' + faq.pages[0].nom : 'Page pas encore créée.' }), creer('span', { classe: 'w-pousse' })].concat(actionsService(faq)));
+    }
+    return creer('div', {}, [g, lf]);
 }
 
 document.getElementById('bandeauVersion').textContent = 'v' + VERSION_WIDGET;
