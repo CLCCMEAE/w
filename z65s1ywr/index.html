@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitWorkflow
-  Version : 1.1.10 - 24/11/2026
+  Version : 1.1.11 - 24/11/2026
   Description : tableau blanc pour schématiser un processus ou animer un atelier.
 -->
 <head>
@@ -761,7 +761,7 @@
   </div>
 
 <script>'use strict';
-var VERSION_WIDGET = '1.1.10';
+var VERSION_WIDGET = '1.1.11';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -2451,12 +2451,41 @@ function trouverTable(motif) {
   return null;
 }
 
+function tablesDeBase(base) {
+  var re = new RegExp('^' + base + '(_?\\d+)?_*$');
+  var ids = Object.keys(etat.meta.tables).filter(function (t) { return re.test(t.toUpperCase()) && !etat.meta.tables[t].resume && infoColonne(t, 'TABLEAU'); });
+  return ids.sort(function (a, b) { return a.length - b.length || a.localeCompare(b); });
+}
+
 function trouverTableExacte(base, colRequise) {
-  var re = new RegExp('^' + base + '\\d*_*$');
-  var ids = Object.keys(etat.meta.tables).filter(function (t) { return re.test(t.toUpperCase()) && !etat.meta.tables[t].resume; });
-  ids.sort(function (a, b) { return a.length - b.length; });
+  var ids = tablesDeBase(base);
   for (var i = 0; i < ids.length; i++) { if (!colRequise || infoColonne(ids[i], colRequise)) { return ids[i]; } }
-  return null;
+  return ids[0] || null;
+}
+
+async function retirerDoublonsVides() {
+  if (!etat.peutParametrer || !(etat.niveauAcces === null || etat.niveauAcces === 'full') || etat.doublonsVerifies) { return; }
+  etat.doublonsVerifies = true;
+  var aRetirer = [];
+  try {
+    for (var k = DEFS.length - 1; k >= 0; k--) {
+      var d = DEFS[k], garde = etat.tables[d.cle];
+      if (!garde) { continue; }
+      var autres = tablesDeBase(d.base).filter(function (t) { return t !== garde; });
+      for (var i = 0; i < autres.length; i++) {
+        var lu = await lireTable(autres[i], true);
+        if (lu && Array.isArray(lu.id) && lu.id.length === 0) { aRetirer.push(autres[i]); }
+      }
+    }
+    if (!aRetirer.length) { return; }
+    await agir(aRetirer.map(function (t) { return ['RemoveTable', t]; }));
+    await chargerMeta();
+    resoudreTables();
+    logSecurite('INFO', 'Listes vides en double retirées : ' + aRetirer.join(', '));
+    afficherSucces(aRetirer.length + (aRetirer.length > 1 ? ' listes vides créées en double ont été retirées.' : ' liste vide créée en double a été retirée.'));
+  } catch (e) {
+    logSecurite('INFO', 'Listes en double non retirées', e);
+  }
 }
 
 function trouverCentrale() {
@@ -7741,6 +7770,7 @@ async function chargerTout() {
     resoudreTables();
     if (!etat.config) { etat.config = normaliserConfig({}); }
     await mettreANiveau();
+    if (!etat.page) { await retirerDoublonsVides(); }
     if (!etat.page && etat.peutParametrer && etat.centrale && !etat.copiesNettoyees) {
       etat.copiesNettoyees = true;
       if (await nettoyerCopies()) { await relireCopies(); }
