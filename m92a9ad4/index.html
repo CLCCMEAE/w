@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitAchats
-  Version : 1.0.4 - 30/11/2026
+  Version : 1.0.5 - 30/11/2026
   Description : fournitures et achats du poste : catalogue, achats hors catalogue, validation du chef de service, traitement, commandes fournisseur et stock en option.
 -->
 <head>
@@ -700,7 +700,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.0.4';
+var VERSION_WIDGET = '1.0.5';
 var HOMOLOGUE = false;
 var NOM_WIDGET = 'WuitAchats';
 var ID_CENTRALE = 'BIBLIOTHEQUE_CENTRALE';
@@ -744,6 +744,7 @@ var CONFIG_DEFAUT = {
     horsCatalogue: true,
     validationChef: true,
     gestionnairesHC: false,
+    pourAutrui: true,
     stock: false,
     stockVisible: true,
     stockBloquant: false,
@@ -952,6 +953,7 @@ function configValide(o) {
         horsCatalogue: booleen(o.horsCatalogue, d.horsCatalogue),
         validationChef: booleen(o.validationChef, d.validationChef),
         gestionnairesHC: booleen(o.gestionnairesHC, d.gestionnairesHC),
+        pourAutrui: booleen(o.pourAutrui, d.pourAutrui),
         stock: booleen(o.stock, d.stock),
         stockVisible: booleen(o.stockVisible, d.stockVisible),
         stockBloquant: booleen(o.stockBloquant, d.stockBloquant),
@@ -3293,7 +3295,7 @@ function ouvrirCommande(o) {
                 b.lignes.push({ article: a.id, quantite: l.QUANTITE });
             }
         });
-        b.beneficiaire = personneParId(o.depuis.beneficiaire) ? o.depuis.beneficiaire : etat.moi.id;
+        b.beneficiaire = cfg().pourAutrui && personneParId(o.depuis.beneficiaire) ? o.depuis.beneficiaire : etat.moi.id;
         b.commentaire = o.depuis.lignes[0].COMMENTAIRE || '';
     }
     _cmd = { b: b, etape: 0, recherche: '', categorie: '', hc: null };
@@ -3435,7 +3437,7 @@ function etapeQuiQuand() {
     var com = saisie('cCom', c.b.commentaire, { multiligne: true, lignes: 2 });
     com.setAttribute('maxlength', '1000');
     com.addEventListener('input', function () { c.b.commentaire = com.value; });
-    return [champ('Pour qui ?', s), ech, champ('Commentaire (facultatif)', com, { aide: 'Bureau, précision sur un article…' }),
+    return [cfg().pourAutrui ? champ('Pour qui ?', s) : null, ech, champ('Commentaire (facultatif)', com, { aide: 'Bureau, précision sur un article…' }),
         bouton('Continuer', null, null, function () {
             if (c.b.echeance === null || c.b.echeance < echeanceMin()) {
                 afficherErreur('Choisissez une échéance valable.');
@@ -4593,7 +4595,8 @@ function vueReglages(main) {
     var hc = coche('gHc', 'Permettre les articles hors catalogue', c, 'horsCatalogue', 'Ce que l\'agent ne trouve pas au catalogue : il le décrit, avec une référence s\'il en a une.');
     var chef = coche('gChef', 'Hors catalogue : validation du chef de service d\'abord', c, 'validationChef', 'Sans chef de service désigné pour le service, le gestionnaire des achats le valide lui-même. Si vous changez ce réglage, reposez la règle de la colonne STATUT (« Les droits »).');
     var sep = coche('gSep', 'Le hors catalogue est traité par d\'autres gestionnaires', c, 'gestionnairesHC', 'Ils ont le rôle « Gestionnaire hors catalogue » dans « Les personnes ».');
-    var b1 = blocRegle(1, 'Le circuit', [hc, chef, sep,
+    var tiers = coche('gTiers', 'Permettre de commander pour quelqu\'un d\'autre', c, 'pourAutrui', 'La commande garde les deux noms : qui l\'a faite, et pour qui. Décoché, chacun commande pour soi.');
+    var b1 = blocRegle(1, 'Le circuit', [tiers, hc, chef, sep,
         creer('div', { classe: 'bi-regle-ligne' }, [creer('label', { attrs: { for: 'gDelai' }, texte: 'Délai minimum avant l\'échéance :' }), nombreRegle('gDelai', c, 'delai', 0, 60, 'Délai minimum en jours'), creer('span', { texte: 'jours' })])], lecture);
     hc.querySelector('input').addEventListener('change', function () { gris(chef, !c.horsCatalogue); gris(sep, !c.horsCatalogue); });
     gris(chef, !c.horsCatalogue);
