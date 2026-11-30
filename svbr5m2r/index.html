@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitAdmin
-  Version : 1.3.3 - 30/11/2026
+  Version : 1.3.4 - 30/11/2026
   Description : page d'accueil des admins : mise en route et publication des services pour les agents.
 -->
 <head>
@@ -275,7 +275,10 @@
     .a-gc__pied .fr-btn, .a-gc__pied p { margin: 0; }
     .a-gc__pied .a-gc__ou { font-size: .875rem; line-height: 1.5; color: var(--text-mention-grey); }
     .a-gc__ou strong { white-space: nowrap; }
-    .a-gc__ou--ligne { flex: 1 0 100%; }
+    .a-gc__fin { margin-top: auto; display: flex; flex-direction: column; }
+    .a-gc__fin .a-gc__pied { margin-top: 0; }
+    .a-gc__actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; padding: .75rem 1.25rem; border-top: 1px solid var(--border-default-grey); background: var(--background-alt-grey); font-size: .875rem; }
+    .a-gc__actions .fr-btn, .a-gc__actions p { margin: 0; }
     .a-gc__ou strong { color: var(--text-default-grey); }
     .a-gcs--admin { margin-top: .75rem; }
     .a-gc__tete .fr-badge { margin: 0 0 0 auto; flex: none; text-transform: none; }
@@ -337,7 +340,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.3.3';
+var VERSION_WIDGET = '1.3.4';
 var HOMOLOGUE = false;
 /* Couleurs des choix définies dans Grist (fond, texte, gras, italique, souligné, barré) */
 var TAILLE_MAX_SVG = 200000;
@@ -1800,7 +1803,7 @@ async function retirerPublication(cle) {
     if (!r) {
         return;
     }
-    afficherLoader('Retrait de la publication…');
+    afficherLoader('Fermeture aux agents…');
     try {
         await assurerOwner();
         for (var i = 0; i < r.pages.length; i++) {
@@ -1812,23 +1815,32 @@ async function retirerPublication(cle) {
         await ecrireConfig();
         await recharger();
         masquerLoader();
-        afficherSucces('La page n\'est plus visible des agents.');
+        afficherSucces('Les agents ne voient plus ce service. Les gestionnaires gardent leur page pour finir les demandes en cours. Rien n\'est supprimé : « Publier » le rouvre.');
     }
     catch (e) {
         masquerLoader();
-        afficherErreur('La publication n\'a pas été retirée. Réessayez.', e);
+        afficherErreur('Le service n\'a pas été fermé. Réessayez.', e);
     }
 }
 async function nePasProposer(cle) {
     var r = service(cle);
-    if (!r || !r.pages.length) {
+    if (!r) {
         return;
     }
-    var noms = r.pages.map(function (p) { return '« ' + p.nom + ' »'; }).join(', ');
-    if (!await confirmerAction('Ne pas proposer ce service ?', 'La page ' + noms + ' sera supprimée du document. Les données du service ne sont pas touchées ; vous pourrez proposer à nouveau le service plus tard.', 'Supprimer la page', { danger: true })) {
+    var vuesT = (r.traitements || []).filter(function (v) { return etat.vues[v]; });
+    if (!r.pages.length && !vuesT.length) {
+        etat.cfg.non[cle] = { pages: [] };
+        delete etat.cfg.publies[cle];
+        await ecrireConfig();
+        await recharger();
+        afficherSucces('Le service n\'est pas proposé.');
         return;
     }
-    afficherLoader('Suppression de la page…');
+    var noms = r.pages.map(function (p) { return '« ' + p.nom + ' »'; }).concat(vuesT.map(function (v) { return '« ' + etat.vues[v] + ' »'; })).join(', ');
+    if (!await confirmerAction('Supprimer le service ?', (r.pages.length + vuesT.length > 1 ? 'Les pages ' : 'La page ') + noms + (r.pages.length + vuesT.length > 1 ? ' seront supprimées.' : ' sera supprimée.') + ' Les demandes déjà faites sont gardées. « Créer les pages » propose à nouveau le service.', 'Supprimer le service', { danger: true })) {
+        return;
+    }
+    afficherLoader('Suppression du service…');
     try {
         var garde = [];
         var actions = [];
@@ -1842,17 +1854,18 @@ async function nePasProposer(cle) {
             garde.push(item);
             actions.unshift(['RemoveRecord', '_grist_Views', p.vue]);
         });
+        vuesT.forEach(function (v) { actions.unshift(['RemoveRecord', '_grist_Views', v]); });
         etat.cfg.non[cle] = { pages: garde };
         delete etat.cfg.publies[cle];
         await ecrireConfig();
         await agir(actions);
         await recharger();
         masquerLoader();
-        afficherSucces('Le service n\'est plus proposé : sa page a été supprimée.');
+        afficherSucces('Le service est supprimé. Les demandes déjà faites sont gardées.');
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de supprimer une page.' : 'La page n\'a pas été supprimée. Réessayez.', e);
+        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de supprimer une page.' : 'Le service n\'a pas été supprimé. Réessayez.', e);
     }
 }
 function nouveauBadge() {
@@ -2084,6 +2097,9 @@ async function lireNomPage() {
     }
     document.title = etat.nomPage ? sansEmoji(etat.nomPage) : NOM_WIDGET;
 }
+function piedOu(nom) {
+    return creer('div', { classe: 'a-gc__pied' }, [creer('p', { classe: 'a-gc__ou' }, ['Dans la liste des pages, à gauche : ', creer('strong', { texte: nom })])]);
+}
 function carteUnifiee(o) {
     var h = o.niveau || 'h3';
     return creer('section', { classe: 'a-gc', attrs: { 'aria-labelledby': o.id } }, [
@@ -2108,14 +2124,14 @@ function ligneService(r) {
     var actions = [];
     var aide = null;
     if (e === 'publie') {
-        actions.push(bouton('Retirer la publication', 'tertiaire', 'eye-off-line', function () { return retirerPublication(cle); }, { petit: true, id: 'aRetirer_' + cle }));
+        actions.push(bouton('Fermer aux agents', 'tertiaire', 'eye-off-line', function () { return retirerPublication(cle); }, { petit: true, id: 'aRetirer_' + cle }));
     }
     else if (e === 'attente') {
         actions.push(bouton('Publier', null, 'send-plane-line', function () { return publier(cle); }, { petit: true, id: 'aPublier_' + cle, desactive: !etat.regleOwner }));
         if (!etat.regleOwner) {
             aide = creer('p', { classe: 'w-mention', texte: 'Publier : une fois les droits posés (étape 1).' });
         }
-        actions.push(bouton('Ne pas proposer ce service', 'tertiaire', 'close-circle-line', function () { return nePasProposer(cle); }, { petit: true, id: 'aNon_' + cle }));
+        actions.push(bouton('Supprimer le service', 'tertiaire', 'delete-line', function () { return nePasProposer(cle); }, { petit: true, id: 'aNon_' + cle }));
     }
     else if (e === 'sanspage') {
         actions.push(bouton('Créer la page des agents', 'secondaire', 'add-line', function () { return creerPageAgents(cle); }, { petit: true, id: 'aCreer_' + cle }));
@@ -2155,7 +2171,7 @@ function rendreAdmin(zone) {
     etapes.appendChild(etapeAdmin(1, etat.regleOwner && etat.pageProtegee && caches === tous.length, 'Poser les droits et cacher les pages de paramétrage', [regle, attr, cetteP],
         etat.pageProtegee ? null : bouton('Cacher cette page', 'secondaire', 'eye-off-line', cacherCettePage, { petit: true, id: 'aReserverPage' })));
     etapes.appendChild(etapeAdmin(2, tous.length > 0 && tous.every(function (r) { var e = etatService(r); return e === 'non' || (e === 'publie' && (etat.verifs[r.def.cle] || {}).niveau !== 'fini'); }), 'Régler chaque service, puis le publier',
-        [creer('p', { classe: 'a-etape__texte', texte: tous.length ? 'Chaque service se règle dans sa page de paramétrage. Sa page des agents reste cachée tant que vous n\'avez pas cliqué sur « Publier ». Un service que le poste n\'utilise pas : « Ne pas proposer ce service ».' : 'Aucun service de la série n\'est présent dans ce document.' }),
+        [creer('p', { classe: 'a-etape__texte', texte: tous.length ? 'Chaque service se règle dans sa page de paramétrage. Sa page des agents reste cachée tant que vous n\'avez pas cliqué sur « Publier ». « Fermer aux agents » met un service en pause. Un service que le poste n\'utilise pas : fermez-le, puis « Supprimer le service ».' : 'Aucun service de la série n\'est présent dans ce document.' }),
             tous.length ? (typeof grilleServicesAdmin === 'function' ? grilleServicesAdmin(tous) : tableau) : null]));
     etapes.appendChild(etapeAdmin(3, !!(a.texte || a.contact), 'Écrire le mot d\'accueil des agents', [creer('p', { classe: 'a-etape__texte', texte: a.texte ? 'Il s\'affiche en haut de la page d\'accueil des agents.' : 'Sans mot d\'accueil, les agents voient un texte général. Ajoutez la personne à contacter.' })],
         creer('div', { classe: 'a-actions' }, [bouton('Modifier', 'tertiaire', 'edit-line', ouvrirMotAccueil, { petit: true, id: 'aMot' }), bouton('Mot des gestionnaires', 'tertiaire', 'edit-line', ouvrirMotGestion, { petit: true, id: 'aMotGestion' })])));
@@ -2247,8 +2263,9 @@ var AIDE = {
     fonctions: [
         'Écrire le mot d\'accueil et la personne à contacter, affichés sur la page d\'accueil des agents.',
         'Voir, service par service, ce qui reste à régler : « À finir » bloque le service, « À vérifier » signale un réglage oublié.',
-        'Publier la page des agents d\'un service quand il est prêt, ou retirer la publication.',
-        'Ne pas proposer un service que le poste n\'utilise pas : sa page des agents est supprimée, ses données restent.',
+        'Publier la page des agents d\'un service quand il est prêt, ou le fermer aux agents.',
+        '« Fermer aux agents » met un service en pause : la page des agents est cachée, les gestionnaires gardent leur page, rien n\'est supprimé. « Publier » le rouvre.',
+        'Un service que le poste n\'utilise pas : fermez-le, puis « Supprimer le service ». Ses pages sont supprimées, les demandes déjà faites sont gardées.',
         'Donner à chaque personne ses rôles dans chaque service (chef de service, valideur, gestionnaire…), accepter ou refuser les demandes d\'accès reçues par le formulaire.'
     ],
     avant: [
@@ -2709,11 +2726,11 @@ async function lireActivite() {
 function actionsService(r) {
     var cle = r.def.cle, e = etatService(r), l = [];
     if (e === 'publie') {
-        l.push(bouton('Retirer la publication', 'tertiaire', 'eye-off-line', function () { return retirerPublication(cle); }, { petit: true, id: 'aRetirer_' + cle }));
+        l.push(bouton('Fermer aux agents', 'tertiaire', 'eye-off-line', function () { return retirerPublication(cle); }, { petit: true, id: 'aRetirer_' + cle }));
     }
     else if (e === 'attente') {
         l.push(bouton('Publier', null, 'send-plane-line', function () { return publier(cle); }, { petit: true, id: 'aPublier_' + cle, desactive: !etat.regleOwner }));
-        l.push(bouton('Ne pas proposer', 'tertiaire', null, function () { return nePasProposer(cle); }, { petit: true, id: 'aNon_' + cle }));
+        l.push(bouton('Supprimer le service', 'tertiaire', 'delete-line', function () { return nePasProposer(cle); }, { petit: true, id: 'aNon_' + cle }));
     }
     else if (e === 'sanspage') {
         l.push(bouton('Créer les pages', 'secondaire', 'add-line', function () { return creerPageAgents(cle); }, { petit: true, id: 'aCreer_' + cle }));
@@ -2740,7 +2757,7 @@ function carteServiceAdmin(r) {
             creer('p', { classe: 'a-sc__c' }, [creer('strong', { texte: String(act.mois) }), A.mot + ' ce mois\u2011ci'])]) : creer('p', { classe: 'w-mention', texte: e === 'publie' ? 'Aucune donnée lisible.' : 'Le service n\'est pas encore ouvert.' })])
     ];
     return carteUnifiee({ id: 'sc_' + cle, niveau: 'h4', icone: r.def.icone, titre: r.def.court, badge: badgeDsfr(ETATS[e].libelle, ETATS[e].badge), corps: corps,
-        pied: creer('div', { classe: 'a-gc__pied' }, [r.nomConsole ? creer('p', { classe: 'a-gc__ou a-gc__ou--ligne' }, ['Dans la liste des pages, à gauche : ', creer('strong', { texte: r.nomConsole })]) : null].concat(actionsService(r)).concat(e === 'attente' && !etat.regleOwner ? [creer('p', { classe: 'w-mention', texte: 'Publier : une fois les droits posés (étape 1).' })] : [])) });
+        pied: creer('div', { classe: 'a-gc__fin' }, [r.nomConsole ? piedOu(r.nomConsole) : null, creer('div', { classe: 'a-gc__actions' }, actionsService(r).concat(e === 'attente' && !etat.regleOwner ? [creer('p', { classe: 'w-mention', texte: 'Publier : une fois les droits posés (étape 1).' })] : []))]) });
 }
 function grilleServicesAdmin(tous) {
     var cartes = tous.filter(function (r) { return r.def.cle !== 'faq'; });
