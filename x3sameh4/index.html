@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitSalles
-  Version : 1.1.11 - 27/11/2026
+  Version : 1.1.12 - 27/11/2026
   Description : réservation de salles, règles, validation et pages des agents.
 -->
 <head>
@@ -1197,7 +1197,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.1.11';
+var VERSION_WIDGET = '1.1.12';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -4515,13 +4515,13 @@ var AIDE = {
         'Imprimer, enregistrer en PDF, exporter en CSV ou en fichier .ics pour votre agenda, en bas du panneau de gauche.'
     ],
     avant: [
-        'Rien : « Commencer : créer mes salles » crée la table des salles et la table des réservations, une première salle et la page « Réserver une salle », puis ouvre la console de paramétrage.',
+        'Rien : « Commencer : créer mes salles » crée la table des salles et la table des réservations et une première salle, puis ouvre la console de paramétrage. La page des agents se publie à la fin, dans « Publier ».',
         'Créer ou paramétrer un planning demande le droit de modifier le document.',
         'Pour que les agents réservent, ils doivent pouvoir modifier le document (rôle Éditeur) : voir « Quels droits donner aux agents et aux gestionnaires ? » dans les questions.'
     ],
     etapes: {
         'Point de départ': { titre: 'créez vos tables en un clic.', points: [
-                '« Commencer : créer mes salles » : après confirmation, le widget crée les deux tables, une salle « Salle 1 » à renommer et la page « Réserver une salle ».',
+                '« Commencer : créer mes salles » : après confirmation, le widget crée les deux tables et une salle « Salle 1 » à renommer. Aucune page n\'est créée à ce moment.',
                 'Vous arrivez ensuite dans la console : « Les salles » pour décrire vos salles, « Pour toutes les salles » pour les règles et le formulaire.'
             ] },
         'Les colonnes': { titre: 'ce que contient chaque colonne de votre table.', points: [
@@ -4563,7 +4563,7 @@ var AIDE = {
                 '« Page des utilisateurs » : « Publier sur une nouvelle page » crée une page sans paramétrages, par exemple pour les agents.'
             ] },
         'Publier': { titre: 'les pages des agents.', points: [
-                'La page « Réserver une salle » est créée dès le départ.',
+                '« Publier la page « Réserver une salle » » crée la page des agents, une fois les salles, les règles et le formulaire réglés. Ce qui reste à vérifier s\'affiche juste au-dessus du bouton.',
                 '« Publier sur une nouvelle page » crée une autre page sans paramétrages : son nom, ce qu\'on y voit et ce qu\'on peut y faire.',
                 'Chaque page se modifie, se duplique ou se retire depuis la liste.'
             ] }
@@ -4577,7 +4577,7 @@ var AIDE = {
         { q: 'Pourquoi une salle n\'est-elle pas proposée ?', r: 'Elle est déjà prise sur ce créneau (ou sur une des dates d\'une réservation répétée), fermée ce jour-là, ses règles propres ne le permettent pas, ou elle est trop petite alors que les règles refusent les salles trop petites. La raison est écrite sous la salle.' },
         { q: 'Une réservation annulée bloque-t-elle la salle ?', r: 'Non. Refusée ou annulée, une réservation libère la salle : elle reste dans la table, avec son statut, pour l\'historique.' },
         { q: 'Pourquoi ne puis-je plus annuler ma réservation ?', r: 'Les règles du poste fixent un délai : passé ce délai, prévenez un gestionnaire, qui peut changer le statut.' },
-        { q: 'Comment montrer le planning sans les paramétrages ?', r: 'La page « Réserver une salle » est créée avec le planning. Pour une autre page : dans la console, « Pour toutes les salles », « Publier », puis « Publier sur une nouvelle page ».' },
+        { q: 'Comment montrer le planning sans les paramétrages ?', r: 'Dans la console, « Pour toutes les salles », « Publier » : « Publier la page « Réserver une salle » » crée la page des agents. Pour une autre page : dans la console, « Pour toutes les salles », « Publier », puis « Publier sur une nouvelle page ».' },
         { q: 'Comment imprimer ?', r: 'Avec l\'icône d\'imprimante en bas du panneau de gauche : l\'affichage en cours, avec son titre et la légende. Dans « Statistiques », « Imprimer ou enregistrer en PDF ».' }
     ]
 };
@@ -8324,9 +8324,18 @@ function imprimerPlan() {
     setTimeout(finirImpression, 500);
 }
 function rendreInvalide(zone) {
+    var c = etat.config;
+    if (c && etat.peutParametrer && !etat.meta.tables[c.table]) {
+        zone.appendChild(creer('div', { classe: 'w-centre' }, [titreVue('Les données de ce planning ont été supprimées'),
+            creer('p', { classe: 'w-texte', texte: 'La table des réservations de ce planning n\'existe plus dans ce document. Repartez de zéro : WuitSalles retire ce planning vide, recrée les tables et une première salle, puis vous guide pour les régler. Les autres tables du document ne sont pas touchées.' }),
+            creer('div', { classe: 'w-form-info__actions' }, [bouton('Repartir de zéro', null, 'refresh-line', repartirDeZero, { id: 'pRepartir' }),
+                bouton('Supprimer le planning', 'secondaire', 'delete-line', supprimerPlan, { classe: 'w-bouton-danger', id: 'pSupprimerCasse' })])]));
+        return;
+    }
     zone.appendChild(creer('div', { classe: 'w-centre' }, [titreVue('Le planning ne retrouve plus ses données'),
         creer('p', { classe: 'w-texte', texte: 'La table, la colonne du titre ou la colonne de date de ce planning n\'existe plus dans ce document, ou a été renommée.' }),
         etat.peutParametrer ? creer('div', { classe: 'w-form-info__actions' }, [bouton('Ouvrir les paramètres', 'secondaire', 'settings-5-line', function () { ouvrirParametrage(0); }),
+            bouton('Repartir de zéro', 'secondaire', 'refresh-line', repartirDeZero, { id: 'pRepartir' }),
             bouton('Supprimer le planning', 'secondaire', 'delete-line', supprimerPlan, { classe: 'w-bouton-danger' })])
             : creer('p', { classe: 'w-texte', texte: 'Signalez-le à un propriétaire du document.' })]));
 }
@@ -9689,7 +9698,7 @@ function etapeDepart() {
         creer('span', { classe: 'fr-icon-building-line fr-icon--lg s-depart__icone', attrs: { 'aria-hidden': 'true' } }),
         creer('h3', { classe: 's-depart__titre', texte: deja ? 'Vos tables sont créées' : 'Vos salles, prêtes en quelques minutes' }),
         creer('p', { classe: 'w-texte', texte: deja ? 'Continuez avec vos salles : nom, bâtiment, capacité, équipements.' : 'WuitSalles crée la table des salles et la table des réservations, avec une première salle à nommer. Vous réglez ensuite vos salles, les règles et le formulaire de réservation dans le paramétrage.' }),
-        creer('ul', { classe: 's-depart__points' }, ['Une salle « Salle 1 » pour commencer, à renommer', 'Les règles de votre poste : jours, horaires, validation', 'Une page « Réserver une salle » pour les agents'].map(function (x) { return creer('li', { texte: x }); })),
+        creer('ul', { classe: 's-depart__points' }, ['Une salle « Salle 1 » pour commencer, à renommer', 'Les règles de votre poste : jours, horaires, validation', 'La page « Réserver une salle » des agents, à publier quand tout est prêt'].map(function (x) { return creer('li', { texte: x }); })),
         bouton(deja ? 'Continuer : mes salles' : 'Commencer : créer mes salles', null, 'arrow-right-line', function () {
             if (deja && b.cfg) {
                 return creerPlanDirectSa();
@@ -10499,11 +10508,39 @@ function etapeDroits() {
         roles: [['Propriétaire', 'Les administrateurs des salles', 'Tout : paramétrer, valider ou refuser, voir les statistiques, gérer les droits.'],
             ['Éditeur', 'Les agents', 'Réserver, modifier et annuler leurs propres réservations, une fois les règles posées.'],
             ['Lecteur', 'Les personnes qui consultent', 'Voir le planning, sans pouvoir réserver.']],
-        confirmerPlus: 'Envoyez-lui aussi le lien de la page « Réserver une salle ».',
+        confirmerPlus: pagesDuPlan(etat.cleConfig).some(function (x) { return !etat.copies[x].gestion; }) ? 'Envoyez-lui aussi le lien de la page « Réserver une salle ».' : 'La page « Réserver une salle » n\'est pas encore publiée : publiez-la dans « Publier » avant de donner son lien.',
         carte3: 'Qui voit la page Admin et qui touche aux réservations des autres.',
         alerteBref: 'Sans les règles d\'accès, un agent peut modifier les réservations des autres et voir la page Admin.',
         coches: ['Il ne voit pas la page Admin.', 'Il réserve, modifie et annule ses propres réservations.', 'Il ne modifie pas les réservations des autres.']
     });
+}
+function resteAVerifier(c) {
+    var l = [];
+    var salles = sallesBrouillon();
+    if (!salles.length) {
+        l.push('Aucune salle n\'est décrite : ajoutez vos salles dans « Les salles ».');
+    }
+    else if (salles.some(function (x) { return x.nom === 'Salle 1'; })) {
+        l.push('La salle « Salle 1 » n\'a pas été renommée : donnez-lui son vrai nom dans « Les salles ».');
+    }
+    if (JSON.stringify(reglesDe(c)) === JSON.stringify(reglesDe({}))) {
+        l.push('Les règles sont encore celles de départ : vérifiez les jours, les horaires et la validation dans « Les règles ».');
+    }
+    if (!etat.pageProtegee) {
+        l.push('Cette page de paramétrage est visible par tous : cachez-la dans « Les droits » avant de donner accès aux agents.');
+    }
+    return l;
+}
+function avantPublication(c) {
+    var l = resteAVerifier(c);
+    if (!l.length) {
+        return creer('p', { classe: 'w-texte', texte: 'Tout est réglé : vous pouvez publier la page des agents.' });
+    }
+    return creer('div', { classe: 'fr-alert fr-alert--sm fr-alert--warning fr-mb-2w', attrs: { id: 'aAvantPublier' } }, [
+        creer('h4', { classe: 'fr-alert__title', texte: 'À vérifier avant de publier' }),
+        creer('ul', { classe: 'fr-mb-1v' }, l.map(function (x) { return creer('li', { texte: x }); })),
+        creer('p', { texte: 'Vous pouvez publier quand même, par exemple pour essayer.' })
+    ]);
 }
 function etapeGeneral(partie) {
     var b = etat.brouillon;
@@ -10558,6 +10595,7 @@ function etapeGeneral(partie) {
         col3 = creer('section', { classe: 'w-section', attrs: { 'aria-labelledby': 'aSecConsult' } }, [
             creer('div', { classe: 'w-champ-aide w-opt' }, [creer('h3', { classe: 'w-c3__titre', id: 'aSecConsult', texte: 'Page des utilisateurs' })]),
             lst.childNodes.length ? lst : null,
+            aAgents ? null : avantPublication(c),
             aAgents ? null : bouton('Publier la page « Réserver une salle »', null, 'send-plane-line', function () { return creerPageConsultation('🚪 Réserver une salle', JSON.stringify(pageValide({ consultation: true, plans: [etat.cleConfig], titre: 'Réserver une salle', vue: 'jour', ajouter: true, modifier: true, exporter: false })), etat.cleConfig); }, { petit: true, id: 'aPageAgents', classe: 's-gen-bouton' }),
             creer('p', { classe: 'w-mention fr-mt-2w', texte: 'Qui voit chaque page se règle dans les droits du document.' })
         ]);
@@ -10724,20 +10762,12 @@ async function creerPlan() {
         await appliquerStatutDepart(cfg);
         await ecrireConfig(cfg);
         memoriserPlan(etat.cleConfig);
-        var pageAgents = b.pageAgents !== false;
-        var pageOk = false;
-        if (pageAgents) {
-            await lirePlans();
-            pageOk = await creerPageConsultation('🚪 Réserver une salle', JSON.stringify(pageValide({ consultation: true, plans: [etat.cleConfig], titre: 'Réserver une salle', vue: 'jour', ajouter: true, modifier: true, exporter: false })), etat.cleConfig, true);
-
-            afficherLoader('Création de votre planning…');
-        }
         etat.brouillon = null;
         etat.v = null;
         etat.temoinsTentes = false;
         await chargerTout();
         masquerLoader();
-        afficherSucces('Votre planning « ' + cfg.name + ' » est prêt.' + (pageAgents && pageOk ? ' La page des agents « Réserver une salle » est créée.' : ''));
+        afficherSucces('Votre planning « ' + cfg.name + ' » est prêt. Réglez vos salles, les règles et le formulaire, puis publiez la page « Réserver une salle » à l\'étape « Publier ».');
     }
     catch (e) {
         masquerLoader();
@@ -10836,10 +10866,10 @@ async function sauvegarderBrouillon() {
         await sauvegarderBrouillon();
     }
 }
-async function supprimerPlan() {
+async function supprimerPlan(silencieux) {
     var c = etat.config;
     var nbP = pagesDuPlan(etat.cleConfig).length;
-    var ok = await confirmerAction('Supprimer le planning « ' + ((c && c.name) || '') + ' » ?', 'Le planning disparaît des onglets. '
+    var ok = silencieux === true || await confirmerAction('Supprimer le planning « ' + ((c && c.name) || '') + ' » ?', 'Le planning disparaît des onglets. '
         + (c && etat.meta.tables[c.table] ? 'Sa table « ' + libelleTable(c.table) + ' » et ses lignes restent dans le document.' : '')
         + (nbP ? ' ' + (nbP > 1 ? nbP + ' pages de consultation le montrent : elles ne le montreront plus.' : 'Une page de consultation le montre : elle ne le montrera plus.') : '') + ' Cette action est définitive.', 'Supprimer le planning', { danger: true });
     if (!ok) {
@@ -10871,14 +10901,27 @@ async function supprimerPlan() {
         etat.planSession = null;
         etat.planMemorise = null;
         etat.v = null;
+        if (silencieux === true) {
+            masquerLoader();
+            return true;
+        }
         await chargerTout();
         masquerLoader();
-        afficherSucces('Le planning « ' + ((c && c.name) || '') + ' » a été supprimé. Vos données sont intactes.');
+        afficherSucces('Le planning « ' + ((c && c.name) || '') + ' » a été supprimé.' + (c && etat.meta.tables[c.table] ? ' Vos données sont intactes.' : ''));
     }
     catch (e) {
         masquerLoader();
         afficherErreur('Le planning n\'a pas pu être supprimé.', e);
     }
+    return false;
+}
+async function repartirDeZero() {
+    if (!await supprimerPlan(true)) {
+        return;
+    }
+    await lirePlans();
+    demarrerCreation();
+    await creerDepuisModele(MODELES[0]);
 }
 async function chargerTout() {
     if (etat.vue === 'echec' || etat.vue === 'acces') {
