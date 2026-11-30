@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitFormulaire
-  Version : 1.1.19 - 24/11/2026
+  Version : 1.1.20 - 24/11/2026
   Description : formulaires avec logique conditionnelle, réponses et instruction de dossiers.
 -->
 <head>
@@ -933,7 +933,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.1.19';
+var VERSION_WIDGET = '1.1.20';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -3393,7 +3393,7 @@ DF.colonnes = (function () {
             return [];
         }
         var lib = libelle(q.nomColonne ? q.nomColonne : DF.schema.nomChamp(q)), desc = String(q.libelle || '') + (q.aide ? ' : ' + q.aide : '');
-        var b = q.colonne, c = { id: b, label: lib, description: desc, preserver: !!q.colonneExistante };
+        var b = q.colonne, c = { id: b, label: lib, description: desc, preserver: !!q.colonneExistante, renommer: q.colonneExistante && q.nomColonne ? String(q.nomColonne).trim() : '' };
         var date = { dateFormat: 'DD/MM/YYYY', isCustomDateFormat: true };
         switch (t.colonne) {
             case 'Text':
@@ -3743,6 +3743,10 @@ DF.colonnes = (function () {
                 return;
             }
             if (ex && c.preserver) {
+                if (c.renommer && ex.label !== c.renommer) {
+                    acts.push(['ModifyColumn', T, c.id, { untieColIdFromLabel: true }]);
+                    acts.push(['ModifyColumn', T, c.id, { label: c.renommer }]);
+                }
                 if (c.widgetOptions && c.widgetOptions.choices) {
                     var oe = O.copie(ex.widgetOptions || {}), che = Array.isArray(oe.choices) ? oe.choices.slice() : [], ajout = false;
                     c.widgetOptions.choices.forEach(function (x) { if (che.indexOf(x) === -1) {
@@ -7398,13 +7402,11 @@ async function attendreSauvegarde() {
         _sauvegarde.sync = false;
         await enregistrerDefinition(defCourante(), s);
     }
-    else if (_sauvegarde.enCours) {
-        try {
-            await _sauvegarde.enCours;
-        }
-        catch (e) {
-            logSecurite('INFO', 'Sauvegarde précédente en échec', e);
-        }
+    try {
+        await _fileSauvegarde;
+    }
+    catch (e) {
+        logSecurite('INFO', 'Sauvegarde précédente en échec', e);
     }
 }
 function messageErreur(e) {
@@ -7421,7 +7423,24 @@ function erreurLisible(message) {
     e.lisible = true;
     return e;
 }
-async function enregistrerDefinition(def, synchroniser) {
+var _fileSauvegarde = Promise.resolve();
+function enregistrerDefinition(def, synchroniser) {
+    var tache = function () {
+        return enregistrerDefinitionDirect(def, synchroniser).catch(async function (e) {
+            if (estRefusDroits(e)) {
+                throw e;
+            }
+            logSecurite('INFO', 'Enregistrement repris après un premier échec', e);
+            await new Promise(function (r) { setTimeout(r, 600); });
+            await chargerMeta();
+            return enregistrerDefinitionDirect(def, synchroniser);
+        });
+    };
+    var p = _fileSauvegarde.then(tache, tache);
+    _fileSauvegarde = p.catch(function () { });
+    return p;
+}
+async function enregistrerDefinitionDirect(def, synchroniser) {
     if (!def) {
         return;
     }
@@ -10001,7 +10020,7 @@ function reglagesQuestion(def, q, corps, maj) {
                 rafraichirCarte(def, q);
                 modifie(!!q.colonne);
             });
-            corps.appendChild(groupeChamp('Nom de la colonne', champNom, q.colonne ? 'Libellé de la colonne ' + q.colonne + ' : le renommer garde les réponses ; l\'identifiant de la colonne ne change pas.' : 'Court, en majuscules : c\'est le libellé de la colonne. Proposé à partir des premiers mots de la question, modifiable.'));
+            corps.appendChild(groupeChamp('Nom de la colonne', champNom, q.colonne ? 'Nom de la colonne dans votre liste. Le changer garde les réponses déjà reçues.' : 'Court, en majuscules : c\'est le libellé de la colonne. Proposé à partir des premiers mots de la question, modifiable.'));
         }
     }
     if (DF.schema.estSaisie(q)) {
