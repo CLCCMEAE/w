@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitAchats
-  Version : 1.1.1 - 30/11/2026
+  Version : 1.1.2 - 30/11/2026
   Description : fournitures et achats du poste : catalogue, achats hors catalogue, validation du chef de service, traitement, commandes fournisseur et stock en option.
 -->
 <head>
@@ -700,7 +700,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.1.1';
+var VERSION_WIDGET = '1.1.2';
 var ID_TRAITEMENT = 'TRAITEMENT_WUITACHATS', TITRE_TRAITEMENT = '🔑 TRAITEMENT WUITACHATS ⚡', NOM_PAGE_TRAITEMENT = '📥 Traiter les achats';
 var SCENES_TRAITEMENT = ['traiter', 'demandes', 'stats', 'acommander', 'commandes', 'catalogue'];
 var HOMOLOGUE = false;
@@ -769,7 +769,7 @@ var DEF_TABLES = {
 };
 function colonnesTables(ids) {
     var ref = function (k) { return 'Ref:' + ids[k]; };
-    var numero = function (code) { return 'a = str(NOW().year)\nn = [int(str(r.NUMERO)[-4:]) for r in table.all if str(r.NUMERO or "").startswith(a) and str(r.NUMERO)[-4:].isdigit()]\nreturn a + "_' + code + '_" + str(max(n + [0]) + 1).zfill(4)'; };
+    var numero = function (code) { return 'a = str(NOW().year)\nn = [int(str(r.NUMERO)[-4:]) for r in table.all if r.id != rec.id and str(r.NUMERO or "").startswith(a) and str(r.NUMERO)[-4:].isdigit()]\nreturn a + "_' + code + '_" + str(max(n + [0]) + 1).zfill(4)'; };
     var t = {
         personnes: [
             { id: 'PRENOM', type: 'Text', label: 'PRÉNOM', description: 'Prénom de la personne.' },
@@ -1281,6 +1281,50 @@ async function poserReferences(cles, ids) {
         }
     }
     await chargerMeta();
+}
+async function corrigerNumerotation() {
+    if (!accesComplet() || !etat.peutParametrer) {
+        return;
+    }
+    var cols = colonnesTables(etat.t);
+    var cles = Object.keys(DEF_TABLES);
+    for (var i = 0; i < cles.length; i++) {
+        var tid = etat.t[cles[i]];
+        var def = (cols[cles[i]] || []).filter(function (c) { return c.id === 'NUMERO' && c.formula; })[0];
+        var info = tid ? infoColonne(tid, 'NUMERO') : null;
+        if (!def || !info) {
+            continue;
+        }
+        if (info.declencheur && info.formula !== def.formula && info.formula.indexOf('table.all') !== -1 && info.formula.indexOf('rec.id') === -1) {
+            await poserFormules(tid, [def]);
+            logSecurite('INFO', 'Formule de numérotation corrigée sur ' + tid);
+        }
+        var m = /"(_[A-Z]+_)"/.exec(def.formula);
+        if (!m) {
+            continue;
+        }
+        var d = await gristAvecTimeout(grist.docApi.fetchTable(tid), DELAI_API_MS);
+        var ids = d.id || [], nums = d.NUMERO || [], crees = d.CREE_LE || [];
+        var maxi = {}, actions = [];
+        nums.forEach(function (n) {
+            var x = /^(\d{4})_[A-Z]+_(\d{4})$/.exec(String(n || ''));
+            if (x) {
+                maxi[x[1]] = Math.max(maxi[x[1]] || 0, +x[2]);
+            }
+        });
+        ids.forEach(function (id, k) {
+            if (!estErreurCellule(nums[k])) {
+                return;
+            }
+            var an = String(typeof crees[k] === 'number' ? new Date(crees[k] * 1000).getFullYear() : new Date().getFullYear());
+            maxi[an] = (maxi[an] || 0) + 1;
+            actions.push(['UpdateRecord', tid, id, { NUMERO: an + m[1] + String(maxi[an]).padStart(4, '0') }]);
+        });
+        if (actions.length) {
+            await agir(actions);
+            logSecurite('INFO', actions.length + ' numéro(s) réparé(s) dans ' + tid);
+        }
+    }
 }
 async function renommerListes() {
     if (!accesComplet() || !etat.peutParametrer) {
@@ -1851,12 +1895,21 @@ function gristAvecTimeout(promesse, delaiMs) {
             setTimeout(function () { rejeter(new Error('Délai dépassé')); }, delaiMs);
         })]);
 }
+function estErreurCellule(v) { return Array.isArray(v) && v[0] === 'E'; }
+function sansErreurs(d) {
+    Object.keys(d || {}).forEach(function (k) {
+        if (Array.isArray(d[k])) {
+            d[k] = d[k].map(function (v) { return estErreurCellule(v) ? null : v; });
+        }
+    });
+    return d;
+}
 async function lireTable(tid) {
     var delais = [10000, 20000, DELAI_API_MS];
     var derniere = null;
     for (var essai = 0; essai < delais.length; essai++) {
         try {
-            return await gristAvecTimeout(grist.docApi.fetchTable(tid), delais[essai]);
+            return sansErreurs(await gristAvecTimeout(grist.docApi.fetchTable(tid), delais[essai]));
         }
         catch (e) {
             derniere = e;
@@ -3643,7 +3696,7 @@ function menuAdmin() {
     item('Statistiques', 'bar-chart-box-line', 'stats');
     menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: 'Le stock' }));
     item('À commander', iconeDispo(['shopping-cart-2-line', 'shopping-cart-line', 'error-warning-line']), 'acommander', compte(articlesACommander().length + horsCatalogueACommander().length));
-    item('Commandes fournisseur', iconeDispo(['truck-line', 'inbox-line']), 'commandes', compte(etat.commandes.filter(function (c) { return c.STATUT !== CMD.recue; }).length));
+    item('Commandes fournisseur', iconeDispo(['truck-line', 'file-text-line']), 'commandes', compte(etat.commandes.filter(function (c) { return c.STATUT !== CMD.recue; }).length));
     item('Le catalogue', iconeDispo(['price-tag-3-line', 'list-check']), 'catalogue');
     item('Les personnes', 'team-line', 'personnes', compte(accesATraiter().length));
     if (etat.traitement) {
@@ -5241,6 +5294,7 @@ async function chargerTout() {
     }
     await determinerDroits();
     await renommerListes();
+    await corrigerNumerotation().catch(function (e) { logSecurite('AVERTISSEMENT', 'Numérotation non corrigée', e); });
     await lireDonnees();
     await identifier();
     if (modePage() === 'admin') {
