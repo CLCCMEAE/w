@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitGestion
-  Version : 1.0.4 - 30/11/2026
+  Version : 1.0.5 - 30/11/2026
   Description : page d'accueil des gestionnaires : demandes en attente et marche à suivre, service par service.
 -->
 <head>
@@ -202,6 +202,10 @@
     .a-gc__pied .fr-btn, .a-gc__pied p { margin: 0; }
     .a-gc__pied .a-gc__ou { font-size: .875rem; line-height: 1.5; color: var(--text-mention-grey); }
     .a-gc__ou strong { white-space: nowrap; }
+    .a-gc__fin { margin-top: auto; display: flex; flex-direction: column; }
+    .a-gc__fin .a-gc__pied { margin-top: 0; }
+    .a-gc__actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; padding: .75rem 1.25rem; border-top: 1px solid var(--border-default-grey); background: var(--background-alt-grey); font-size: .875rem; }
+    .a-gc__actions .fr-btn, .a-gc__actions p { margin: 0; }
     .a-gc__ou strong { color: var(--text-default-grey); }
     .a-gc__tete .fr-badge { margin: 0 0 0 auto; flex: none; text-transform: none; }
     .a-gestion { padding-top: .5rem; }
@@ -250,7 +254,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.0.4';
+var VERSION_WIDGET = '1.0.5';
 var HOMOLOGUE = false;
 /* Couleurs des choix définies dans Grist (fond, texte, gras, italique, souligné, barré) */
 var TAILLE_MAX_SVG = 200000;
@@ -1106,6 +1110,19 @@ function analyserTout() {
         autorisees: pers.filter(function (l) { return l.STATUT === 'Autorisée' || l.STATUT === 'ACTIF'; }).length,
         demandes: pers.filter(function (l) { return !l.STATUT || l.STATUT === 'Demande à étudier'; }).length };
 }
+function cfgDe(r) { return r && r.cfg ? r.cfg : {}; }
+function planAgents(r) {
+    var p = r.pages[0];
+    var c = p && p.badge && r.copies[p.badge] ? r.copies[p.badge].valeur : null;
+    var cle = c && Array.isArray(c.plans) && c.plans.length ? c.plans[0] : Object.keys(r.plans)[0];
+    return cle && r.plans[cle] ? r.plans[cle] : null;
+}
+function texteHeures(h) {
+    if (h % 24 === 0 && h >= 48) {
+        return pluriel(h / 24, 'jour');
+    }
+    return pluriel(h, 'heure');
+}
 function estUrlGestion() { return /[?&]page=gestion(&|$)/.test(location.search || ''); }
 function vueDeCeWidget(d) {
     var vues = [];
@@ -1336,8 +1353,79 @@ function nomPageTraitement(g) {
     var r = (etat.services || []).filter(function (x) { return x.def.cle === g.cle; })[0];
     return r && r.traitements && r.traitements.length && etat.vues[r.traitements[0]] ? String(etat.vues[r.traitements[0]]).split('🔔').join('').replace(/\s+/g, ' ').trim() : g.page;
 }
+function serviceGestion(cle) { return (etat.services || []).filter(function (x) { return x.def.cle === cle; })[0] || null; }
+function textesGestion(g) {
+    var r = serviceGestion(g.cle);
+    var c = cfgDe(r);
+    if (!r) {
+        return { etapes: g.etapes, details: g.details };
+    }
+    if (g.cle === 'achats') {
+        var hc = c.horsCatalogue !== false, chef = hc && c.validationChef !== false, stock = c.stock === true;
+        return {
+            etapes: [
+                'Ouvrez « À traiter » : ' + (!hc ? 'les demandes du catalogue.' : chef ? 'les demandes du catalogue, et celles hors catalogue déjà validées par le chef de service.' : 'les demandes du catalogue et celles hors catalogue, sans validation préalable.'),
+                stock ? 'Servez depuis le stock, ou passez une commande fournisseur.' : 'Passez une commande fournisseur pour chaque demande à servir.',
+                'À la livraison, enregistrez la réception : ' + (stock ? 'le stock et les demandes se mettent à jour.' : 'les demandes se mettent à jour.'),
+                'Si vous refusez, donnez un motif : le demandeur le voit.'],
+            details: [stock ? '« À commander » liste les articles sous leur seuil de stock' + (hc ? ' et les achats hors catalogue à commander.' : '.') : (hc ? '« À commander » liste les achats hors catalogue à commander.' : null),
+                '« Commandes fournisseur » suit chaque commande jusqu\'à sa réception.',
+                '« Le catalogue » se tient à jour dans la même page : nouveaux articles, ' + (stock ? 'seuils, ' : '') + 'fournisseurs.'].filter(Boolean)
+        };
+    }
+    if (g.cle === 'billets') {
+        var rg = c.regles || {}, cas = [];
+        if (rg.type !== false) {
+            cas.push('type de déplacement');
+        }
+        if (rg.preavis !== false) {
+            cas.push('départ dans moins de ' + texteHeures(rg.heures || 72));
+        }
+        if (rg.horsPays) {
+            cas.push('destination hors du pays');
+        }
+        if (rg.montant) {
+            cas.push('frais au-dessus de ' + (rg.seuil || 800) + ' €');
+        }
+        var valide = rg.toujours || cas.length > 0;
+        return {
+            etapes: ['Vérifiez la demande : dates, voyageurs, ordre de mission joint ou permanent.',
+                'Valorisez : prestations et coût prévisionnel' + (rg.toujours ? ', puis envoyez au valideur.' : cas.length ? '. Selon le cas (' + cas.join(', ') + '), envoyez ensuite au valideur.' : '.'),
+                (rg.toujours ? 'Après la validation, réservez' : valide ? 'Une fois la demande validée, ou si elle n\'a pas besoin de l\'être, réservez' : 'Réservez') + ' et joignez les billets : la demande passe à « Billets émis ».'],
+            details: g.details
+        };
+    }
+    if (g.cle === 'salles') {
+        var plan = planAgents(r) || {}, rs = plan.regles || {}, v = rs.validation || 'jamais', cond = [];
+        if (rs.validationPersonnes) {
+            cond.push('au-delà de ' + pluriel(rs.validationPersonnes, 'personne'));
+        }
+        if (rs.validationDuree) {
+            cond.push('au-delà de ' + pluriel(rs.validationDuree, 'heure'));
+        }
+        if (rs.validationRepetees) {
+            cond.push('les réservations répétées');
+        }
+        var quoi = v === 'toujours' ? 'chaque demande' : v === 'salles' ? 'les réservations des salles qui demandent une validation' + (cond.length ? ', et celles ' + cond.join(', ') : '') : cond.length ? 'les réservations ' + cond.join(', ') : '';
+        var annul = 'Les annulations restent visibles, grisées, avec qui et quand : rien à faire, sauf prévenir si besoin.';
+        return {
+            etapes: quoi ? ['Ouvrez « Réservations à traiter » : validez ou refusez ' + quoi + ', avec un motif en cas de refus.', 'Vérifiez le planning avant de valider un créneau qui en chevauche un autre.', annul]
+                : ['Aucune réservation ne demande de validation : elles sont prises tout de suite.', 'Suivez l\'occupation des salles dans le planning.', annul],
+            details: g.details
+        };
+    }
+    if (g.cle === 'trajets') {
+        return {
+            etapes: ['Ouvrez « Trajets à traiter » : affectez un chauffeur et un véhicule à chaque trajet.',
+                c.regroupement !== false ? 'Regroupez les trajets proches quand le widget le propose.' : null,
+                'Suivez le « Planning » et les « Échéances à surveiller » du parc.'].filter(Boolean),
+            details: ['Un chauffeur indisponible ou un véhicule en entretien n\'est pas proposé.', c.avis !== false ? 'Les avis des passagers arrivent dans « Tous les trajets ».' : null].filter(Boolean)
+        };
+    }
+    return { etapes: g.etapes, details: g.details };
+}
 function carteGestion(x) {
-    var g = x.g, n = x.attente.length;
+    var g = x.g, n = x.attente.length, tx = textesGestion(g);
     var liste = n ? creer('ul', { classe: 'a-gl' }, x.attente.slice(0, 3).map(function (a) {
         var j = g.depuis ? joursDepuis(a.quand) : 0;
         return creer('li', {}, [creer('strong', { texte: a.titre }), creer('span', { classe: 'w-mention a-gl__det', texte: [a.qui, g.depuis ? (j ? 'depuis ' + pluriel(j, 'jour') : 'aujourd\'hui') : texteDate(a.quand, true)].filter(Boolean).join(' · ') })]);
@@ -1345,8 +1433,8 @@ function carteGestion(x) {
     var plus = n > 3 ? creer('p', { classe: 'w-mention', texte: 'Et ' + pluriel(n - 3, 'autre demande', 'autres demandes') + '.' }) : null;
     return carteUnifiee({ id: 'gc_' + g.cle, icone: iconeService(g.cle), titre: g.nom,
         badge: creer('p', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon ' + (n ? 'fr-badge--warning' : 'fr-badge--success') + ' a-gc__nb', texte: n ? pluriel(n, 'à traiter', 'à traiter') : 'Aucune demande en attente' }),
-        corps: [blocCarte('Ce qui attend', [liste, plus]), blocCarte('Ce que vous avez à faire', [listeNumerotee(g.etapes)]),
-            blocCarte('Bon à savoir', [creer('ul', { classe: 'a-gc__puces' }, g.details.map(function (t) { return creer('li', { texte: t }); }))])],
+        corps: [blocCarte('Ce qui attend', [liste, plus]), blocCarte('Ce que vous avez à faire', [listeNumerotee(tx.etapes)]),
+            blocCarte('Bon à savoir', [creer('ul', { classe: 'a-gc__puces' }, tx.details.map(function (t) { return creer('li', { texte: t }); }))])],
         pied: piedOu(nomPageTraitement(g)) });
 }
 function rendreGestion(zone) {
