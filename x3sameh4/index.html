@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitSalles
-  Version : 1.1.19 - 30/11/2026
+  Version : 1.1.20 - 30/11/2026
   Description : réservation de salles, règles, validation et pages des agents.
 -->
 <head>
@@ -647,7 +647,8 @@
     .s-occ__maintenant { position: absolute; top: 0; bottom: 0; border-left: 2px solid var(--border-plain-error); z-index: 2; pointer-events: none; }
     .s-occ .c-ev--bloc.s-occ__bloc { flex-direction: column; justify-content: center; }
     .s-occ__bloc .c-ev__titre { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-    .s-occ__bloc--inactif { opacity: .55; text-decoration: line-through; }
+    .s-occ__bloc--inactif, .c-ev--inactif { opacity: .55; text-decoration: line-through; }
+    .s-fiche-resa__trace { margin: .25rem 0 0; }
     .s-occ__vide { padding: 1rem; }
     .s-vue-salles__outils { margin-bottom: 1rem; }
     .s-carte__infos { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: .25rem; font-size: .875rem; }
@@ -1213,7 +1214,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.1.19';
+var VERSION_WIDGET = '1.1.20';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -6309,7 +6310,7 @@ function puceEvenement(ev, jour, tl) {
     var st = styleEvenement(ev);
     var suite = ev.s < jour;
     var continue_ = ev.e > jour + JOUR;
-    var b = creer('button', { classe: 'c-ev' + (ev.jour ? ' c-ev--jour' : '') + (suite ? ' c-ev--suite' : '') + (continue_ ? ' c-ev--continue' : '') + (ev.ext ? ' c-ev--ext' : ''),
+    var b = creer('button', { classe: 'c-ev' + (ev.it && statutInactif(ev.it) ? ' c-ev--inactif' : '') + (ev.jour ? ' c-ev--jour' : '') + (suite ? ' c-ev--suite' : '') + (continue_ ? ' c-ev--continue' : '') + (ev.ext ? ' c-ev--ext' : ''),
         attrs: { type: 'button', tabindex: '-1', 'data-id': String(ev.id), 'data-cle': ev.cle, 'aria-label': libelleAriaEvenement(ev) } });
     b.style.background = ev.jour ? st.fond : 'transparent';
     b.style.borderColor = st.bord;
@@ -6334,7 +6335,7 @@ function puceEvenement(ev, jour, tl) {
 }
 function libelleAriaEvenement(ev) {
     var al = alertesEvenement(ev);
-    return ev.titre + ', ' + texteHoraire(ev) + (ev.libelleDate ? ', ' + ev.libelleDate : '') + (ev.ext ? ', planning ' + ev.ext.nomCal : '') + (al.length ? ', ' + al.join(', ') : '');
+    return ev.titre + ', ' + texteHoraire(ev) + (ev.it && traceStatut(ev.it) ? ', ' + traceStatut(ev.it) : '') + (ev.libelleDate ? ', ' + ev.libelleDate : '') + (ev.ext ? ', planning ' + ev.ext.nomCal : '') + (al.length ? ', ' + al.join(', ') : '');
 }
 function dessinerSemaine(tl, evs, v) {
     var c = etat.config;
@@ -6805,6 +6806,9 @@ function ouvrirApercu(ev, o) {
         }
     }
     alertesEvenement(ev).forEach(function (t) { lignes.push(ligneCarte('error-warning-line', t, 'c-carte__ligne--alerte')); });
+    if (traceStatut(it)) {
+        lignes.push(ligneCarte('history-line', traceStatut(it), 'c-carte__ligne--discret'));
+    }
     var fixe = raisonNonDeplacable(ev);
     if (fixe) {
         lignes.push(ligneCarte('lock-line', 'Ne se déplace pas : ' + fixe, 'c-carte__ligne--discret'));
@@ -11665,6 +11669,22 @@ function statutInactifValeur(v, c) {
     v = String(v === null || v === undefined ? '' : v);
     return !!v && (v === s.refusee || v === s.annulee);
 }
+function traceStatut(it) {
+    var c = etat.config;
+    var sv = statutsDe(c);
+    var v = texteStatut(it);
+    if (!v || (v !== sv.annulee && v !== sv.refusee)) {
+        return '';
+    }
+    var lignes = String(texteValeur(it, 'HISTORIQUE') || '').split('\n').filter(Boolean);
+    for (var i = lignes.length - 1; i >= 0; i--) {
+        var m = /^(\d{2}\/\d{2}\/\d{4}) (\d{2}:\d{2}) (.*) : (.*)$/.exec(lignes[i]);
+        if (m && m[4] === v) {
+            return v + (m[3] ? ' par ' + m[3] : '') + ' le ' + m[1] + ' à ' + m[2].replace(':', ' h ');
+        }
+    }
+    return v;
+}
 function statutInactif(it) { return !!it && (statutInactifValeur(texteStatut(it), etat.config) || demandeExpiree(it)); }
 function maintenantCache() {
     var t = Date.now();
@@ -11867,7 +11887,7 @@ function actionsStatut(it, petit) {
 async function changerStatut(it, valeur, cle) {
     var c = etat.config;
     var questions = { refusee: ['Refuser la réservation « ' + it.titre + ' » ?', 'La salle redevient disponible sur ce créneau.', 'Refuser la réservation'],
-        annulee: ['Annuler la réservation « ' + it.titre + ' » ?', 'La salle redevient disponible sur ce créneau. La réservation reste dans la table, avec ce statut.', 'Annuler la réservation'] };
+        annulee: ['Annuler la réservation « ' + it.titre + ' » ?', 'La salle redevient disponible sur ce créneau. La réservation reste affichée, grisée, avec votre nom et l\'heure de l\'annulation : tout le monde voit qui l\'a annulée.', 'Annuler la réservation'] };
     if (questions[cle]) {
         fermerCarte(false);
         var ok = await confirmerAction(questions[cle][0], questions[cle][1], questions[cle][2]);
@@ -16722,7 +16742,8 @@ function ouvrirFicheAgent(it) {
     var entete = teinterSalle(creer('div', { classe: 's-fiche-resa' }, [
         creer('p', { classe: 's-fiche-resa__quand' }, [creer('strong', { texte: majusculeInitiale(texteJourLong(jour)) }), creer('span', { texte: memeJour ? texteHeureMur(it.s) + ' - ' + texteHeureMur(it.e) : 'jusqu\'au ' + texteMur(it.e, true) })]),
         s ? creer('p', { classe: 's-fiche-resa__salle' }, [creer('span', { classe: 's-pastille', attrs: { 'aria-hidden': 'true' } }), creer('strong', { texte: s.nom }), ou ? creer('span', { classe: 'w-mention', texte: ' · ' + ou }) : null]) : null,
-        badgeStatut(it)
+        badgeStatut(it),
+        traceStatut(it) ? creer('p', { classe: 'w-mention s-fiche-resa__trace', id: 'fTrace', texte: traceStatut(it) + '.' }) : null
     ]), it.couloirs[0]);
     var corps = [entete, detailsDemande(it, false)];
     var dates = datesSuivi(it);
