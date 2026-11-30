@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitBillets
-  Version : 1.1.1 - 30/11/2026
+  Version : 1.1.2 - 30/11/2026
   Description : demandes de déplacement du poste, du profil voyageur aux billets émis, avec circuit de validation conditionnel.
 -->
 <head>
@@ -531,6 +531,8 @@
     .bi-st--annulee { background: var(--background-contrast-grey); color: var(--text-default-grey); }
     .bi-st--cloturee { background: var(--background-contrast-beige-gris-galet); color: var(--text-label-beige-gris-galet); }
     .bi-circuit { list-style: none; margin: 0 0 .5rem; padding: 0; display: flex; flex-wrap: wrap; gap: .25rem; counter-reset: etape; }
+    .bi-circuit > li::before, .bi-circuit > li::marker { content: none; }
+    .bi-om { margin-top: 1.5rem; }
     .bi-circuit__etape { position: relative; padding: .25rem .75rem .25rem 1rem; font-size: .8125rem; background: var(--background-alt-grey); color: var(--text-mention-grey); }
     .bi-circuit__etape--fait { background: var(--background-contrast-grey); color: var(--text-default-grey); }
     .bi-circuit__etape--ici { background: var(--background-action-high-blue-france); color: var(--text-inverted-blue-france); font-weight: 700; }
@@ -663,7 +665,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.1.1';
+var VERSION_WIDGET = '1.1.2';
 var ID_TRAITEMENT = 'TRAITEMENT_WUITBILLETS', TITRE_TRAITEMENT = '🔑 TRAITEMENT WUITBILLETS ⚡', NOM_PAGE_TRAITEMENT = '📥 Traiter les billets';
 var SCENES_TRAITEMENT = ["traiter", "toutes", "stats"];
 var HOMOLOGUE = false;
@@ -763,7 +765,7 @@ function colonnesTables(ids) {
             { id: 'CONNEXION', type: 'Text', label: 'CONNEXION', description: 'Identifiant technique de connexion, rempli par le widget. Ne pas modifier.' }
         ],
         demandes: [
-            { id: 'NUMERO', type: 'Text', label: 'NUMÉRO', formula: 'a = str(NOW().year)\nn = [int(str(r.NUMERO)[-4:]) for r in table.all if str(r.NUMERO or "").startswith(a) and str(r.NUMERO)[-4:].isdigit()]\nreturn a + "_DEP_" + str(max(n + [0]) + 1).zfill(4)', recalcWhen: 0, description: 'Numéro de la demande, donné à sa création : année, DEP, numéro d\'ordre dans l\'année.' },
+            { id: 'NUMERO', type: 'Text', label: 'NUMÉRO', formula: 'a = str(NOW().year)\nn = [int(str(r.NUMERO)[-4:]) for r in table.all if r.id != rec.id and str(r.NUMERO or "").startswith(a) and str(r.NUMERO)[-4:].isdigit()]\nreturn a + "_DEP_" + str(max(n + [0]) + 1).zfill(4)', recalcWhen: 0, description: 'Numéro de la demande, donné à sa création : année, DEP, numéro d\'ordre dans l\'année.' },
             { id: 'DEMANDEUR', type: ref('personnes'), label: 'DEMANDEUR', description: 'Personne qui a fait la demande.' },
             { id: 'VOYAGEUR', type: ref('personnes'), label: 'VOYAGEUR PRINCIPAL', description: 'Personne qui voyage, ou dont les ayants droit voyagent.' },
             { id: 'TYPE', type: 'Choice', label: 'TYPE DE DÉPLACEMENT', widgetOptions: { choices: TYPES_DEFAUT.map(function (t) { return t.nom; }) }, description: 'Type de déplacement : il décide de ce que la demande contient.' },
@@ -1325,6 +1327,50 @@ async function poserReferences(cles, ids) {
         }
     }
     await chargerMeta();
+}
+async function corrigerNumerotation() {
+    if (!accesComplet() || !etat.peutParametrer) {
+        return;
+    }
+    var cols = colonnesTables(etat.t);
+    var cles = Object.keys(DEF_TABLES);
+    for (var i = 0; i < cles.length; i++) {
+        var tid = etat.t[cles[i]];
+        var def = (cols[cles[i]] || []).filter(function (c) { return c.id === 'NUMERO' && c.formula; })[0];
+        var info = tid ? infoColonne(tid, 'NUMERO') : null;
+        if (!def || !info) {
+            continue;
+        }
+        if (info.declencheur && info.formula !== def.formula && info.formula.indexOf('table.all') !== -1 && info.formula.indexOf('rec.id') === -1) {
+            await poserFormules(tid, [def]);
+            logSecurite('INFO', 'Formule de numérotation corrigée sur ' + tid);
+        }
+        var m = /"(_[A-Z]+_)"/.exec(def.formula);
+        if (!m) {
+            continue;
+        }
+        var d = await gristAvecTimeout(grist.docApi.fetchTable(tid), DELAI_API_MS);
+        var ids = d.id || [], nums = d.NUMERO || [], crees = d.CREE_LE || [];
+        var maxi = {}, actions = [];
+        nums.forEach(function (n) {
+            var x = /^(\d{4})_[A-Z]+_(\d{4})$/.exec(String(n || ''));
+            if (x) {
+                maxi[x[1]] = Math.max(maxi[x[1]] || 0, +x[2]);
+            }
+        });
+        ids.forEach(function (id, k) {
+            if (!estErreurCellule(nums[k])) {
+                return;
+            }
+            var an = String(typeof crees[k] === 'number' ? new Date(crees[k] * 1000).getFullYear() : new Date().getFullYear());
+            maxi[an] = (maxi[an] || 0) + 1;
+            actions.push(['UpdateRecord', tid, id, { NUMERO: an + m[1] + String(maxi[an]).padStart(4, '0') }]);
+        });
+        if (actions.length) {
+            await agir(actions);
+            logSecurite('INFO', actions.length + ' numéro(s) réparé(s) dans ' + tid);
+        }
+    }
 }
 async function renommerListes() {
     if (!accesComplet() || !etat.peutParametrer) {
@@ -1932,12 +1978,21 @@ function gristAvecTimeout(promesse, delaiMs) {
             setTimeout(function () { rejeter(new Error('Délai dépassé')); }, delaiMs);
         })]);
 }
+function estErreurCellule(v) { return Array.isArray(v) && v[0] === 'E'; }
+function sansErreurs(d) {
+    Object.keys(d || {}).forEach(function (k) {
+        if (Array.isArray(d[k])) {
+            d[k] = d[k].map(function (v) { return estErreurCellule(v) ? null : v; });
+        }
+    });
+    return d;
+}
 async function lireTable(tid) {
     var delais = [10000, 20000, DELAI_API_MS];
     var derniere = null;
     for (var essai = 0; essai < delais.length; essai++) {
         try {
-            return await gristAvecTimeout(grist.docApi.fetchTable(tid), delais[essai]);
+            return sansErreurs(await gristAvecTimeout(grist.docApi.fetchTable(tid), delais[essai]));
         }
         catch (e) {
             derniere = e;
@@ -3790,6 +3845,10 @@ function controleEtape(i) {
     }
     else if (nom === 'Le trajet') {
         var auj = aujourdhui();
+        var lieuxDates = [['dAllerDep', b.aller.depart], ['dAllerArr', b.aller.arrivee]].concat(b.trajet === 'Aller-retour' ? [['dRetourDep', b.retour.depart], ['dRetourArr', b.retour.arrivee]] : []).filter(function (x) { return ressembleDate(x[1]); });
+        if (lieuxDates.length) {
+            e.push({ id: lieuxDates[0][0], t: 'Indiquez une ville ou une gare, pas une date : la date se choisit dans le champ « Date », avec le calendrier.' });
+        }
         if (b.aller.date === null || !texteBorne(b.aller.depart, 300) || !texteBorne(b.aller.arrivee, 300)) {
             e.push({ id: b.aller.date === null ? 'dAllerDate' : (!b.aller.depart ? 'dAllerDep' : 'dAllerArr'), t: 'Complétez la date, le départ et l\'arrivée de l\'aller.' });
         }
@@ -3947,6 +4006,10 @@ function maj(chemin, v, redessiner, focus) {
     if (redessiner) {
         rendreDemande(focus);
     }
+}
+function ressembleDate(v) {
+    var t = String(v || '').trim();
+    return /\d/.test(t) && /^[\d\s\/.\-]+$/.test(t);
 }
 function champTexte(id, libelle, chemin, o) {
     o = o || {};
@@ -4176,7 +4239,7 @@ function etapeDeplacement() {
         if (!b.omPermanent) {
             var f = creer('input', { classe: 'fr-upload', id: 'dOm', attrs: { type: 'file', accept: 'application/pdf,.pdf' } });
             f.addEventListener('change', function () { b.fichier = f.files && f.files[0] ? f.files[0] : null; rendreDemande('dOm'); });
-            l.push(creer('div', { classe: 'fr-upload-group' }, [creer('label', { classe: 'fr-label', attrs: { for: 'dOm' } }, ['Ordre de mission signé', creer('span', { classe: 'fr-hint-text', texte: 'PDF, 2 Mo au plus.' })]), f,
+            l.push(creer('div', { classe: 'fr-upload-group bi-om' }, [creer('label', { classe: 'fr-label', attrs: { for: 'dOm' } }, ['Joindre l\'ordre de mission signé', creer('span', { classe: 'fr-hint-text', texte: 'Fichier PDF, 2 Mo au plus. Inutile si le voyageur a un ordre de mission permanent.' })]), f,
                 b.fichier ? creer('p', { classe: 'w-mention', texte: 'Fichier choisi : ' + b.fichier.name }) : (b.omExistant.length ? creer('p', { classe: 'w-mention', texte: 'Un ordre de mission est déjà joint : choisissez un fichier pour le remplacer.' }) : null)]));
         }
     }
@@ -4218,14 +4281,14 @@ function etapeTrajet() {
         creer('div', { classe: 'bi-deux' }, [champDate('dAllerDate', 'Date', 'aller.date', { jourSemaine: true, min: auj, messageMin: 'La date aller ne peut pas être passée.', apres: majTrajet }), champTexte('dAllerContr', 'Contraintes horaires', 'aller.contraintes')]),
         zoneAvert,
         creer('div', { classe: 'bi-deux' }, [
-            champTexte('dAllerDep', 'Départ', 'aller.depart', { sortie: function () { if (!b.retour.arrivee) {
+            champTexte('dAllerDep', 'Ville ou gare de départ', 'aller.depart', { indice: 'Par exemple : Paris gare de Lyon',  sortie: function () { if (!b.retour.arrivee) {
                 b.retour.arrivee = b.aller.depart;
                 var n = document.getElementById('dRetourArr');
                 if (n) {
                     n.value = b.retour.arrivee;
                 }
             } } }),
-            champTexte('dAllerArr', 'Arrivée', 'aller.arrivee', { sortie: function () { if (!b.retour.depart) {
+            champTexte('dAllerArr', 'Ville ou gare d\'arrivée', 'aller.arrivee', { indice: 'Par exemple : Lyon Part-Dieu',  sortie: function () { if (!b.retour.depart) {
                 b.retour.depart = b.aller.arrivee;
                 var n = document.getElementById('dRetourDep');
                 if (n) {
@@ -4235,7 +4298,7 @@ function etapeTrajet() {
     if (b.trajet === 'Aller-retour') {
         l.push(creer('div', { classe: 'bi-bloc' }, [creer('h3', { classe: 'bi-sous-titre', texte: 'Retour' }),
             creer('div', { classe: 'bi-deux' }, [(function () { var g = champDate('dRetourDate', 'Date', 'retour.date', { jourSemaine: true, min: minRetour(allerPrincipal), messageMin: msgRetour(allerPrincipal), apres: majTrajet }); champsRetour.push(g); return g; })(), champTexte('dRetourContr', 'Contraintes horaires', 'retour.contraintes')]),
-            creer('div', { classe: 'bi-deux' }, [champTexte('dRetourDep', 'Départ', 'retour.depart'), champTexte('dRetourArr', 'Arrivée', 'retour.arrivee')])]));
+            creer('div', { classe: 'bi-deux' }, [champTexte('dRetourDep', 'Ville ou gare de départ', 'retour.depart'), champTexte('dRetourArr', 'Ville ou gare d\'arrivée', 'retour.arrivee')])]));
     }
     if (b.autres.length && !b.memesDates) {
         var bloc = creer('div', { classe: 'bi-bloc' }, [creer('h3', { classe: 'bi-sous-titre', texte: 'Dates par voyageur' })]);
@@ -4306,9 +4369,9 @@ function etapeSurPlace() {
             var nb = creer('input', { classe: 'fr-input bi-nombre', id: 'dHebNb', valeur: b.heb.personnes === null ? '' : String(b.heb.personnes), attrs: { type: 'number', min: 1, max: 50 } });
             nb.addEventListener('input', function () { b.heb.personnes = nb.value ? entierBorne(nb.value, 1, 50, 1) : null; });
             bloc.appendChild(creer('div', { classe: 'bi-deux' }, [champTexte('dHebVille', 'Ville', 'heb.ville'), champ('Personnes', nb)]));
-            bloc.appendChild(creer('div', { classe: 'bi-deux' }, [champDate('dHebArr', 'Arrivée', 'heb.arrivee', { jourSemaine: true, min: auj, messageMin: 'Cette date est déjà passée.', apres: function () { var g = document.getElementById('dHebDep'); if (g && g.parentNode.verifier) {
+            bloc.appendChild(creer('div', { classe: 'bi-deux' }, [champDate('dHebArr', 'Date d\'arrivée', 'heb.arrivee', { jourSemaine: true, min: auj, messageMin: 'Cette date est déjà passée.', apres: function () { var g = document.getElementById('dHebDep'); if (g && g.parentNode.verifier) {
                 g.parentNode.verifier();
-            } } }), champDate('dHebDep', 'Départ', 'heb.depart', { jourSemaine: true, min: function () { return b.heb.arrivee !== null && b.heb.arrivee > auj ? b.heb.arrivee : auj; }, messageMin: function (j) { return b.heb.arrivee !== null && j < b.heb.arrivee ? 'Le départ ne peut pas être avant l\'arrivée.' : 'Cette date est déjà passée.'; } })]));
+            } } }), champDate('dHebDep', 'Date de départ', 'heb.depart', { jourSemaine: true, min: function () { return b.heb.arrivee !== null && b.heb.arrivee > auj ? b.heb.arrivee : auj; }, messageMin: function (j) { return b.heb.arrivee !== null && j < b.heb.arrivee ? 'Le départ ne peut pas être avant l\'arrivée.' : 'Cette date est déjà passée.'; } })]));
             bloc.appendChild(champTexte('dHebPrec', 'Précisions', 'heb.precisions', { indice: 'Quartier, type de chambre' }));
         }
         l.push(bloc);
@@ -6011,6 +6074,7 @@ async function chargerTout() {
     }
     await determinerDroits();
     await renommerListes();
+    await corrigerNumerotation().catch(function (e) { logSecurite('AVERTISSEMENT', 'Numérotation non corrigée', e); });
     await lireDonnees();
     await identifier();
     await lireNomsPieces().catch(function (e) { logSecurite('INFO', 'Noms des fichiers non lus', e); });
