@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitAdmin
-  Version : 1.0.0 - 30/11/2026
+  Version : 1.0.1 - 30/11/2026
   Description : page d'accueil des admins : mise en route et publication des services pour les agents.
 -->
 <head>
@@ -272,7 +272,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.0.0';
+var VERSION_WIDGET = '1.0.1';
 var HOMOLOGUE = false;
 /* Couleurs des choix définies dans Grist (fond, texte, gras, italique, souligné, barré) */
 var TAILLE_MAX_SVG = 200000;
@@ -995,16 +995,6 @@ function liste(id, options, valeur, o) {
     });
     return s;
 }
-function alerte(type, titre, texte) {
-    var a = creer('div', { classe: 'fr-alert fr-alert--sm fr-alert--' + type });
-    if (titre) {
-        a.appendChild(creer('h3', { classe: 'fr-alert__title', texte: titre }));
-    }
-    if (texte) {
-        a.appendChild(typeof texte === 'string' ? creer('p', { texte: texte }) : texte);
-    }
-    return a;
-}
 function vider(n) { while (n.firstChild) {
     n.removeChild(n.firstChild);
 } }
@@ -1267,7 +1257,7 @@ var CODES_PROPRES = ['mykc8qs8', 'svbr5m2r', 'wuitaccueil', 'wuitadmin'];
 var TEXTE_ACCUEIL_DEFAUT = 'Ce document rassemble les demandes du quotidien. Choisissez ci-dessous ce que vous voulez faire.';
 var SERVICES = [
     { cle: 'achats', widgets: ['WuitAchats'], codes: ['m92a9ad4'], motif: /achat/i, sorte: 'page', icone: 'shopping-cart-2-line', nomDefaut: '🛒 Demander un achat', titre: 'Demander un achat', court: 'Achats' },
-    { cle: 'billets', widgets: ['WuitBillets'], codes: ['re0dlvuw'], motif: /billet/i, sorte: 'page', icone: 'plane-line', nomDefaut: '✈️ Demander un billet', titre: 'Demander un billet', court: 'Billets' },
+    { cle: 'billets', widgets: ['WuitBillets'], codes: ['re0dlvuw'], motif: /billet/i, sorte: 'page', icone: 'suitcase-2-line', nomDefaut: '✈️ Demander un billet', titre: 'Demander un billet', court: 'Billets' },
     { cle: 'salles', widgets: ['WuitSalles'], codes: ['x3sameh4'], motif: /salle/i, sorte: 'copie', icone: 'building-line', nomDefaut: '🚪 Réserver une salle', titre: 'Réserver une salle', court: 'Salles' },
     { cle: 'trajets', widgets: ['WuitVéhicules'], codes: ['vh4k8tqz'], motif: /v[eé]hicule|trajet/i, sorte: 'page', icone: 'car-line', nomDefaut: '🚙 Demander un trajet', titre: 'Demander un trajet', court: 'Trajets' },
     { cle: 'faq', widgets: ['FAQ', 'faq'], codes: ['te59yctw'], motif: /faq/i, sorte: 'copie', icone: 'questionnaire-line', nomDefaut: '❓ FAQ', titre: 'FAQ', court: 'FAQ' }
@@ -1605,7 +1595,7 @@ async function lireReglesOwner() {
         var ids = res.id.filter(function (x, i) { return colonneDe(res, 'tableId', i) === etat.ownerTable && (colonneDe(res, 'colIds', i) || '*') === '*'; });
         for (var j = 0; j < rul.id.length; j++) {
             var p = String(colonneDe(rul, 'permissionsText', j) || '');
-            if (ids.indexOf(colonneDe(rul, 'resource', j)) !== -1 && String(colonneDe(rul, 'aclFormula', j) || '').trim() && (p === 'none' || /-[A-Z]*R/.test(p))) {
+            if (ids.indexOf(colonneDe(rul, 'resource', j)) !== -1 && (p === 'none' || /-[A-Z]*R/.test(p))) {
                 etat.regleOwner = true;
             }
         }
@@ -1892,6 +1882,9 @@ function ligneService(r) {
     }
     else if (e === 'attente') {
         actions.push(bouton('Publier', null, 'send-plane-line', function () { return publier(cle); }, { petit: true, id: 'aPublier_' + cle, desactive: !etat.regleOwner }));
+        if (!etat.regleOwner) {
+            aide = creer('p', { classe: 'w-mention', texte: 'Publier : une fois les droits posés (étape 2).' });
+        }
         actions.push(bouton('Ne pas proposer ce service', 'tertiaire', 'close-circle-line', function () { return nePasProposer(cle); }, { petit: true, id: 'aNon_' + cle }));
     }
     else if (e === 'sanspage') {
@@ -1919,27 +1912,25 @@ function rendreAdmin(zone) {
     var caches = tous.filter(function (r) { return !r.consoles.length || r.consoles.every(function (s) { return protectionsDe(s.vue).length > 0; }); }).length;
     zone.appendChild(creer('h2', { classe: 'w-titre-fluo', id: 'titreVue', texte: 'Mise en route', attrs: { tabindex: '-1' } }));
     var etapes = creer('ol', { classe: 'a-etapes' });
-    etapes.appendChild(etapeAdmin(1, !!(a.texte || a.contact), 'Écrire le mot d\'accueil des agents', [creer('p', { classe: 'a-etape__texte', texte: a.texte ? 'Il s\'affiche en haut de la page d\'accueil des agents.' : 'Sans mot d\'accueil, les agents voient un texte général. Ajoutez la personne à contacter.' })],
-        bouton('Modifier', 'tertiaire', 'edit-line', ouvrirMotAccueil, { petit: true, id: 'aMot' })));
-    etapes.appendChild(etapeAdmin(2, u.present && u.autorisees > 1, 'Ajouter les personnes', [creer('p', { classe: 'a-etape__texte', texte: u.present
-                ? pluriel(u.autorisees, 'personne autorisée', 'personnes autorisées') + ', ' + pluriel(u.demandes, 'demande d\'accès', 'demandes d\'accès') + ' à étudier' + (u.nomPage ? ', dans « ' + u.nomPage + ' »' : '') + '. Ajoutez aussi chaque personne dans « Partager ».'
-                : 'Ajoutez chaque personne dans « Partager », avec son rôle.' })]));
     var tableau = creer('table', { classe: 'a-services' }, [creer('caption', { classe: 'fr-sr-only', texte: 'État des services' }),
         creer('thead', {}, [creer('tr', {}, ['Service', 'Réglages', 'Pour les agents', 'Actions'].map(function (t) { return creer('th', { attrs: { scope: 'col' }, texte: t }); }))]),
         creer('tbody', {}, tous.map(ligneService))]);
-    var avert = !etat.regleOwner ? alerte('warning', 'Publier n\'est pas encore possible', creer('p', {}, ['Posez d\'abord la règle d\'accès sur ', creer('strong', { texte: titreOwner() }),
-            ' (étape 4) : sans elle, une page cachée reste visible des agents.'])) : null;
-    etapes.appendChild(etapeAdmin(3, tous.length > 0 && tous.every(function (r) { var e = etatService(r); return e === 'publie' || e === 'non'; }), 'Régler chaque service, puis le publier',
-        [creer('p', { classe: 'a-etape__texte', texte: tous.length ? 'Une page des agents reste cachée tant que vous n\'avez pas cliqué sur « Publier ». Un service que le poste n\'utilise pas : « Ne pas proposer ce service ».' : 'Aucun service de la série n\'est présent dans ce document.' }), avert,
+    etapes.appendChild(etapeAdmin(1, tous.length > 0 && tous.every(function (r) { var e = etatService(r); return e === 'non' || (e === 'publie' && (etat.verifs[r.def.cle] || {}).niveau !== 'fini'); }), 'Régler chaque service, puis le publier',
+        [creer('p', { classe: 'a-etape__texte', texte: tous.length ? 'Chaque service se règle dans sa page de gestion. Sa page des agents reste cachée tant que vous n\'avez pas cliqué sur « Publier ». Un service que le poste n\'utilise pas : « Ne pas proposer ce service ».' : 'Aucun service de la série n\'est présent dans ce document.' }),
             tous.length ? tableau : null]));
     var regle = etat.regleOwner ? creer('p', { classe: 'a-etape__texte' }, ['Règle d\'accès sur ', creer('strong', { texte: titreOwner() }), ' : en place.'])
         : creer('div', {}, [creer('p', { classe: 'a-etape__texte' }, ['Dans « Permissions avancées », ajoutez des règles pour la table ', creer('strong', { texte: titreOwner() }), ' : seuls les propriétaires la lisent. C\'est elle qui cache les pages.']),
             modeleAcl(titreOwner(), [{ colonnes: 'Toutes', regles: [{ condition: 'user.Access in [OWNER]', droits: { R: true, U: true, C: true, D: true } }, { droits: { R: false, U: false, C: false, D: false } }] }], 'aAcl')]);
     var cetteP = creer('p', { classe: 'a-etape__texte' }, [etat.pageProtegee ? 'Cette page est cachée aux agents.' : 'Cette page est encore visible de tous.', ' ',
         tous.length ? pluriel(caches, 'page de gestion cachée', 'pages de gestion cachées') + ' sur ' + tous.length + ' (dans chaque service : « Les droits », « Cacher cette page »).' : '']);
-    etapes.appendChild(etapeAdmin(4, etat.regleOwner && etat.pageProtegee && caches === tous.length, 'Cacher les pages de gestion et poser les droits', [regle, cetteP],
+    etapes.appendChild(etapeAdmin(2, etat.regleOwner && etat.pageProtegee && caches === tous.length, 'Poser les droits et cacher les pages de gestion', [regle, cetteP],
         etat.pageProtegee ? null : bouton('Cacher cette page', 'secondaire', 'eye-off-line', cacherCettePage, { petit: true, id: 'aReserverPage' })));
-    etapes.appendChild(etapeAdmin(5, publies > 0 && attente === 0, 'Prévenir les agents', [creer('p', { classe: 'a-etape__texte', texte: 'Diplotable n\'envoie aucun message : prévenez vous-même les agents quand un service est publié. Ils arrivent sur la page d\'accueil, qui ne montre que les services publiés.' })]));
+    etapes.appendChild(etapeAdmin(3, !!(a.texte || a.contact), 'Écrire le mot d\'accueil des agents', [creer('p', { classe: 'a-etape__texte', texte: a.texte ? 'Il s\'affiche en haut de la page d\'accueil des agents.' : 'Sans mot d\'accueil, les agents voient un texte général. Ajoutez la personne à contacter.' })],
+        bouton('Modifier', 'tertiaire', 'edit-line', ouvrirMotAccueil, { petit: true, id: 'aMot' })));
+    etapes.appendChild(etapeAdmin(4, u.present && u.autorisees > 1 && publies > 0 && attente === 0, 'Ajouter les personnes et les prévenir', [creer('p', { classe: 'a-etape__texte', texte: (u.present
+                ? pluriel(u.autorisees, 'personne autorisée', 'personnes autorisées') + ', ' + pluriel(u.demandes, 'demande d\'accès', 'demandes d\'accès') + ' à étudier' + (u.nomPage ? ', dans « ' + u.nomPage + ' »' : '') + '. Ajoutez aussi chaque personne dans « Partager », avec son rôle.'
+                : 'Ajoutez chaque personne dans « Partager », avec son rôle.') }),
+        creer('p', { classe: 'a-etape__texte', texte: 'Diplotable n\'envoie aucun message : prévenez vous-même les agents. Ils arrivent sur la page d\'accueil, qui ne montre que les services publiés.' })]));
     zone.appendChild(etapes);
 }
 var _panneau = null;
@@ -2000,7 +1991,7 @@ var AIDE = {
     questions: [
         { q: 'Une page des agents a disparu pour les agents : pourquoi ?', r: 'Elle n\'est pas publiée. Dans la ligne du service, « Publier ». Une page créée depuis le widget d\'un service arrive toujours cachée.' },
         { q: 'Comment remettre un service que j\'avais retiré ?', r: '« Proposer à nouveau » dans la ligne du service : la page des agents est recréée, cachée, avec son nom et ses réglages. Puis « Publier ».' },
-        { q: 'Le bouton « Publier » est grisé.', r: 'La règle d\'accès sur ' + TITRE_OWNER + ' n\'est pas encore posée (étape 4). Sans elle, une page cachée resterait visible des agents.' }
+        { q: 'Le bouton « Publier » est grisé.', r: 'La règle d\'accès sur ' + TITRE_OWNER + ' n\'est pas encore posée (étape 2). Sans elle, une page cachée resterait visible des agents.' }
     ]
 };
 function afficherVue(vue, garderFocus) {
