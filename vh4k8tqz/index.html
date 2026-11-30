@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitVéhicules
-  Version : 1.2.6 - 30/11/2026
+  Version : 1.3.0 - 30/11/2026
   Description : trajets en voiture de service du poste : demande, affectation d'un chauffeur et d'un véhicule, suivi de course, planning et parc.
 -->
 <head>
@@ -765,7 +765,9 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.6';
+var VERSION_WIDGET = '1.3.0';
+var ID_TRAITEMENT = 'TRAITEMENT_WUITVEHICULES', TITRE_TRAITEMENT = '🔑 TRAITEMENT WUITVÉHICULES ⚡', NOM_PAGE_TRAITEMENT = '📥 Traiter les trajets';
+var SCENES_TRAITEMENT = ["traiter", "planning", "trajets", "echeances", "stats", "vehicules", "chauffeurs"];
 var HOMOLOGUE = false;
 var NOM_WIDGET = 'WuitVéhicules';
 var ID_CENTRALE = 'BIBLIOTHEQUE_CENTRALE';
@@ -2904,14 +2906,48 @@ async function creerTableOwner() {
 }
 async function protegerVue(vue) {
     var o = trouverOwner() || await creerTableOwner();
-    var ref = o && etat.meta.tables[o] ? etat.meta.tables[o].ref : null;
-    if (!ref) {
+    if (!o || !etat.meta.tables[o]) {
         await chargerMeta();
         o = trouverOwner();
-        ref = o && etat.meta.tables[o] ? etat.meta.tables[o].ref : null;
     }
+    return poserVueProtection(vue, o, titreOwner());
+}
+function trouverTraitement() {
+    return Object.keys(etat.meta.tables).filter(function (t) { return t.toUpperCase().replace(/_+$/, '') === ID_TRAITEMENT; })[0] || null;
+}
+function titreTraitement() { var t = etat.meta && etat.meta.tables ? trouverTraitement() : null; return t ? libelleTable(t) : TITRE_TRAITEMENT; }
+async function creerTableTraitement() {
+    var tids = await creerTables([{ id: ID_TRAITEMENT, garderPage: true, colonnes: [{ id: 'INFO', type: 'Text', label: 'INFO' }] }]);
+    await chargerMeta();
+    var tid = trouverTraitement() || tids[0];
+    var m = etat.meta.tables[tid];
+    if (m && m.primaryViewId) {
+        try {
+            await agir([['RemoveRecord', '_grist_Views', m.primaryViewId]]);
+        }
+        catch (eV) {
+            logSecurite('INFO', 'Page de la table de protection du traitement non retirée', eV);
+        }
+    }
+    if (m && m.rawViewSectionRef) {
+        try {
+            await agir([['UpdateRecord', '_grist_Views_section', m.rawViewSectionRef, { title: TITRE_TRAITEMENT, description: 'Protection de la page de traitement : une vue de cette table posée sur la page la cache aux personnes qui ne peuvent pas lire la table. Ses règles d\'accès la réservent aux propriétaires et aux gestionnaires. Ne pas supprimer.' }]]);
+        }
+        catch (eT) {
+            logSecurite('INFO', 'Nom de la table de protection du traitement non posé', eT);
+        }
+    }
+    await chargerMeta();
+    return trouverTraitement();
+}
+async function protegerTraitement(vue) {
+    var o = trouverTraitement() || await creerTableTraitement();
+    return poserVueProtection(vue, o, titreTraitement());
+}
+async function poserVueProtection(vue, o, titre) {
+    var ref = o && etat.meta.tables[o] ? etat.meta.tables[o].ref : null;
     if (!ref) {
-        throw new Error('La table « ' + titreOwner() + ' » n\'a pas été retrouvée après sa création');
+        throw new Error('La table « ' + titre + ' » n\'a pas été retrouvée après sa création');
     }
     var d = await lireTable('_grist_Views_section');
     var existante = d.id.filter(function (x, i) { return d.parentId[i] === vue && d.tableRef[i] === ref; })[0];
@@ -2923,7 +2959,7 @@ async function protegerVue(vue) {
     if (!sec) {
         return false;
     }
-    await agir([['UpdateRecord', '_grist_Views_section', sec, { title: 'Page cachée', description: 'Vue de la table ' + titreOwner() + ' : elle cache cette page aux personnes qui ne peuvent pas lire la table. Ne pas supprimer.' }]]);
+    await agir([['UpdateRecord', '_grist_Views_section', sec, { title: 'Page cachée', description: 'Vue de la table ' + titre + ' : elle cache cette page aux personnes qui ne peuvent pas lire la table. Ne pas supprimer.' }]]);
     return reduireVue(vue, sec);
 }
 function vueProtegee(d, vue) {
@@ -4372,7 +4408,7 @@ var TITRES_ADMIN = { traiter: 'À traiter', planning: 'Planning', trajets: 'Tous
 function titreScene() { return TITRES_ADMIN[etat.admin] || TITRES_ADMIN.traiter; }
 function accesATraiter() { return etat.acces.filter(function (a) { return a.statut === 'À traiter'; }); }
 function vueAdmin(racine) {
-    if (!TITRES_ADMIN[etat.admin]) {
+    if (!TITRES_ADMIN[etat.admin] || (etat.traitement && SCENES_TRAITEMENT.indexOf(etat.admin) === -1)) {
         etat.admin = 'traiter';
     }
     var corps = creer('div', { classe: 'wb-scene-corps' });
@@ -4416,6 +4452,9 @@ function allerA(cle) {
 function menuAdmin() {
     var menu = creer('nav', { classe: 'w-acc__menu', attrs: { 'aria-label': 'Paramétrage' } }, [creer('p', { classe: 'w-titre-fluo', texte: 'Gestion' })]);
     var item = function (texte, icone, cle, extra, pastille, classe) {
+        if (etat.traitement && SCENES_TRAITEMENT.indexOf(cle) === -1) {
+            return creer('span');
+        }
         var actif = etat.admin === cle;
         var bt = creer('button', { classe: 'w-acc__item' + (classe ? ' ' + classe : ''), id: 'aNav_' + cle, attrs: { 'aria-current': actif ? 'page' : null } }, [
             pastille || (icone ? creer('span', { classe: 'w-acc__ico fr-icon-' + icone, attrs: { 'aria-hidden': 'true' } }) : null), creer('span', { classe: 's-acc-nom', texte: texte }), extra || null]);
@@ -4430,10 +4469,13 @@ function menuAdmin() {
     item('Tous les trajets', 'list-unordered', 'trajets');
     item('Échéances à surveiller', iconeDispo(['alarm-warning-line', 'error-warning-line']), 'echeances', compte(echeances().length));
     item('Statistiques', 'bar-chart-box-line', 'stats');
-    menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: 'Le parc et les passagers' }));
+    menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: etat.traitement ? 'Le parc' : 'Le parc et les passagers' }));
     item('Les véhicules', iconeDispo(['car-line', 'roadster-line']), 'vehicules');
     item('Les chauffeurs', iconeDispo(['steering-2-line', 'user-star-line', 'user-line']), 'chauffeurs');
     item('Les passagers', 'team-line', 'personnes', compte(accesATraiter().length));
+    if (etat.traitement) {
+        return menu;
+    }
     menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: 'Pour tout le poste' }));
     [['demande', 'La demande'], ['parc', 'Le parc et le suivi'], ['publier', 'Publier']].forEach(function (d, k, t) {
         var bt = item(d[1], null, d[0], null, creer('span', { classe: 's-acc-num', texte: String(k + 1), attrs: { 'aria-hidden': 'true' } }), 's-acc-etape' + (k === t.length - 1 ? ' s-acc-etape--derniere' : ''));
@@ -5842,12 +5884,13 @@ async function poserChoix() {
         }
     }
 }
-function sectionsUtilisateurs(d) {
+function sectionsUtilisateurs(d) { return sectionsPage(d, 'utilisateurs'); }
+function sectionsPage(d, page) {
     var l = [];
     var chemin = location.origin + location.pathname.replace(/index\.html?$/, '');
     for (var i = 0; i < d.id.length; i++) {
         var cv = optionsSection(d, i);
-        if (cv.widgetOptions && cv.widgetOptions.page === 'utilisateurs' && (d.parentId || [])[i] && String((d.options || [])[i] || '').indexOf(chemin) !== -1) {
+        if (cv.widgetOptions && cv.widgetOptions.page === page && (d.parentId || [])[i] && String((d.options || [])[i] || '').indexOf(chemin) !== -1) {
             l.push({ section: d.id[i], vue: d.parentId[i] });
         }
     }
@@ -5917,11 +5960,14 @@ async function lirePages() {
     v.id.forEach(function (id, i) { noms[id] = (v.name || [])[i] || ''; });
     var u = sectionsUtilisateurs(d).map(function (x) { return { vue: x.vue, nom: noms[x.vue] || '' }; });
     var f = sectionsFormulaire(d).map(function (x) { return Object.assign(x, { nom: noms[x.vue] || '' }); });
+    var tr = trouverTraitement();
+    var refTr = tr && etat.meta.tables[tr] ? etat.meta.tables[tr].ref : null;
+    var t = sectionsPage(d, 'traitement').map(function (x) { return { vue: x.vue, nom: noms[x.vue] || '', cachee: !!refTr && d.id.some(function (y, i) { return d.parentId[i] === x.vue && d.tableRef[i] === refTr; }) }; });
     var admin = vueDeCetteConsole(d);
-    return { utilisateurs: u, formulaires: f, admin: admin, nomAdmin: admin ? noms[admin] || '' : '', adminCachee: admin ? vueProtegee(d, admin) : false };
+    return { utilisateurs: u, traitement: t, formulaires: f, admin: admin, nomAdmin: admin ? noms[admin] || '' : '', adminCachee: admin ? vueProtegee(d, admin) : false };
 }
 function vuePublier(main) {
-    main.appendChild(creer('p', { classe: 'w-texte wb-hors-section', texte: 'Deux pages à créer dans le document : le formulaire de demande d\'accès, dont vous donnez le lien aux agents, et la page où chacun demande ses trajets et où les chauffeurs suivent leurs courses.' }));
+    main.appendChild(creer('p', { classe: 'w-texte wb-hors-section', texte: 'Trois pages à créer dans le document : le formulaire de demande d\'accès, dont vous donnez le lien aux agents, la page des gestionnaires trajets, et la page où chacun demande ses trajets et où les chauffeurs suivent leurs courses.' }));
     var zone = creer('div', { classe: 'wb-hors-section', id: 'gPagesZone', attrs: { 'aria-live': 'polite' } }, [creer('p', { classe: 'w-mention', texte: 'Lecture des pages…' })]);
     main.appendChild(zone);
     relayer(remplirPublier(zone), 'Lecture des pages');
@@ -5981,8 +6027,52 @@ async function remplirPublier(zone) {
     else if (accesComplet()) {
         s2.appendChild(bouton('Publier la page « ' + NOM_PAGE_UTILISATEURS + ' »', null, 'send-plane-line', function () { return publierPageUtilisateurs(zone); }, { petit: true, id: 'aPageAgents' }));
     }
-    s2.appendChild(creer('p', { classe: 'w-mention fr-mt-2w', texte: 'Qui voit chaque page et chaque demande se règle dans « Les droits ».' }));
     zone.appendChild(s2);
+    var s3 = creer('section', { classe: 'w-section', attrs: { 'aria-labelledby': 'aSecTraitement' } }, [creer('h3', { classe: 'w-c3__titre', id: 'aSecTraitement', texte: '3. La page de traitement des gestionnaires', attrs: { tabindex: '-1' } }),
+        creer('p', { classe: 'w-mention', texte: 'Les gestionnaires trajets y affectent chauffeurs et véhicules, tiennent le planning, le parc et les chauffeurs, sans les réglages. Elle est cachée aux agents par la table ' + titreTraitement() + '.' })]);
+    if (info.traitement.length) {
+        s3.appendChild(creer('ul', { classe: 'w-pages-liste' }, info.traitement.map(function (x, k) { return lignePage(x, k, x.cachee ? 'Pour les gestionnaires, cachée aux agents' : 'Pas encore cachée aux agents', 'aTraitSuppr', zone); })));
+    }
+    else if (accesComplet()) {
+        s3.appendChild(bouton('Publier la page « ' + NOM_PAGE_TRAITEMENT + ' »', null, 'send-plane-line', function () { return publierPageTraitement(zone); }, { petit: true, id: 'aPageTraitement' }));
+    }
+    s3.appendChild(creer('p', { classe: 'w-mention fr-mt-2w', texte: 'Qui voit chaque page et chaque demande se règle dans « Les droits ».' }));
+    zone.appendChild(s3);
+}
+async function publierPageTraitement(zone) {
+    afficherLoader('Création de la page…');
+    var vue = null;
+    try {
+        var ref = etat.meta.tables[etat.t.personnes] ? etat.meta.tables[etat.t.personnes].ref : null;
+        if (!ref) {
+            throw new Error('Liste des personnes introuvable');
+        }
+        var base = await referenceWidget();
+        var cv = Object.assign({}, base, { access: 'full', widgetOptions: { page: 'traitement' } });
+        var r = await agir([['CreateViewSection', ref, 0, 'custom', null, null]]);
+        var res = r && r.retValues ? r.retValues[0] || {} : {};
+        if (!res.viewRef || !res.sectionRef) {
+            throw new Error('Page non créée');
+        }
+        vue = res.viewRef;
+        await agir([['UpdateRecord', '_grist_Views', res.viewRef, { name: NOM_PAGE_TRAITEMENT }],
+            ['UpdateRecord', '_grist_Views_section', res.sectionRef, { title: NOM_PAGE_TRAITEMENT.replace(/^\S+\s/, ''), options: JSON.stringify({ customView: JSON.stringify(cv) }) }]]);
+        await protegerTraitement(vue);
+        masquerLoader();
+        afficherSucces('La page « ' + NOM_PAGE_TRAITEMENT + ' » est publiée, cachée aux agents. Posez la règle de la table ' + titreTraitement() + ' dans « Les droits ».');
+    }
+    catch (e) {
+        masquerLoader();
+        if (vue) {
+            await agir([['RemoveRecord', '_grist_Views', vue]]).catch(function (eA) { logSecurite('AVERTISSEMENT', 'Création de page non annulée', eA); });
+        }
+        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de créer une page dans ce document.' : 'La page n\'a pas été créée. Réessayez.', e);
+    }
+    await remplirPublier(zone);
+    var t = document.getElementById('aSecTraitement');
+    if (t) {
+        t.focus();
+    }
 }
 async function supprimerPage(x, zone) {
     var ok = await confirmerAction('Supprimer la page « ' + (x.nom || 'la page') + ' » ?', 'La page disparaît du document. Les personnes et les trajets ne sont pas touchés : vous pourrez la recréer.', 'Supprimer la page', { danger: true });
@@ -6244,7 +6334,8 @@ var AIDE = {
         'Suivre son trajet : prise en charge, chauffeur et véhicule affectés (nom, téléphone, immatriculation, couleur), course en cours.',
         'Modifier ou annuler une demande, refaire un trajet passé, donner son avis.',
         'Pour les chauffeurs : la prochaine course, « Je pars », « Passager à bord », « Trajet terminé », leurs indisponibilités, et « L\'équipe » pour reprendre le trajet d\'un collègue absent.',
-        'Pour les gestionnaires : affecter en voyant qui est libre, le planning, le parc et ses échéances, une liste de chauffeurs à part avec leurs langues et l\'habilitation au blindé.'
+        'Pour les gestionnaires : affecter en voyant qui est libre, le planning, le parc et ses échéances, une liste de chauffeurs à part avec leurs langues et l\'habilitation au blindé.',
+        'La page « ' + NOM_PAGE_TRAITEMENT + ' », cachée aux agents, rassemble ce travail pour les gestionnaires, sans les réglages.'
     ],
     avant: [
         'Le widget a besoin de l\'accès complet au document.',
@@ -6285,16 +6376,17 @@ function majBandeau() {
     var r = document.getElementById('bandeauRole');
     var admin = etat.vue === 'admin';
     var pageUtil = modePage() === 'utilisateurs';
+    var pageTrait = modePage() === 'traitement';
     if (r) {
         r.hidden = !admin && !(etat.moi && etat.vue === 'utilisateurs' && (estChauffeur() || estChef()));
-        r.textContent = admin ? (etat.peutParametrer ? 'Admin' : 'Gestion') : (estChauffeur() ? 'Chauffeur' : estChef() ? 'Chef de service' : '');
+        r.textContent = admin ? (etat.peutParametrer && !etat.traitement ? 'Admin' : 'Gestion') : (estChauffeur() ? 'Chauffeur' : estChef() ? 'Chef de service' : '');
     }
     var h1 = document.getElementById('bandeauTitre');
     var nomP = String(etat.nomPage || '').split(EMOJI_CLOCHE).join('').replace(/\s+/g, ' ').trim();
     if (h1) {
-        h1.textContent = nomP || (pageUtil ? NOM_PAGE_UTILISATEURS : TITRE_DEFAUT);
+        h1.textContent = nomP || (pageUtil ? NOM_PAGE_UTILISATEURS : pageTrait ? NOM_PAGE_TRAITEMENT : TITRE_DEFAUT);
     }
-    document.title = nomP ? nomP.replace(/^[^\p{L}\p{N}]+/u, '') : (pageUtil ? NOM_PAGE_UTILISATEURS.replace(/^\S+\s/, '') : NOM_WIDGET);
+    document.title = nomP ? nomP.replace(/^[^\p{L}\p{N}]+/u, '') : (pageUtil ? NOM_PAGE_UTILISATEURS.replace(/^\S+\s/, '') : pageTrait ? NOM_PAGE_TRAITEMENT.replace(/^\S+\s/, '') : NOM_WIDGET);
     var aideB = document.getElementById('bandeauAide');
     if (aideB) {
         aideB.hidden = false;
@@ -6320,6 +6412,9 @@ function dessiner(focusId) {
     else if (etat.vue === 'absent') {
         racine.appendChild(alerte('info', etat.cleLigne ? 'WuitVéhicules est en cours de mise à jour' : 'WuitVéhicules n\'est pas encore installé', etat.cleLigne ? 'Une personne qui gère ce document doit ouvrir sa page de gestion pour terminer la mise à jour.' : 'Une personne qui gère ce document doit d\'abord l\'installer depuis sa page de gestion.', { role: 'status' }));
     }
+    else if (etat.vue === 'reserve') {
+        racine.appendChild(alerte('info', 'Page réservée aux gestionnaires trajets', 'Pour demander un trajet, utilisez la page « ' + NOM_PAGE_UTILISATEURS + ' ».', { role: 'status' }));
+    }
     else if (etat.vue === 'admin') {
         vueAdmin(racine);
     }
@@ -6340,13 +6435,14 @@ function dessiner(focusId) {
     etat.phase = phaseHoraire();
 }
 function phaseHoraire() { return String(Math.floor(maintenant() / 300)); }
-function modePage() { return etat.optionsWidget && etat.optionsWidget.page === 'utilisateurs' ? 'utilisateurs' : 'admin'; }
+function modePage() { var p = etat.optionsWidget && etat.optionsWidget.page; return p === 'utilisateurs' || p === 'traitement' ? p : 'admin'; }
 async function chargerTout() {
     await chargerMeta();
     await lireBibliotheque();
     var ok = etat.cleLigne && resoudreTables();
     if (!ok) {
         etat.vue = modePage() === 'admin' ? 'installation' : 'absent';
+        etat.traitement = modePage() === 'traitement';
         etat.peutParametrer = accesComplet();
         dessiner();
         return;
@@ -6369,6 +6465,21 @@ async function chargerTout() {
             logSecurite('INFO', 'Publication de la page des utilisateurs non vérifiée', e);
         }
         etat.vue = etat.peutParametrer || estGestionnaire() ? 'admin' : 'utilisateurs';
+    }
+    else if (modePage() === 'traitement') {
+        etat.traitement = true;
+        etat.vue = etat.peutParametrer || estGestionnaire() ? 'admin' : 'reserve';
+        if (!TITRES_ADMIN[etat.admin] || SCENES_TRAITEMENT.indexOf(etat.admin) === -1) {
+            etat.admin = 'traiter';
+        }
+        try {
+            var pt = await lirePages();
+            etat.nomPage = pt.traitement.length === 1 ? pt.traitement[0].nom : '';
+        }
+        catch (eT) {
+            etat.nomPage = '';
+            logSecurite('INFO', 'Nom de la page non lu', eT);
+        }
     }
     else {
         etat.vue = 'utilisateurs';
@@ -6712,6 +6823,9 @@ function blocDroits() {
     var chef = 'user.Personne.ROLE_VEHICULES == "' + ROLE_CHEF + '" and ' + actif + ' and rec.SERVICE_BENEFICIAIRE == user.Personne.SERVICE';
     var duService = 'rec.SERVICE_BENEFICIAIRE == user.Personne.SERVICE and ' + actif;
     var sonChauffeur = 'rec.EMAIL_CHAUFFEUR == user.Email';
+    var condGestion = 'user.Personne.ROLE_VEHICULES == "' + ROLE_GESTION + '" and user.Personne.INACTIF != True';
+    var gestion = { condition: condGestion, droits: { R: true, U: true, C: true, D: false }, note: 'gestionnaires' };
+    var gestionCol = { condition: condGestion, droits: { R: true, U: true }, note: 'gestionnaires' };
     return [
         { titre: 'Ouvrir les règles', texte: 'Panneau de gauche, rubrique « Outils », « Permissions avancées ». En bas de la page, dans « Règles spéciales », la case « Autoriser les Éditeurs à modifier la structure » doit être décochée : sinon les personnes contournent toutes les règles.', modele: modeleReglesSpeciales() },
         { titre: 'Reconnaître chaque personne et chaque chauffeur', texte: 'Bouton « Ajouter des propriétés d\'utilisateur », deux fois. Première : nom Personne, table ' + nomT('personnes', 'des personnes') + ', colonne EMAIL, attribut user.Email. Si WuitBillets est déjà réglé dans ce document, cette propriété existe : ne la recréez pas. Seconde : nom Chauffeur, table ' + nomT('chauffeurs', 'des chauffeurs') + ', colonne EMAIL, attribut user.Email.', modele: creer('div', {}, [
@@ -6719,6 +6833,7 @@ function blocDroits() {
             creer('p', { classe: 's-acl__enregistrer' }, [creer('code', { texte: 'Chauffeur' }), ' = ligne de ', creer('strong', { texte: nomT('chauffeurs', 'des chauffeurs') }), ' dont ', creer('code', { texte: 'EMAIL' }), ' = ', creer('code', { texte: 'user.Email' })])]) },
         { titre: 'Comment poser une règle', texte: 'Bouton « Ajouter des règles pour la table », choisissez la table : un bloc « Règles pour la table » apparaît. Le « + » ajoute une ligne ; collez la condition copiée ici. Cliquez sur une lettre pour la passer au vert (autorisé), cliquez encore pour la passer au rouge barré (refusé). R : lecture, U : modification, C : création, D : suppression. Pour des colonnes précises, « Ajouter une règle de colonne » dans le menu du bloc. Les lignes se lisent de haut en bas : la première qui correspond à la personne s\'applique.', modele: modeleBarreAcl(titreOwner()) },
         { titre: 'Cacher la page de gestion', texte: 'Cette table n\'a qu\'une colonne : ne recopiez pas les règles d\'une autre table.', modele: modeleAcl(titreOwner(), [{ colonnes: 'Toutes', regles: [proprio, { droits: tout(false) }] }], 'aAclA') },
+        { titre: 'Cacher la page de traitement', texte: 'La page « ' + NOM_PAGE_TRAITEMENT + ' » est cachée aux personnes qui ne lisent pas cette table : seuls les propriétaires et les gestionnaires trajets la voient.', modele: modeleAcl(titreTraitement(), [{ colonnes: 'Toutes', regles: [proprio, { condition: condGestion, droits: { R: true, U: false, C: false, D: false }, note: 'gestionnaires' }, { droits: tout(false) }] }], 'aAclG') },
         { titre: 'Protéger les réglages du widget', texte: 'La deuxième ligne rend la ligne témoin illisible : c\'est ainsi que le widget sait qui est propriétaire. Laissez « Tous les autres » sans réglage : la table sert aussi aux autres widgets.', modele: modeleAcl(biblio, [{ colonnes: 'Toutes', regles: [proprio,
             { condition: 'rec.CLE == "' + CLE_ACCES_PARAMETRAGE + '"' + duW, droits: tout(false) },
             { condition: 'rec.WIDGET == "' + NOM_WIDGET + '" or newRec.WIDGET == "' + NOM_WIDGET + '"', droits: { R: true, U: false, C: false, D: false } },
@@ -6728,26 +6843,26 @@ function blocDroits() {
             { colonnes: 'SERVICE, ROLE_VEHICULES, INACTIF', regles: [proprio, { droits: lu }] },
             { colonnes: 'Toutes', regles: [proprio, { condition: 'rec.CREE_PAR == user.Email and not rec.EMAIL', droits: tout(true), note: 'ligne provisoire' }, { condition: moi + ' or rec.CREE_PAR == user.Email', droits: { R: true, U: true, C: true, D: false } }, { droits: { R: true, U: false, C: true, D: false } }] }], 'aAclP') },
         { titre: 'Les chauffeurs', texte: 'Tout le monde lit le nom, le téléphone et les langues : le passager sait qui vient le chercher. L\'adresse, l\'habilitation au blindé, le véhicule habituel et la case « inactif » ne sont lus que par les chauffeurs et les propriétaires ; les commentaires, par les propriétaires seuls. Chaque chauffeur peut corriger son téléphone et ses langues.', modele: modeleAcl(nomT('chauffeurs', 'des chauffeurs'), [
-            { colonnes: 'COMMENTAIRES', regles: [proprio, { droits: rien }] },
-            { colonnes: 'EMAIL, HABILITE_BLINDE, VEHICULE_HABITUEL, INACTIF', regles: [proprio, { condition: moi + ' or ' + chauffeur, droits: lu }, { droits: rien }] },
-            { colonnes: 'CONNEXION', regles: [proprio, { condition: moi, droits: { R: true, U: true } }, { droits: rien }] },
-            { colonnes: 'Toutes', regles: [proprio, { condition: moi, droits: { R: true, U: true, C: false, D: false } }, { droits: { R: true, U: false, C: false, D: false } }] }], 'aAclH') },
+            { colonnes: 'COMMENTAIRES', regles: [proprio, gestionCol, { droits: rien }] },
+            { colonnes: 'EMAIL, HABILITE_BLINDE, VEHICULE_HABITUEL, INACTIF', regles: [proprio, gestionCol, { condition: moi + ' or ' + chauffeur, droits: lu }, { droits: rien }] },
+            { colonnes: 'CONNEXION', regles: [proprio, gestionCol, { condition: moi, droits: { R: true, U: true } }, { droits: rien }] },
+            { colonnes: 'Toutes', regles: [proprio, gestion, { condition: moi, droits: { R: true, U: true, C: false, D: false } }, { droits: { R: true, U: false, C: false, D: false } }] }], 'aAclH') },
         { titre: 'Les trajets', texte: 'Comme dans l\'outil d\'origine : le demandeur et le bénéficiaire voient et modifient leurs demandes, le chef de service celles de son service, les collègues du même service et le chauffeur affecté les lisent. Seuls les propriétaires (les gestionnaires) affectent, valident et refusent ; l\'agent peut seulement annuler. Le chauffeur pose le suivi de course et le kilométrage ; le passager, son avis. Les chauffeurs lisent les trajets « à reprendre » (chauffeur absent ou manquant) et peuvent s\'y mettre eux-mêmes : si vous décochez cette reprise dans « Le parc », retirez les deux lignes marquées « reprise ».', modele: modeleAcl(nomT('trajets', 'des trajets'), [
-            { colonnes: 'CHAUFFEUR', regles: [proprio, { condition: chauffeur + ' and rec.A_REPRENDRE == True and newRec.EMAIL_CHAUFFEUR == user.Email', droits: { R: true, U: true }, note: 'reprise' }, { droits: lu }] },
-            { colonnes: 'AGENT_RESPONSABLE, VEHICULE, MOBILISATION', regles: [proprio, { droits: lu }] },
-            { colonnes: 'STATUT', regles: [proprio, { condition: 'newRec.STATUT in ["' + ST.attente + '", "' + ST.annulee + '"] and (' + demandeur + ' or ' + chef + ')', droits: { R: true, U: true }, note: 'créer une demande ou l\'annuler' }, { droits: lu }] },
-            { colonnes: 'SUIVI, KM_FIN', regles: [proprio, { condition: sonChauffeur, droits: { R: true, U: true } }, { droits: lu }] },
-            { colonnes: 'HISTORIQUE', regles: [proprio, { condition: demandeur + ' or ' + chef + ' or ' + sonChauffeur, droits: { R: true, U: true } }, { condition: chauffeur + ' and rec.A_REPRENDRE == True', droits: { R: true, U: true }, note: 'reprise' }, { droits: lu }] },
-            { colonnes: 'AVIS, AVIS_COMMENTAIRE', regles: [proprio, { condition: 'rec.EMAIL_DEMANDEUR == user.Email or rec.EMAIL_BENEFICIAIRE == user.Email', droits: { R: true, U: true } }, { droits: lu }] },
-            { colonnes: 'Toutes', regles: [proprio, { condition: 'user.Personne.INACTIF == True and not (' + chauffeur + ')', droits: tout(false) }, { condition: demandeur + ' or ' + chef, droits: { R: true, U: true, C: true, D: false } },
+            { colonnes: 'CHAUFFEUR', regles: [proprio, gestionCol, { condition: chauffeur + ' and rec.A_REPRENDRE == True and newRec.EMAIL_CHAUFFEUR == user.Email', droits: { R: true, U: true }, note: 'reprise' }, { droits: lu }] },
+            { colonnes: 'AGENT_RESPONSABLE, VEHICULE, MOBILISATION', regles: [proprio, gestionCol, { droits: lu }] },
+            { colonnes: 'STATUT', regles: [proprio, gestionCol, { condition: 'newRec.STATUT in ["' + ST.attente + '", "' + ST.annulee + '"] and (' + demandeur + ' or ' + chef + ')', droits: { R: true, U: true }, note: 'créer une demande ou l\'annuler' }, { droits: lu }] },
+            { colonnes: 'SUIVI, KM_FIN', regles: [proprio, gestionCol, { condition: sonChauffeur, droits: { R: true, U: true } }, { droits: lu }] },
+            { colonnes: 'HISTORIQUE', regles: [proprio, gestionCol, { condition: demandeur + ' or ' + chef + ' or ' + sonChauffeur, droits: { R: true, U: true } }, { condition: chauffeur + ' and rec.A_REPRENDRE == True', droits: { R: true, U: true }, note: 'reprise' }, { droits: lu }] },
+            { colonnes: 'AVIS, AVIS_COMMENTAIRE', regles: [proprio, gestionCol, { condition: 'rec.EMAIL_DEMANDEUR == user.Email or rec.EMAIL_BENEFICIAIRE == user.Email', droits: { R: true, U: true } }, { droits: lu }] },
+            { colonnes: 'Toutes', regles: [proprio, gestion, { condition: 'user.Personne.INACTIF == True and not (' + chauffeur + ')', droits: tout(false) }, { condition: demandeur + ' or ' + chef, droits: { R: true, U: true, C: true, D: false } },
                 { condition: duService + ' or ' + sonChauffeur + ' or (' + chauffeur + ' and rec.A_REPRENDRE == True)', droits: { R: true, U: false, C: true, D: false } }, { droits: { R: false, U: false, C: true, D: false } }] }], 'aAclT') },
         { titre: 'Les véhicules', texte: 'Tout le monde lit le nom, l\'immatriculation, la couleur et les places : le passager reconnaît sa voiture. La case « blindé », les échéances et les commentaires ne sont lus que par les chauffeurs et les propriétaires. Les chauffeurs mettent à jour le kilométrage.', modele: modeleAcl(nomT('vehicules', 'des véhicules'), [
-            { colonnes: 'BLINDE, ASSURANCE, CONTROLE_TECHNIQUE, ENTRETIEN, COMMENTAIRES', regles: [proprio, { condition: chauffeur, droits: lu }, { droits: rien }] },
-            { colonnes: 'KILOMETRAGE', regles: [proprio, { condition: chauffeur, droits: { R: true, U: true } }, { droits: lu }] },
-            { colonnes: 'Toutes', regles: [proprio, { condition: chauffeur, droits: { R: true, U: true, C: false, D: false } }, { droits: { R: true, U: false, C: false, D: false } }] }], 'aAclV') },
+            { colonnes: 'BLINDE, ASSURANCE, CONTROLE_TECHNIQUE, ENTRETIEN, COMMENTAIRES', regles: [proprio, gestionCol, { condition: chauffeur, droits: lu }, { droits: rien }] },
+            { colonnes: 'KILOMETRAGE', regles: [proprio, gestionCol, { condition: chauffeur, droits: { R: true, U: true } }, { droits: lu }] },
+            { colonnes: 'Toutes', regles: [proprio, gestion, { condition: chauffeur, droits: { R: true, U: true, C: false, D: false } }, { droits: { R: true, U: false, C: false, D: false } }] }], 'aAclV') },
         { titre: 'Les indisponibilités', texte: 'Le chauffeur gère les siennes. Les autres chauffeurs voient qui est absent, quand, et le motif choisi dans la liste, pour se dépanner ; jamais le détail. Les agents ne voient rien.', modele: modeleAcl(nomT('indispos', 'des indisponibilités'), [
-            { colonnes: 'DETAIL', regles: [proprio, { condition: sonChauffeur + ' or newRec.EMAIL_CHAUFFEUR == user.Email', droits: { R: true, U: true } }, { droits: rien }] },
-            { colonnes: 'Toutes', regles: [proprio, { condition: sonChauffeur + ' or newRec.EMAIL_CHAUFFEUR == user.Email', droits: tout(true) }, { condition: chauffeur, droits: { R: true, U: false, C: false, D: false } }, { droits: tout(false) }] }], 'aAclI') },
+            { colonnes: 'DETAIL', regles: [proprio, gestionCol, { condition: sonChauffeur + ' or newRec.EMAIL_CHAUFFEUR == user.Email', droits: { R: true, U: true } }, { droits: rien }] },
+            { colonnes: 'Toutes', regles: [proprio, gestion, { condition: sonChauffeur + ' or newRec.EMAIL_CHAUFFEUR == user.Email', droits: tout(true) }, { condition: chauffeur, droits: { R: true, U: false, C: false, D: false } }, { droits: tout(false) }] }], 'aAclI') },
         { titre: 'Les demandes d\'accès', texte: 'Seuls les propriétaires les lisent. La deuxième ligne laisse le formulaire publié créer une réponse, sans rien pouvoir lire.', modele: modeleAcl(nomT('acces', 'des demandes d\'accès'), [{ colonnes: 'Toutes', regles: [proprio, { condition: 'user.ShareRef is not None', droits: { R: false, U: false, C: true, D: false } }, { droits: tout(false) }] }], 'aAclQ') },
         { titre: 'Enregistrer', texte: 'Cliquez sur le bouton « Enregistrer », en haut à gauche des Permissions avancées. Il devient gris et affiche « Enregistré » : c\'est le seul signe que vos règles sont prises en compte. Si vous quittez la page avant, toutes les règles posées sont perdues, sans avertissement.', modele: creer('p', { classe: 's-acl__enregistrer' }, [creer('span', { classe: 's-acl__btn', texte: 'Enregistrer' }), ' devient ', creer('span', { classe: 's-acl__btn s-acl__btn--fait', texte: 'Enregistré' })]) },
         { titre: 'Vérifier' }
@@ -6763,10 +6878,10 @@ function etapeDroits() {
                 etat.pageProtegee || !accesComplet() ? null : bouton('Cacher cette page', 'secondaire', 'eye-off-line', cacherPageGestion, { petit: true, id: 'aReserverPage2' })]);
         },
         carte1: 'Les personnes acceptées et les chauffeurs : vous les ajoutez dans « Partager ».',
-        roles: [['Propriétaire', 'Les gestionnaires trajets', 'Tout : affecter, valider, refuser, gérer le parc, les chauffeurs et les passagers, ouvrir le document, régler les droits.'],
-            ['Éditeur', 'Les agents, les chauffeurs et les chefs de service', 'Demander leurs trajets et les suivre ; les chauffeurs suivent leurs courses et se dépannent ; les chefs de service voient ceux de leur service.'],
+        roles: [['Propriétaire', 'Les admins du document', 'Tout : régler WuitVéhicules, gérer les passagers et leurs rôles, ouvrir le document, régler les droits ; et traiter, comme les gestionnaires.'],
+            ['Éditeur', 'Les agents, les chauffeurs, les chefs de service et les gestionnaires trajets', 'Demander leurs trajets et les suivre ; les chauffeurs suivent leurs courses et se dépannent ; les chefs de service voient ceux de leur service ; les gestionnaires affectent, valident et gèrent le parc sur « ' + NOM_PAGE_TRAITEMENT + ' ».'],
             ['Lecteur', 'Personne', 'Ce rôle ne permet pas de demander un trajet : ne le donnez pas.']],
-        quiAdmin: 'Le rôle dans WuitVéhicules (Agent, Chef de service, Gestionnaire trajets) se règle dans « Les passagers », et les chauffeurs ont leur liste à part dans « Les chauffeurs ». Le rôle dans le document (Propriétaire, Éditeur) se règle dans « Partager ». Les gestionnaires trajets doivent être propriétaires : seuls les propriétaires ouvrent le document à de nouvelles personnes.',
+        quiAdmin: 'Le rôle dans WuitVéhicules (Agent, Chef de service, Gestionnaire trajets) se règle dans « Les passagers », et les chauffeurs ont leur liste à part dans « Les chauffeurs ». Le rôle dans le document (Propriétaire, Éditeur) se règle dans « Partager ». Un gestionnaire trajets n\'a pas besoin d\'être propriétaire : il travaille sur « ' + NOM_PAGE_TRAITEMENT + ' ».',
         confirmerPlus: 'Envoyez-lui aussi le lien de la page « ' + NOM_PAGE_UTILISATEURS + ' ».',
         carte3: 'Qui voit quels trajets, et qui voit les indisponibilités.',
         alerteBref: 'Sans les règles d\'accès, chaque agent voit les trajets de tous et les motifs d\'absence des chauffeurs.',
