@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitVéhicules
-  Version : 1.3.3 - 30/11/2026
+  Version : 1.4.0 - 30/11/2026
   Description : trajets en voiture de service du poste : demande, affectation d'un chauffeur et d'un véhicule, suivi de course, planning et parc.
 -->
 <head>
@@ -765,8 +765,9 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.3.3';
+var VERSION_WIDGET = '1.4.0';
 var ID_TRAITEMENT = 'TRAITEMENT_WUITVEHICULES', TITRE_TRAITEMENT = '🔑 TRAITEMENT WUITVÉHICULES ⚡', NOM_PAGE_TRAITEMENT = '📥 🚙 Traiter les trajets';
+var SCENES_GESTION_SEULES = ['traiter', 'planning'];
 var SCENES_TRAITEMENT = ["traiter", "planning", "trajets", "echeances", "stats", "vehicules", "chauffeurs"];
 var HOMOLOGUE = false;
 var NOM_WIDGET = 'WuitVéhicules';
@@ -4461,8 +4462,8 @@ var TITRES_ADMIN = { traiter: 'À traiter', planning: 'Planning', trajets: 'Tous
 function titreScene() { return TITRES_ADMIN[etat.admin] || TITRES_ADMIN.traiter; }
 function accesATraiter() { return etat.acces.filter(function (a) { return a.statut === 'À traiter'; }); }
 function vueAdmin(racine) {
-    if (!TITRES_ADMIN[etat.admin] || (etat.traitement && SCENES_TRAITEMENT.indexOf(etat.admin) === -1)) {
-        etat.admin = 'traiter';
+    if (!TITRES_ADMIN[etat.admin] || (etat.traitement && SCENES_TRAITEMENT.indexOf(etat.admin) === -1) || (!etat.traitement && SCENES_GESTION_SEULES.indexOf(etat.admin) !== -1)) {
+        etat.admin = etat.traitement ? 'traiter' : 'stats';
     }
     var corps = creer('div', { classe: 'wb-scene-corps' });
     ({ traiter: vueTraiter, planning: vuePlanning, trajets: vueTrajets, echeances: vueEcheances, stats: vueStats, vehicules: vueVehicules, chauffeurs: vueChauffeurs, personnes: vuePersonnes,
@@ -4503,9 +4504,9 @@ function allerA(cle) {
     }
 }
 function menuAdmin() {
-    var menu = creer('nav', { classe: 'w-acc__menu', attrs: { 'aria-label': 'Paramétrage' } }, [creer('p', { classe: 'w-titre-fluo', texte: 'Gestion' })]);
+    var menu = creer('nav', { classe: 'w-acc__menu', attrs: { 'aria-label': etat.traitement ? 'Gestion' : 'Paramétrage' } });
     var item = function (texte, icone, cle, extra, pastille, classe) {
-        if (etat.traitement && SCENES_TRAITEMENT.indexOf(cle) === -1) {
+        if ((etat.traitement && SCENES_TRAITEMENT.indexOf(cle) === -1) || (!etat.traitement && SCENES_GESTION_SEULES.indexOf(cle) !== -1)) {
             return creer('span');
         }
         var actif = etat.admin === cle;
@@ -4516,12 +4517,20 @@ function menuAdmin() {
         return bt;
     };
     var compte = function (n) { return n ? creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon fr-badge--new s-acc-nb', texte: String(n) }) : null; };
-    menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: 'Au quotidien' }));
-    item('Trajets à traiter', 'checkbox-circle-line', 'traiter', compte(aTraiter().length));
-    item('Planning', iconeDispo(['calendar-2-line', 'calendar-line']), 'planning');
-    item('Tous les trajets', 'list-unordered', 'trajets');
-    item('Échéances à surveiller', iconeDispo(['alarm-warning-line', 'error-warning-line']), 'echeances', compte(echeances().length));
-    item('Statistiques', 'bar-chart-box-line', 'stats');
+    if (etat.traitement) {
+        menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: 'Au quotidien' }));
+        item('Trajets à traiter', 'checkbox-circle-line', 'traiter', compte(aTraiter().length));
+        item('Planning', iconeDispo(['calendar-2-line', 'calendar-line']), 'planning');
+        item('Tous les trajets', 'list-unordered', 'trajets');
+        item('Échéances à surveiller', iconeDispo(['alarm-warning-line', 'error-warning-line']), 'echeances', compte(echeances().length));
+        item('Statistiques', 'bar-chart-box-line', 'stats');
+    }
+    else {
+        menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: 'Le suivi' }));
+        item('Statistiques', 'bar-chart-box-line', 'stats');
+        item('Tous les trajets', 'list-unordered', 'trajets');
+        item('Échéances à surveiller', iconeDispo(['alarm-warning-line', 'error-warning-line']), 'echeances', compte(echeances().length));
+    }
     menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: etat.traitement ? 'Le parc' : 'Le parc et les passagers' }));
     item('Les véhicules', iconeDispo(['car-line', 'roadster-line']), 'vehicules');
     item('Les chauffeurs', iconeDispo(['steering-2-line', 'user-star-line', 'user-line']), 'chauffeurs');
@@ -4589,7 +4598,7 @@ function vueTraiter(main) {
         main.appendChild(creer('ul', { classe: 'bi-lignes' }, auj.map(function (t, k) { return ligneGestion(t, 'aJ' + k); })));
     }
     var acc = accesATraiter().length;
-    if (acc) {
+    if (acc && !etat.traitement) {
         main.appendChild(creer('p', { classe: 'w-texte wb-hors-section' }, [pluriel(acc, 'demande d\'accès', 'demandes d\'accès') + ' en attente : ', boutonLien('les voir', function () { etat.ongletPersonnes = 'acces'; allerA('personnes'); }, { id: 'aVersAcces' })]));
     }
 }
@@ -4837,7 +4846,22 @@ function vueEcheances(main) {
             { noeuds: [creer('span', { classe: 'bi-st ' + (e.depassee ? 've-st--refusee' : 've-st--attente'), texte: e.depassee ? 'Dépassée' : n === 0 ? 'Aujourd\'hui' : 'Dans ' + pluriel(n, 'jour') })] }]);
     }), { legende: 'Échéances des véhicules' }));
 }
+function noteSuiviAdmin(main) {
+    if (etat.traitement) {
+        return;
+    }
+    var n = aTraiter().length;
+    var pages = etat.pagesTraitement || [];
+    if (n) {
+        main.appendChild(creer('p', { classe: 'w-texte wb-hors-section', id: 'aNoteAttente', texte: pluriel(n, 'demande attend', 'demandes attendent') + ' d\'être traitée' + (n > 1 ? 's' : '') + (pages.length ? ' : elles se traitent dans la page « ' + (pages[0].nom || NOM_PAGE_TRAITEMENT) + ' ».' : ' : publiez la page « ' + NOM_PAGE_TRAITEMENT + ' » à l\'étape « Publier ».') }));
+    }
+    var acc = accesATraiter().length;
+    if (acc) {
+        main.appendChild(creer('p', { classe: 'w-texte wb-hors-section' }, [pluriel(acc, 'demande d\'accès', 'demandes d\'accès') + ' en attente : ', boutonLien('les voir', function () { etat.ongletPersonnes = 'acces'; allerA('personnes'); }, { id: 'aVersAccesStats' })]));
+    }
+}
 function vueStats(main) {
+    noteSuiviAdmin(main);
     var annee = new Date(aujourdhui() * 86400000).getUTCFullYear();
     var l = etat.trajets.filter(function (t) { return t.DEPART !== null && new Date(partiesDe(t.DEPART).jour * 86400000).getUTCFullYear() === annee; });
     var faits = l.filter(function (t) { return t.STATUT === ST.validee; });
@@ -6078,7 +6102,7 @@ async function remplirPublier(zone) {
         s2.appendChild(creer('ul', { classe: 'w-pages-liste' }, info.utilisateurs.map(function (x, k) { return lignePage(x, k, 'Pour les agents, les chauffeurs et les chefs de service', 'aPageSuppr', zone); })));
     }
     else if (accesComplet()) {
-        s2.appendChild(bouton('Publier la page « ' + NOM_PAGE_UTILISATEURS + ' »', null, 'send-plane-line', function () { return publierPageUtilisateurs(zone); }, { petit: true, id: 'aPageAgents' }));
+        s2.appendChild(bouton(info.traitement.length ? 'Publier la page « ' + NOM_PAGE_UTILISATEURS + ' »' : 'Publier les pages « ' + NOM_PAGE_UTILISATEURS + ' » et « ' + NOM_PAGE_TRAITEMENT + ' »', null, 'send-plane-line', function () { return publierPagesService(zone, info); }, { petit: true, id: 'aPageAgents' }));
     }
     zone.appendChild(s2);
     var s3 = creer('section', { classe: 'w-section', attrs: { 'aria-labelledby': 'aSecTraitement' } }, [creer('h3', { classe: 'w-c3__titre', id: 'aSecTraitement', texte: '3. La page de traitement des gestionnaires', attrs: { tabindex: '-1' } }),
@@ -6087,42 +6111,90 @@ async function remplirPublier(zone) {
         s3.appendChild(creer('ul', { classe: 'w-pages-liste' }, info.traitement.map(function (x, k) { return lignePage(x, k, x.cachee ? 'Pour les gestionnaires, cachée aux agents' : 'Pas encore cachée aux agents', 'aTraitSuppr', zone); })));
     }
     else if (accesComplet()) {
-        s3.appendChild(bouton('Publier la page « ' + NOM_PAGE_TRAITEMENT + ' »', null, 'send-plane-line', function () { return publierPageTraitement(zone); }, { petit: true, id: 'aPageTraitement' }));
+        s3.appendChild(info.utilisateurs.length ? bouton('Publier la page « ' + NOM_PAGE_TRAITEMENT + ' »', null, 'send-plane-line', function () { return publierPagesService(zone, info); }, { petit: true, id: 'aPageTraitement' })
+            : creer('p', { classe: 'w-mention', texte: 'Elle est créée en même temps que la page des agents.' }));
     }
     s3.appendChild(creer('p', { classe: 'w-mention fr-mt-2w', texte: 'Qui voit chaque page et chaque demande se règle dans « Les droits ».' }));
     zone.appendChild(s3);
 }
-async function publierPageTraitement(zone) {
-    afficherLoader('Création de la page…');
-    var vue = null;
+async function creerPageService(nom, page) {
+    var ref = etat.meta.tables[etat.t.personnes] ? etat.meta.tables[etat.t.personnes].ref : null;
+    if (!ref) {
+        throw new Error('Liste des personnes introuvable');
+    }
+    var base = await referenceWidget();
+    var cv = Object.assign({}, base, { access: 'full', widgetOptions: { page: page } });
+    var r = await agir([['CreateViewSection', ref, 0, 'custom', null, null]]);
+    var res = r && r.retValues ? r.retValues[0] || {} : {};
+    if (!res.viewRef || !res.sectionRef) {
+        throw new Error('Page non créée');
+    }
     try {
-        var ref = etat.meta.tables[etat.t.personnes] ? etat.meta.tables[etat.t.personnes].ref : null;
-        if (!ref) {
-            throw new Error('Liste des personnes introuvable');
+        await agir([['UpdateRecord', '_grist_Views', res.viewRef, { name: nom }],
+            ['UpdateRecord', '_grist_Views_section', res.sectionRef, { title: nom.replace(/^(\S+\s)+(?=[A-Za-zÀ-ÿ])/, ''), options: JSON.stringify({ customView: JSON.stringify(cv) }) }]]);
+    }
+    catch (e) {
+        await agir([['RemoveRecord', '_grist_Views', res.viewRef]]).catch(function (eA) { logSecurite('AVERTISSEMENT', 'Création de page non annulée', eA); });
+        throw e;
+    }
+    return res.viewRef;
+}
+async function rangerPage(vue, motif) {
+    try {
+        var p = await lireTable('_grist_Pages');
+        var v = await lireTable('_grist_Views');
+        if (!p || !Array.isArray(p.id) || !Array.isArray(p.pagePos)) {
+            return false;
         }
-        var base = await referenceWidget();
-        var cv = Object.assign({}, base, { access: 'full', widgetOptions: { page: 'traitement' } });
-        var r = await agir([['CreateViewSection', ref, 0, 'custom', null, null]]);
-        var res = r && r.retValues ? r.retValues[0] || {} : {};
-        if (!res.viewRef || !res.sectionRef) {
-            throw new Error('Page non créée');
+        var ordre = p.id.map(function (id, i) { return { id: id, vue: p.viewRef[i], ind: p.indentation[i] || 0, pos: p.pagePos[i], nom: String((v.name || [])[(v.id || []).indexOf(p.viewRef[i])] || '') }; })
+            .sort(function (a, b) { return a.pos - b.pos; });
+        var moi = ordre.filter(function (x) { return x.vue === vue; })[0];
+        var k = -1;
+        ordre.forEach(function (x, i) { if (k === -1 && x.ind === 0 && x.vue !== vue && motif.test(x.nom)) {
+            k = i;
+        } });
+        if (!moi || k === -1) {
+            return false;
         }
-        vue = res.viewRef;
-        await agir([['UpdateRecord', '_grist_Views', res.viewRef, { name: NOM_PAGE_TRAITEMENT }],
-            ['UpdateRecord', '_grist_Views_section', res.sectionRef, { title: NOM_PAGE_TRAITEMENT.replace(/^\S+\s/, ''), options: JSON.stringify({ customView: JSON.stringify(cv) }) }]]);
-        await protegerTraitement(vue);
+        var fin = k;
+        while (fin + 1 < ordre.length && ordre[fin + 1].ind > 0 && ordre[fin + 1].vue !== vue) {
+            fin++;
+        }
+        var suivant = ordre[fin + 1];
+        var pos = suivant && suivant.vue === vue ? moi.pos : (suivant ? (ordre[fin].pos + suivant.pos) / 2 : ordre[fin].pos + 1);
+        await agir([['UpdateRecord', '_grist_Pages', moi.id, { indentation: 1, pagePos: pos }]]);
+        return true;
+    }
+    catch (e) {
+        logSecurite('INFO', 'Page non rangée sous sa page parente', e);
+        return false;
+    }
+}
+async function publierPagesService(zone, info) {
+    afficherLoader('Création des pages…');
+    var faites = [], rangees = true;
+    try {
+        if (!info.utilisateurs.length) {
+            var vu = await creerPageService(NOM_PAGE_UTILISATEURS, 'utilisateurs');
+            faites.push(NOM_PAGE_UTILISATEURS);
+            rangees = await rangerPage(vu, /accueil/i) && rangees;
+        }
+        if (!info.traitement.length) {
+            var vt = await creerPageService(NOM_PAGE_TRAITEMENT, 'traitement');
+            await protegerTraitement(vt);
+            faites.push(NOM_PAGE_TRAITEMENT);
+            rangees = await rangerPage(vt, /^📥.*gestion/i) && rangees;
+        }
         masquerLoader();
-        afficherSucces('La page « ' + NOM_PAGE_TRAITEMENT + ' » est publiée, cachée aux agents. Posez la règle de la table ' + titreTraitement() + ' dans « Les droits ».');
+        afficherSucces((faites.length > 1 ? 'Les pages « ' + faites.join(' » et « ') + ' » sont publiées' : 'La page « ' + faites[0] + ' » est publiée')
+            + (rangees ? ', rangées sous leurs pages parentes.' : '. Rangez-les dans la liste des pages si besoin.') + (info.traitement.length ? '' : ' La page de traitement est cachée aux agents : posez la règle de la table ' + titreTraitement() + ' dans « Les droits ».'));
     }
     catch (e) {
         masquerLoader();
-        if (vue) {
-            await agir([['RemoveRecord', '_grist_Views', vue]]).catch(function (eA) { logSecurite('AVERTISSEMENT', 'Création de page non annulée', eA); });
-        }
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de créer une page dans ce document.' : 'La page n\'a pas été créée. Réessayez.', e);
+        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de créer une page dans ce document.' : (faites.length ? 'La page « ' + faites[0] + ' » est créée, mais pas la suivante. Réessayez.' : 'La page n\'a pas été créée. Réessayez.'), e);
     }
     await remplirPublier(zone);
-    var t = document.getElementById('aSecTraitement');
+    var t = document.getElementById('aSecConsult');
     if (t) {
         t.focus();
     }
@@ -6241,40 +6313,6 @@ async function miseEnPageFormulaire(section) {
         boite({ type: 'Section', children: champs.map(function (c) { return boite({ type: 'Field', leaf: c.id }); }) })
     ] });
     await agir([['UpdateRecord', '_grist_Views_section', section, { layoutSpec: JSON.stringify(spec) }]]);
-}
-async function publierPageUtilisateurs(zone) {
-    afficherLoader('Création de la page…');
-    var vue = null;
-    try {
-        var ref = etat.meta.tables[etat.t.personnes] ? etat.meta.tables[etat.t.personnes].ref : null;
-        if (!ref) {
-            throw new Error('Liste des personnes introuvable');
-        }
-        var base = await referenceWidget();
-        var cv = Object.assign({}, base, { access: 'full', widgetOptions: { page: 'utilisateurs' } });
-        var r = await agir([['CreateViewSection', ref, 0, 'custom', null, null]]);
-        var res = r && r.retValues ? r.retValues[0] || {} : {};
-        if (!res.viewRef || !res.sectionRef) {
-            throw new Error('Page non créée');
-        }
-        vue = res.viewRef;
-        await agir([['UpdateRecord', '_grist_Views', res.viewRef, { name: NOM_PAGE_UTILISATEURS }],
-            ['UpdateRecord', '_grist_Views_section', res.sectionRef, { title: NOM_PAGE_UTILISATEURS.replace(/^\S+\s/, ''), options: JSON.stringify({ customView: JSON.stringify(cv) }) }]]);
-        masquerLoader();
-        afficherSucces('La page « ' + NOM_PAGE_UTILISATEURS + ' » est publiée : elle apparaît dans la liste des pages du document.');
-    }
-    catch (e) {
-        masquerLoader();
-        if (vue) {
-            await agir([['RemoveRecord', '_grist_Views', vue]]).catch(function (eA) { logSecurite('AVERTISSEMENT', 'Création de page non annulée', eA); });
-        }
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de créer une page dans ce document.' : 'La page n\'a pas été créée. Réessayez.', e);
-    }
-    await remplirPublier(zone);
-    var t = document.getElementById('aSecConsult');
-    if (t) {
-        t.focus();
-    }
 }
 function vueDroits(main) {
     var cachee = etat.pageProtegee === true;
@@ -6511,6 +6549,7 @@ async function chargerTout() {
             etat.nomPage = pg.nomAdmin || '';
             await renommerAnciennePage(pg.utilisateurs);
             etat.pagePubliee = pg.utilisateurs.length > 0;
+            etat.pagesTraitement = pg.traitement;
             etat.formulaireCree = pg.formulaires.length > 0;
             etat.pageProtegee = pg.adminCachee;
         }
