@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitAdmin
-  Version : 1.2.2 - 30/11/2026
+  Version : 1.2.3 - 30/11/2026
   Description : page d'accueil des admins : mise en route et publication des services pour les agents.
 -->
 <head>
@@ -289,7 +289,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.2';
+var VERSION_WIDGET = '1.2.3';
 var HOMOLOGUE = false;
 /* Couleurs des choix définies dans Grist (fond, texte, gras, italique, souligné, barré) */
 var TAILLE_MAX_SVG = 200000;
@@ -1287,10 +1287,10 @@ var ONGLETS_AIDE = [{ cle: 'resume', libelle: 'À quoi ça sert' }, { cle: 'ques
 var CODES_PROPRES = ['mykc8qs8', 'svbr5m2r', 'wuitaccueil', 'wuitadmin'];
 var TEXTE_ACCUEIL_DEFAUT = 'Ce document rassemble les demandes du quotidien. Choisissez ci-dessous ce que vous voulez faire.';
 var SERVICES = [
-    { cle: 'achats', widgets: ['WuitAchats'], codes: ['m92a9ad4'], motif: /achat/i, sorte: 'page', icone: 'shopping-cart-2-line', nomDefaut: '🛒 Demander un achat', titre: 'Demander un achat', court: 'Achats' },
-    { cle: 'billets', widgets: ['WuitBillets'], codes: ['re0dlvuw'], motif: /billet/i, sorte: 'page', icone: 'suitcase-2-line', nomDefaut: '✈️ Demander un billet', titre: 'Demander un billet', court: 'Billets' },
-    { cle: 'salles', widgets: ['WuitSalles'], codes: ['x3sameh4'], motif: /salle/i, sorte: 'copie', icone: 'building-line', nomDefaut: '🚪 Réserver une salle', titre: 'Réserver une salle', court: 'Salles' },
-    { cle: 'trajets', widgets: ['WuitVéhicules'], codes: ['vh4k8tqz'], motif: /v[eé]hicule|trajet/i, sorte: 'page', icone: 'car-line', nomDefaut: '🚙 Demander un trajet', titre: 'Demander un trajet', court: 'Trajets' },
+    { cle: 'achats', traitement: { id: 'TRAITEMENT_WUITACHATS', titre: '🔑 TRAITEMENT WUITACHATS ⚡', nom: '📥 🛒 Traiter les achats' }, widgets: ['WuitAchats'], codes: ['m92a9ad4'], motif: /achat/i, sorte: 'page', icone: 'shopping-cart-2-line', nomDefaut: '🛒 Demander un achat', titre: 'Demander un achat', court: 'Achats' },
+    { cle: 'billets', traitement: { id: 'TRAITEMENT_WUITBILLETS', titre: '🔑 TRAITEMENT WUITBILLETS ⚡', nom: '📥 ✈️ Traiter les billets' }, widgets: ['WuitBillets'], codes: ['re0dlvuw'], motif: /billet/i, sorte: 'page', icone: 'suitcase-2-line', nomDefaut: '✈️ Demander un billet', titre: 'Demander un billet', court: 'Billets' },
+    { cle: 'salles', traitement: { id: 'TRAITEMENT_WUITSALLES', titre: '🔑 TRAITEMENT WUITSALLES ⚡', nom: '📥 🚪 Traiter les réservations des salles' }, widgets: ['WuitSalles'], codes: ['x3sameh4'], motif: /salle/i, sorte: 'copie', icone: 'building-line', nomDefaut: '🚪 Réserver une salle', titre: 'Réserver une salle', court: 'Salles' },
+    { cle: 'trajets', traitement: { id: 'TRAITEMENT_WUITVEHICULES', titre: '🔑 TRAITEMENT WUITVÉHICULES ⚡', nom: '📥 🚙 Traiter les trajets' }, widgets: ['WuitVéhicules'], codes: ['vh4k8tqz'], motif: /v[eé]hicule|trajet/i, sorte: 'page', icone: 'car-line', nomDefaut: '🚙 Demander un trajet', titre: 'Demander un trajet', court: 'Trajets' },
     { cle: 'faq', widgets: ['FAQ', 'faq'], codes: ['te59yctw'], motif: /faq/i, sorte: 'copie', icone: 'questionnaire-line', nomDefaut: '❓ FAQ', titre: 'FAQ', court: 'FAQ' }
 ];
 var UTILISATEURS = { widgets: ['Gestion des utilisateurs', 'utilisateurs'], codes: ['ek56ijhj'], motif: /utilisateur/i };
@@ -1827,6 +1827,103 @@ function copieParDefaut(r, nom) {
     return { CLE: 'COPIE:' + nouveauBadge(), STATUT: 'PARAM', QUESTION: 'copie', NOM: nom, DESCRIPTIF: 'Page de consultation de la FAQ : ' + nom,
         VALEUR: JSON.stringify({ consultation: true, nom: nom, titre: '', description: '', categories: [], filtreCategorie: true, poser: true, attente: false }) };
 }
+async function tableTraitement(t) {
+    var tb = await lireTable('_grist_Tables');
+    var trouve = function () { for (var i = 0; i < tb.id.length; i++) {
+        if (String(tb.tableId[i]).toUpperCase().replace(/_+$/, '') === t.id) {
+            return i;
+        }
+    } return -1; };
+    var k = trouve();
+    if (k === -1) {
+        var r = await agir([['AddTable', t.id, [{ id: 'INFO', type: 'Text', isFormula: false }]]]);
+        tb = await lireTable('_grist_Tables');
+        var tid = r && r.retValues && r.retValues[0] ? r.retValues[0].table_id : t.id;
+        k = tb.tableId.indexOf(tid);
+        if (k === -1) {
+            throw new Error('Table de protection introuvable après sa création');
+        }
+        try {
+            if (tb.primaryViewId && tb.primaryViewId[k]) {
+                await agir([['RemoveRecord', '_grist_Views', tb.primaryViewId[k]]]);
+            }
+            if (tb.rawViewSectionRef && tb.rawViewSectionRef[k]) {
+                await agir([['UpdateRecord', '_grist_Views_section', tb.rawViewSectionRef[k], { title: t.titre, description: 'Protection de la page de traitement : une vue de cette table posée sur la page la cache aux personnes qui ne peuvent pas lire la table. Ses règles d\'accès la réservent aux propriétaires et aux gestionnaires. Ne pas supprimer.' }]]);
+            }
+        }
+        catch (eT) {
+            logSecurite('INFO', 'Table de protection du traitement non finalisée', eT);
+        }
+    }
+    return tb.id[k];
+}
+async function rangerPage(vue, motif) {
+    try {
+        var p = await lireTable('_grist_Pages');
+        var v = await lireTable('_grist_Views');
+        if (!p || !Array.isArray(p.id) || !Array.isArray(p.pagePos)) {
+            return false;
+        }
+        var ordre = p.id.map(function (id, i) { return { id: id, vue: p.viewRef[i], ind: p.indentation[i] || 0, pos: p.pagePos[i], nom: String((v.name || [])[(v.id || []).indexOf(p.viewRef[i])] || '') }; })
+            .sort(function (a, b) { return a.pos - b.pos; });
+        var moi = ordre.filter(function (x) { return x.vue === vue; })[0];
+        var k = -1;
+        ordre.forEach(function (x, i) { if (k === -1 && x.ind === 0 && x.vue !== vue && motif.test(x.nom)) {
+            k = i;
+        } });
+        if (!moi || k === -1) {
+            return false;
+        }
+        var fin = k;
+        while (fin + 1 < ordre.length && ordre[fin + 1].ind > 0 && ordre[fin + 1].vue !== vue) {
+            fin++;
+        }
+        var suivant = ordre[fin + 1];
+        var pos = suivant && suivant.vue === vue ? moi.pos : (suivant ? (ordre[fin].pos + suivant.pos) / 2 : ordre[fin].pos + 1);
+        await agir([['UpdateRecord', '_grist_Pages', moi.id, { indentation: 1, pagePos: pos }]]);
+        return true;
+    }
+    catch (e) {
+        logSecurite('INFO', 'Page non rangée sous sa page parente', e);
+        return false;
+    }
+}
+async function creerPageTraitement(r, console0) {
+    var t = r.def.traitement;
+    if (!t || (r.traitements || []).length) {
+        return '';
+    }
+    var cv = JSON.parse(JSON.stringify(console0.cv));
+    cv.access = 'full';
+    if (r.def.sorte === 'page') {
+        cv.widgetOptions = { page: 'traitement' };
+    }
+    else {
+        var cleP = Object.keys(r.plans || {})[0];
+        if (!cleP) {
+            return '';
+        }
+        var badge = nouveauBadge();
+        await agir([['AddRecord', etat.biblio, null, { WIDGET: r.def.widgets[0], CLE: 'COPIE:' + badge, VALEUR: JSON.stringify({ consultation: true, gestion: true, plans: [cleP] }), VERSION_CREATION: VERSION_WIDGET, VERSION_MODIF: VERSION_WIDGET }]]);
+        cv.widgetOptions = { copie: badge };
+    }
+    var res = await agir([['CreateViewSection', console0.table, 0, 'custom', null, null]]);
+    var rv = res && res.retValues ? res.retValues[0] || {} : {};
+    if (!rv.viewRef || !rv.sectionRef) {
+        throw new Error('Page de traitement non créée');
+    }
+    await agir([['UpdateRecord', '_grist_Views', rv.viewRef, { name: t.nom }],
+        ['UpdateRecord', '_grist_Views_section', rv.sectionRef, { title: sansEmoji(t.nom), options: JSON.stringify({ customView: JSON.stringify(cv) }) }]]);
+    var ref = await tableTraitement(t);
+    var s = await agir([['CreateViewSection', ref, rv.viewRef, 'record', null, null]]);
+    var sec = s && s.retValues && s.retValues[0] ? s.retValues[0].sectionRef : null;
+    if (sec) {
+        await agir([['UpdateRecord', '_grist_Views_section', sec, { title: 'Page réservée', description: 'Vue de la table ' + t.titre + ' : elle cache cette page aux personnes qui ne peuvent pas la lire.' }]]);
+        await reduireVue(rv.viewRef, sec);
+    }
+    await rangerPage(rv.viewRef, /^📥.*gestion/i);
+    return t.nom;
+}
 async function creerPageAgents(cle) {
     var r = service(cle);
     if (!r) {
@@ -1871,12 +1968,16 @@ async function creerPageAgents(cle) {
                 ['UpdateRecord', '_grist_Views_section', rv.sectionRef, { title: sansEmoji(p.nom), options: JSON.stringify({ customView: JSON.stringify(cv) }) }]]);
             await protegerVue(rv.viewRef);
         }
+        for (var j = 0; j < vues.length; j++) {
+            await rangerPage(vues[j], /accueil/i);
+        }
+        var nomT = await creerPageTraitement(r, console0);
         delete etat.cfg.non[cle];
         delete etat.cfg.publies[cle];
         await ecrireConfig();
         await recharger();
         masquerLoader();
-        afficherSucces('La page « ' + prevues.map(function (x) { return x.nom; }).join(' », « ') + ' » est créée, cachée aux agents : « Publier » quand le service est prêt.');
+        afficherSucces('La page « ' + prevues.map(function (x) { return x.nom; }).join(' », « ') + ' » est créée, cachée aux agents : « Publier » quand le service est prêt.' + (nomT ? ' La page « ' + nomT + ' » est créée aussi, pour les gestionnaires.' : ''));
     }
     catch (e) {
         masquerLoader();
