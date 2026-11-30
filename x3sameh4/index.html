@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitSalles
-  Version : 1.1.14 - 27/11/2026
+  Version : 1.1.15 - 30/11/2026
   Description : réservation de salles, règles, validation et pages des agents.
 -->
 <head>
@@ -115,6 +115,7 @@
     .w-volet { flex: 0 0 16rem; min-height: 0; display: flex; background: var(--background-alt-grey); border-left: .25rem solid var(--border-action-high-blue-france); color: var(--text-default-grey); }
     .w-volet__contenu { flex: 1; min-width: 0; overflow-y: auto; padding: .75rem 1rem 1rem; display: flex; flex-direction: column; gap: 1.25rem; }
     .w-volet__tete { display: none; align-items: center; justify-content: space-between; gap: .5rem; }
+    .s-pleine { width: 100%; justify-content: center; }
     .w-volet__titre { margin: 0; font-size: .875rem; font-weight: 700; color: var(--text-title-grey); }
     .w-volet__bloc { display: flex; flex-direction: column; gap: .75rem; }
     .w-volet__bloc .fr-input, .w-volet__bloc .fr-select { width: 100%; }
@@ -304,7 +305,7 @@
     .w-barre-vue__texte { min-width: 0; display: flex; align-items: center; gap: .5rem .75rem; flex-wrap: wrap; }
     .w-barre-vue__titre { margin: 0; }
     .w-barre-vue__compteurs { display: flex; flex-wrap: wrap; gap: .375rem; }
-    .w-compteur { padding: .125rem .625rem; border-radius: 999px; font-size: .8125rem; font-weight: 700; font-variant-numeric: tabular-nums; background: var(--background-contrast-blue-france); color: var(--text-action-high-blue-france); }
+    .w-compteur { font-size: .875rem; font-variant-numeric: tabular-nums; color: var(--text-mention-grey); }
     .w-barre-vue__commandes { display: flex; align-items: center; justify-content: flex-end; gap: .5rem; flex-wrap: wrap; margin-left: auto; }
     .w-segment { display: inline-flex; flex-wrap: nowrap; border: 1px solid var(--border-action-high-blue-france);
       background: var(--background-default-grey); color: var(--text-action-high-blue-france); }
@@ -1197,7 +1198,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.1.14';
+var VERSION_WIDGET = '1.1.15';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -2242,7 +2243,7 @@ var MOTS_FAITS = ['done', 'complete', 'completed', 'finished', 'shipped', 'publi
 var MODELES = [
     { id: 'salles', groupe: 'salles', nom: 'Réservation de salles', icone: 'building-line', description: 'Les salles du poste, leur bâtiment, leur capacité et leurs équipements, et les réservations : qui a réservé quelle salle, quand, et où en est la demande.',
         tables: [
-            { cle: 'res', id: 'SALLES', titre: '🚪 Salles', cols: [
+            { cle: 'res', id: 'SALLES_WUITSALLES', titre: '🚪 SALLES WUITSALLES ⚡', cols: [
                     { id: 'NOM', type: 'Text' }, { id: 'BATIMENT', type: 'Choice', choix: [], label: 'BÂTIMENT' }, { id: 'EMPLACEMENT', type: 'Text' }, { id: 'CAPACITE', type: 'Int', label: 'CAPACITÉ' },
                     { id: 'EQUIPEMENTS', type: 'ChoiceList', label: 'ÉQUIPEMENTS', choix: ['Écran', 'Vidéoprojecteur', 'Visioconférence', 'Tableau blanc', 'Accessible en fauteuil roulant'] },
                     { id: 'LIEN_VISIO', type: 'Text', label: 'LIEN VISIO' },
@@ -2252,7 +2253,7 @@ var MODELES = [
                     { id: 'DESCRIPTION', type: 'Text', options: { wrap: true } }
                 ],
                 colonnes: ['NOM', 'BATIMENT', 'EMPLACEMENT', 'CAPACITE', 'EQUIPEMENTS', 'ACTIVE'] },
-            { cle: 'main', id: 'RESERVATIONS_DES_SALLES', titre: '🚪 Réservations des salles', cols: [
+            { cle: 'main', id: 'RESERVATIONS_WUITSALLES', titre: '📅 RÉSERVATIONS WUITSALLES ⚡', cols: [
                     { id: 'REFERENCE', type: 'Text', label: 'RÉFÉRENCE', declencheur: '"R" + NOW().strftime("%Y") + "-" + str($id).zfill(4)' },
                     { id: 'OBJET', type: 'Text' }, { id: 'SALLE', type: 'Ref:@res', affichage: 'NOM' },
                     { id: 'DEBUT', type: 'DateTime', label: 'DÉBUT' }, { id: 'FIN', type: 'DateTime' }, { id: 'PARTICIPANTS', type: 'Int' },
@@ -4367,7 +4368,14 @@ function ecrireEtatAide() {
         logSecurite('INFO', 'Aide : état non mémorisé par le navigateur', e);
     }
 }
-function ongletAide(ctx) { return _aide.onglet || (ctx.courante >= 0 ? 'pas' : 'resume'); }
+function ongletsAide() { return etat.page ? ONGLETS_AIDE.filter(function (o) { return o.cle !== 'pas'; }) : ONGLETS_AIDE; }
+function aideTexte() { return etat.page ? AIDE_AGENTS : AIDE; }
+function ongletAide(ctx) {
+    if (etat.page) {
+        return _aide.onglet === 'questions' ? 'questions' : 'resume';
+    }
+    return _aide.onglet || (ctx.courante >= 0 ? 'pas' : 'resume');
+}
 function basculerAide(ouvrir) {
     _aide.ouvert = !!ouvrir;
     ecrireEtatAide();
@@ -4419,24 +4427,25 @@ function panneauAide() {
         bouton('Fermer', 'discret', 'close-line', function () { basculerAide(false); }, { petit: true, id: 'wAideFermer', aria: 'Fermer l\'aide' })
     ]));
     var liste = creer('ul', { classe: 'w-panneau-aide__onglets', attrs: { role: 'tablist', 'aria-label': 'Rubriques de l\'aide' } });
-    ONGLETS_AIDE.forEach(function (o, i) {
+    var onglets = ongletsAide();
+    onglets.forEach(function (o, i) {
         var choisi = o.cle === courant;
         var b = creer('button', { classe: 'fr-tabs__tab', id: 'wAideOnglet_' + o.cle, texte: o.libelle, attrs: { type: 'button', role: 'tab', 'aria-selected': choisi ? 'true' : 'false',
                 'aria-controls': 'wAideVolet_' + o.cle, tabindex: choisi ? '0' : '-1' } });
         b.addEventListener('click', function () { choisirOngletAide(o.cle); });
         b.addEventListener('keydown', function (e) {
-            var j = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: ONGLETS_AIDE.length - 1 }[e.key];
+            var j = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: onglets.length - 1 }[e.key];
             if (j === undefined) {
                 return;
             }
             e.preventDefault();
-            choisirOngletAide(ONGLETS_AIDE[(j + ONGLETS_AIDE.length) % ONGLETS_AIDE.length].cle);
+            choisirOngletAide(onglets[(j + onglets.length) % onglets.length].cle);
         });
         liste.appendChild(creer('li', { attrs: { role: 'presentation' } }, [b]));
     });
     p.appendChild(liste);
     var corps = creer('div', { classe: 'w-panneau-aide__corps' });
-    ONGLETS_AIDE.forEach(function (o) {
+    onglets.forEach(function (o) {
         var v = creer('div', { classe: 'w-panneau-aide__volet', id: 'wAideVolet_' + o.cle, attrs: { role: 'tabpanel', 'aria-labelledby': 'wAideOnglet_' + o.cle, tabindex: '0' } });
         v.hidden = o.cle !== courant;
         if (o.cle === courant) {
@@ -4455,11 +4464,12 @@ function panneauAide() {
     }
 }
 function voletAideResume() {
-    return [creer('p', { classe: 'w-texte', texte: AIDE.resume }),
+    var a = aideTexte();
+    return [creer('p', { classe: 'w-texte', texte: a.resume }),
         creer('h3', { classe: 'w-panneau-aide__sous-titre', texte: 'Ce que vous pouvez faire' }),
-        creer('ul', { classe: 'w-texte w-panneau-aide__liste' }, AIDE.fonctions.map(function (t) { return creer('li', { texte: t }); })),
-        creer('h3', { classe: 'w-panneau-aide__sous-titre', texte: 'Avant de commencer' }),
-        creer('ul', { classe: 'w-texte w-panneau-aide__liste' }, AIDE.avant.map(function (t) { return creer('li', { texte: t }); }))];
+        creer('ul', { classe: 'w-texte w-panneau-aide__liste' }, a.fonctions.map(function (t) { return creer('li', { texte: t }); })),
+        creer('h3', { classe: 'w-panneau-aide__sous-titre', texte: a.titreAvant || 'Avant de commencer' }),
+        creer('ul', { classe: 'w-texte w-panneau-aide__liste' }, a.avant.map(function (t) { return creer('li', { texte: t }); }))];
 }
 function voletAidePas(ctx) {
     var res = [];
@@ -4488,7 +4498,7 @@ function voletAidePas(ctx) {
     return res;
 }
 function voletAideQuestions() {
-    return AIDE.questions.map(function (x) {
+    return aideTexte().questions.map(function (x) {
         return creer('div', { classe: 'w-question' }, [creer('h3', { classe: 'w-panneau-aide__sous-titre', texte: x.q }), creer('p', { classe: 'w-texte', texte: x.r })]);
     });
 }
@@ -4516,6 +4526,26 @@ function brancherAide() {
     }
     panneauAide();
 }
+var AIDE_AGENTS = {
+    resume: 'Cette page sert à réserver une salle du poste : voir les salles libres, avec leurs places et leurs équipements, réserver, puis suivre ou annuler vos réservations.',
+    fonctions: [
+        '« Nouvelle réservation » : choisissez le créneau, puis la salle qui convient, puis indiquez l\'objet de la réunion.',
+        'Voir l\'occupation des salles et réserver d\'un clic sur un créneau libre.',
+        'Retrouver vos réservations, les modifier ou les annuler depuis leur fiche : une réservation annulée libère la salle.',
+        'Copier le lien de visioconférence d\'une salle pour vos invités.'
+    ],
+    titreAvant: 'Bon à savoir',
+    avant: [
+        'Les règles du poste (horaires, durée, délai) s\'appliquent en réservant : le panneau vous dit ce qui ne va pas.',
+        'Certaines salles demandent une validation : la réservation reste « En attente » jusqu\'à la réponse du gestionnaire.'
+    ],
+    questions: [
+        { q: 'Ma réservation est « En attente » : pourquoi ?', r: 'La salle ou la réservation demande une validation, selon les règles du poste. Le gestionnaire la valide ou la refuse : le statut change sur cette page.' },
+        { q: 'Comment annuler une réservation ?', r: 'Ouvrez-la, puis « Annuler la réservation ». La salle redevient libre sur ce créneau.' },
+        { q: 'Une salle n\'apparaît pas.', r: 'Seules les salles ouvertes à la réservation sont proposées. Pour une autre salle, adressez-vous au gestionnaire des salles.' },
+        { q: 'Je réserve pour quelqu\'un d\'autre.', r: 'Si le poste l\'a prévu, le panneau de réservation propose « Pour quelqu\'un d\'autre » : indiquez le nom de la personne.' }
+    ]
+};
 var AIDE = {
     resume: 'WuitSalles gère la réservation des salles du poste : chacun voit les salles libres, avec leurs places et leurs équipements, et réserve en trois étapes. Les gestionnaires valident ou refusent quand les règles du poste le demandent. Tout est enregistré dans deux tables du document : les salles et les réservations.',
     fonctions: [
@@ -7584,10 +7614,9 @@ function afficherVue(vue, garderFocus) {
     }
     var aideB = document.getElementById('bandeauAide');
     if (aideB) {
-        aideB.hidden = !!etat.page;
+        aideB.hidden = false;
     }
-    if (etat.page && _aide.ouvert) {
-        _aide.ouvert = false;
+    if (_aide.ouvert) {
         panneauAide();
     }
     if (vue === 'plan') {
@@ -7774,6 +7803,9 @@ function rendrePlan(zone) {
     var statsSimple = vueSimple() && v.mode === 'stats';
     cont.appendChild(creer('div', { classe: 'w-volet__tete' }, [creer('p', { classe: 'w-volet__titre', texte: statsSimple ? 'Filtres' : vueSimple() ? 'Rechercher une salle' : 'Réserver et suivre' }),
         bouton('Fermer le panneau', 'discret', 'close-line', function () { ouvrirVoletMobile(false); }, { petit: true, iconeSeule: true, id: 'pVoletFermer' })]));
+    if (etat.page && !statsSimple && peutAjouterEvenements()) {
+        cont.appendChild(creer('div', { classe: 'w-volet__bloc' }, [bouton('Nouvelle réservation', null, 'add-line', ajouterEvenement, { id: 'pNouvelle', classe: 's-pleine' })]));
+    }
     if (vueSimple() && !statsSimple) {
         if (v.mode === 'avalider') {
             volet.style.display = 'none';
@@ -10075,6 +10107,7 @@ async function creerDepuisModele(m) {
             reel[k] = renommes[reel[k]];
         } });
         await chargerMeta();
+        await poserDescriptionsSalles();
         for (var fa = 0; fa < m.tables.length; fa++) {
             var tfa = m.tables[fa];
             for (var ca = 0; ca < tfa.cols.length; ca++) {
@@ -11085,15 +11118,66 @@ var _promesseAcces = new Promise(function (ok) { _accesRecu = ok; });
 function accesComplet() { return !etat.niveauAcces || etat.niveauAcces === 'full'; }
 function accesRefuse() { return etat.niveauAcces === 'none' || etat.niveauAcces === 'read table'; }
 function attendreAcces() { return Promise.race([_promesseAcces, new Promise(function (ok) { setTimeout(ok, 3000); })]); }
+var ANCIENS_TITRES_SALLES = { '🚪 Salles': '🚪 SALLES WUITSALLES ⚡', '🚪 SALLES ⚡': '🚪 SALLES WUITSALLES ⚡',
+    '🚪 Réservations des salles': '📅 RÉSERVATIONS WUITSALLES ⚡', '🚪 RÉSERVATIONS DES SALLES ⚡': '📅 RÉSERVATIONS WUITSALLES ⚡' };
 function tablesAMigrer() {
-    var anciens = [];
-    MODELES.forEach(function (m) { (m.tables || []).forEach(function (t) { if (t.titre && anciens.indexOf(t.titre) === -1) {
-        anciens.push(t.titre);
-    } }); });
     return Object.keys(etat.meta.tables).filter(function (t) {
         var lib = String(etat.meta.tables[t].libelle || '').trim();
-        return !!lib && !/⚡️?$/.test(lib) && anciens.indexOf(lib) !== -1;
-    }).map(function (t) { return [t, String(etat.meta.tables[t].libelle).trim()]; });
+        return !!lib && Object.prototype.hasOwnProperty.call(ANCIENS_TITRES_SALLES, lib);
+    }).map(function (t) { return [t, ANCIENS_TITRES_SALLES[String(etat.meta.tables[t].libelle).trim()]]; });
+}
+var DESCRIPTIONS_SALLES = [
+    { titre: '🚪 SALLES WUITSALLES ⚡', table: 'Salles du poste proposées à la réservation : une ligne par salle, avec son bâtiment, sa capacité et ses équipements. Créée par WuitSalles.',
+        colonnes: { NOM: 'Nom de la salle, affiché aux agents.', BATIMENT: 'Bâtiment de la salle : sert à regrouper les salles.', EMPLACEMENT: 'Étage, aile ou indication pour trouver la salle.',
+            CAPACITE: 'Nombre de places.', EQUIPEMENTS: 'Équipements de la salle : écran, vidéoprojecteur, visioconférence...', LIEN_VISIO: 'Lien de visioconférence de la salle, repris dans chaque réservation.',
+            VALIDATION: 'Coché : chaque réservation de cette salle attend la validation d\'un gestionnaire.', ACTIVE: 'Coché : la salle est proposée à la réservation. Décoché : elle n\'est plus proposée, ses réservations restent.',
+            PHOTO: 'Photo de la salle, montrée aux agents.', DESCRIPTION: 'Texte libre montré dans la fiche de la salle.' } },
+    { titre: '📅 RÉSERVATIONS WUITSALLES ⚡', table: 'Réservations des salles : une ligne par réservation, et une par date pour une réservation répétée. Créée par WuitSalles.',
+        colonnes: { REFERENCE: 'Référence de la réservation, posée à la création.', OBJET: 'Objet de la réunion.', SALLE: 'Salle réservée.', DEBUT: 'Début de la réservation.', FIN: 'Fin de la réservation.',
+            PARTICIPANTS: 'Nombre de personnes attendues.', STATUT: 'En attente, Validée, Refusée ou Annulée. Refusée ou annulée, la réservation libère la salle.',
+            DEMANDEUR: 'Personne qui a réservé, posée à l\'enregistrement.', COMMENTAIRE: 'Précisions données en réservant.', MOTIF: 'Motif du refus, écrit par le gestionnaire.',
+            SERIE: 'Repère commun aux réservations d\'une même série répétée.', LIEN_VISIO: 'Lien de visioconférence repris de la salle (formule).',
+            CONFLIT: 'Coché quand une autre réservation occupe la même salle au même moment (formule).', HISTORIQUE: 'Changements de statut successifs, avec la date et la personne.' } },
+    { titre: '📝 DEMANDES D\'ACCÈS WUITSALLES ⚡', table: 'Demandes d\'accès envoyées par le formulaire : une ligne par demande, traitée par les propriétaires du document. Créée par WuitSalles.',
+        colonnes: { EMAIL: 'Adresse professionnelle de la personne qui demande l\'accès.', STATUT: 'À traiter, Acceptée ou Refusée.', MOTIF: 'Motif donné en cas de refus.' } }
+];
+var DESCRIPTIONS_META = { CREE_LE: 'Date de création de la ligne, posée automatiquement.', CREE_PAR: 'Personne qui a créé la ligne, posée automatiquement.',
+    MODIFIE_LE: 'Date de la dernière modification, posée automatiquement.', MODIFIE_PAR: 'Personne qui a fait la dernière modification, posée automatiquement.' };
+async function poserDescriptionsSalles() {
+    if (etat.niveauAcces !== 'full' || !etat.meta) {
+        return;
+    }
+    try {
+        var vs = await lireTable('_grist_Views_section');
+        var cl = await lireTable('_grist_Tables_column');
+        var dVs = {}, dCol = {};
+        (vs.id || []).forEach(function (id, i) { dVs[id] = String((vs.description || [])[i] || '').trim(); });
+        (cl.id || []).forEach(function (id, i) { dCol[id] = String((cl.description || [])[i] || '').trim(); });
+        var act = [];
+        DESCRIPTIONS_SALLES.forEach(function (d) {
+            Object.keys(etat.meta.tables).forEach(function (t) {
+                var m = etat.meta.tables[t];
+                if (String(m.libelle || '').trim() !== d.titre) {
+                    return;
+                }
+                if (m.rawViewSectionRef && !dVs[m.rawViewSectionRef]) {
+                    act.push(['UpdateRecord', '_grist_Views_section', m.rawViewSectionRef, { description: d.table }]);
+                }
+                (etat.meta.colonnes[t] || []).forEach(function (c) {
+                    var txt = d.colonnes[c.colId] || DESCRIPTIONS_META[c.colId];
+                    if (txt && !dCol[c.ref]) {
+                        act.push(['UpdateRecord', '_grist_Tables_column', c.ref, { description: txt }]);
+                    }
+                });
+            });
+        });
+        if (act.length) {
+            await agir(act);
+        }
+    }
+    catch (e) {
+        logSecurite('INFO', 'Descriptions des tables non posées', e);
+    }
 }
 async function migrerNomsTables() {
     if (etat.niveauAcces !== 'full') {
@@ -15510,6 +15594,7 @@ async function creerFormulaireAcces(zone) {
             await chargerMeta();
             await renommerTables([[tid, ACCES_SALLES.titre]]);
             await chargerMeta();
+            await poserDescriptionsSalles();
             tid = tableAccesSalles();
             if (!tid) {
                 throw new Error('Table des demandes d\'accès introuvable');
@@ -16875,6 +16960,9 @@ async function initialiser() {
             await detecterTableLiee();
         }
         await chargerTout();
+        if (!etat.page) {
+            relayer(poserDescriptionsSalles(), 'Descriptions des tables');
+        }
         relayer(chargerLogo(), 'Chargement du logo impossible');
         masquerLoader();
     }
