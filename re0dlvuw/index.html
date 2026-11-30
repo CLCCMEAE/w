@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitBillets
-  Version : 1.0.15 - 30/11/2026
+  Version : 1.0.16 - 30/11/2026
   Description : demandes de déplacement du poste, du profil voyageur aux billets émis, avec circuit de validation conditionnel.
 -->
 <head>
@@ -663,7 +663,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.0.15';
+var VERSION_WIDGET = '1.0.16';
 var HOMOLOGUE = false;
 var NOM_WIDGET = 'WuitBillets';
 var ID_CENTRALE = 'BIBLIOTHEQUE_CENTRALE';
@@ -719,6 +719,7 @@ var CONFIG_DEFAUT = {
     regles: { type: true, preavis: true, heures: 72, horsPays: false, montant: false, seuil: 800, toujours: false },
     pays: '',
     hebergement: false,
+    pourAutrui: true,
     serviceFormulaire: true,
     frais: { repas: false, hebSoi: false, autres: false, avance: false },
     message: MESSAGE_DEFAUT,
@@ -965,6 +966,7 @@ function configValide(o) {
             horsPays: booleen(r.horsPays, d.regles.horsPays), montant: booleen(r.montant, d.regles.montant), seuil: entierBorne(r.seuil, 0, 1000000, d.regles.seuil), toujours: booleen(r.toujours, d.regles.toujours) },
         pays: texteBorne(o.pays, 80),
         hebergement: o.hebergement === true,
+        pourAutrui: booleen(o.pourAutrui, d.pourAutrui),
         serviceFormulaire: booleen(o.serviceFormulaire, d.serviceFormulaire),
         frais: { repas: fr.repas === true, hebSoi: fr.hebSoi === true, autres: fr.autres === true, avance: fr.avance === true },
         message: String(o.message === undefined ? d.message : o.message || '').replace(/[\u0000-\u0008\u000b-\u001f]/g, ' ').slice(0, 2000),
@@ -3670,6 +3672,9 @@ function ouvrirDemande(o) {
     }
     var dem = o.dem || null;
     _dem = { mode: o.mode, id: o.mode === 'modifier' && dem ? dem.id : null, source: dem, b: brouillonDepuis(dem), etape: 0, vus: {}, recherche: '' };
+    if (!cfg().pourAutrui && !_dem.b.pourQui) {
+        pourMoi(_dem.b);
+    }
     if (o.mode === 'refaire') {
         _dem.b.omExistant = [];
     }
@@ -3932,18 +3937,23 @@ function caseDem(id, libelle, chemin, o) {
     var v = chemin.split('.').reduce(function (x, k) { return x[k]; }, _dem.b);
     return caseACocher(id, libelle, v, { aide: o.aide, change: function (e) { maj(chemin, e.target.checked, !!o.redessiner, id); } });
 }
+function pourMoi(b) {
+    var moi = etat.moi;
+    b.pourQui = 'moi';
+    b.voyageur = moi.id;
+    b.nouveau = null;
+    b.autresPrenoms = moi.autresPrenoms;
+    b.naissance = moi.naissance;
+    b.omPermanent = moi.omPermanent && (moi.omFin === null || moi.omFin >= aujourdhui());
+    b.cartes = cartesTexte(moi.id);
+}
 function choisirPourQui(v) {
     var b = _dem.b;
     var moi = etat.moi;
     b.pourQui = v;
     _dem.vus[0] = false;
     if (v === 'moi') {
-        b.voyageur = moi.id;
-        b.nouveau = null;
-        b.autresPrenoms = moi.autresPrenoms;
-        b.naissance = moi.naissance;
-        b.omPermanent = moi.omPermanent && (moi.omFin === null || moi.omFin >= aujourdhui());
-        b.cartes = cartesTexte(moi.id);
+        pourMoi(b);
     }
     else if (b.voyageur === moi.id) {
         b.voyageur = null;
@@ -3966,7 +3976,7 @@ function remplirProfilDepuisDemande() {
 }
 function etapeQui() {
     var b = _dem.b;
-    var l = [groupeRadios('Pour qui est ce déplacement ?', 'dPourQui', [{ valeur: 'moi', libelle: 'Pour moi', aide: 'Je voyage' },
+    var l = [!cfg().pourAutrui && b.pourQui === 'moi' ? null : groupeRadios('Pour qui est ce déplacement ?', 'dPourQui', [{ valeur: 'moi', libelle: 'Pour moi', aide: 'Je voyage' },
             { valeur: 'autre', libelle: 'Pour quelqu\'un d\'autre', aide: 'Je fais la demande pour une autre personne' }], b.pourQui, choisirPourQui, { enLigne: true })];
     if (!b.pourQui) {
         return l;
@@ -5046,7 +5056,7 @@ function ouvrirFiche(p) {
     var f = { prenom: saisie('fiPrenom', p.prenom), nom: saisie('fiNom', p.nom), email: saisie('fiEmail', p.email, { type: 'email' }), srv: liste('fiService', optionsServices(p.service), p.service, { vide: 'Sans service' }),
         fonction: saisie('fiFonction', p.fonction), grade: saisie('fiGrade', p.grade), tel: saisie('fiTel', p.telephone, { type: 'tel' }) };
     var inactif = caseACocher('fiInactif', 'Inactive : elle ne peut plus rien demander ni valider', !p.actif);
-    var reserve = caseACocher('fiReserve', 'Réserve pour les autres', p.reservePourAutres, { aide: 'Pour un secrétariat : cette personne lit le profil voyageur de tout le poste (date de naissance, cartes, ayants droit), pour préremplir les demandes qu\'elle fait pour les autres.' });
+    var reserve = caseACocher('fiReserve', 'Réserve pour les autres', p.reservePourAutres && cfg().pourAutrui, { desactive: !cfg().pourAutrui, aide: cfg().pourAutrui ? 'Pour un secrétariat : cette personne lit le profil voyageur de tout le poste (date de naissance, cartes, ayants droit), pour préremplir les demandes qu\'elle fait pour les autres.' : 'Les demandes pour quelqu\'un d\'autre sont désactivées dans « Circuit et règles ».' });
     var prochain = etat.demandes.filter(function (d) { return d.VOYAGEUR === p.id && !estCloturee(d) && [ST.refusee, ST.annulee].indexOf(d.STATUT) === -1; }).map(dernierJour).filter(function (x) { return x !== null; }).sort()[0];
     var ed = editeurProfil(p, 'fi', { jourVoyage: prochain === undefined ? null : prochain });
     var voir = creer('span', {});
@@ -5350,8 +5360,11 @@ function vueCircuit(main) {
     ], lecture);
     var msg = saisie('gMessage', c.message, { multiligne: true, lignes: 5 });
     msg.addEventListener('change', function () { c.message = msg.value; });
-    var b3 = blocRegle(3, 'Le message aux demandeurs', [champ('Affiché en haut de la page « ' + NOM_PAGE_UTILISATEURS + ' »', msg, { aide: 'Préavis, modifications de billets, remboursements.' })], lecture);
-    var form = creer('form', { classe: 'wb-regles', id: 'gForm', attrs: { novalidate: true } }, [b1, enClair, b2, b3]);
+    var b3t = blocRegle(3, 'Pour qui', [
+        coche('gTiers', 'Permettre de demander un déplacement pour quelqu\'un d\'autre', c, 'pourAutrui', 'La demande garde les deux noms : qui l\'a faite, et qui voyage. Décoché, chacun demande pour soi, et « Réserve pour les autres » n\'est plus proposé dans « Les personnes ».')
+    ], lecture);
+    var b3 = blocRegle(4, 'Le message aux demandeurs', [champ('Affiché en haut de la page « ' + NOM_PAGE_UTILISATEURS + ' »', msg, { aide: 'Préavis, modifications de billets, remboursements.' })], lecture);
+    var form = creer('form', { classe: 'wb-regles', id: 'gForm', attrs: { novalidate: true } }, [b1, enClair, b2, b3t, b3]);
     form.addEventListener('submit', function (e) { e.preventDefault(); });
     main.appendChild(form);
     maj();
@@ -5361,10 +5374,21 @@ function vueCircuit(main) {
 }
 async function enregistrerConfig(c, focus, suite) {
     var avant = etat.cfg;
+    var aDecocher = c.pourAutrui === false ? etat.personnes.filter(function (p) { return p.reservePourAutres; }) : [];
+    if (aDecocher.length) {
+        var ok = await confirmerAction('Retirer « Réserve pour les autres » ?', (aDecocher.length > 1 ? aDecocher.length + ' personnes lisent' : nomPersonne(aDecocher[0]) + ' lit') + ' aujourd\'hui le profil voyageur de tout le poste. Sans demande pour quelqu\'un d\'autre, cette lecture n\'a plus d\'usage : la case est décochée.', 'Décocher et enregistrer');
+        if (!ok) {
+            return;
+        }
+    }
     etat.cfg = configValide(c);
     try {
         afficherLoader('Enregistrement…');
         await ecrireConfig();
+        if (aDecocher.length) {
+            await agir([['BulkUpdateRecord', etat.t.personnes, aDecocher.map(function (p) { return p.id; }), { RESERVE_POUR_AUTRES: aDecocher.map(function () { return false; }) }]]);
+            await lireDonnees();
+        }
         await poserChoix();
         masquerLoader();
         logSecurite('INFO', 'Paramétrage enregistré');
