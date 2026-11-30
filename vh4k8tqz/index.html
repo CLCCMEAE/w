@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitVéhicules
-  Version : 1.2.5 - 30/11/2026
+  Version : 1.2.6 - 30/11/2026
   Description : trajets en voiture de service du poste : demande, affectation d'un chauffeur et d'un véhicule, suivi de course, planning et parc.
 -->
 <head>
@@ -765,7 +765,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.5';
+var VERSION_WIDGET = '1.2.6';
 var HOMOLOGUE = false;
 var NOM_WIDGET = 'WuitVéhicules';
 var ID_CENTRALE = 'BIBLIOTHEQUE_CENTRALE';
@@ -811,6 +811,7 @@ var CONFIG_DEFAUT = {
     delai: 2,
     desQuePossible: true,
     sansChauffeur: true,
+    pourAutrui: true,
     etapes: true,
     motifObligatoire: false,
     suivi: true,
@@ -1062,6 +1063,7 @@ function configValide(o) {
         lieux: lieuxValides(o.lieux),
         delai: entierBorne(o.delai, 0, 168, d.delai),
         desQuePossible: booleen(o.desQuePossible, d.desQuePossible),
+        pourAutrui: booleen(o.pourAutrui, d.pourAutrui),
         sansChauffeur: booleen(o.sansChauffeur, d.sansChauffeur),
         etapes: booleen(o.etapes, d.etapes),
         motifObligatoire: booleen(o.motifObligatoire, d.motifObligatoire),
@@ -3921,7 +3923,7 @@ function brouillonDepuis(t, mode) {
     if (!t) {
         return b;
     }
-    Object.assign(b, { destination: t.ADRESSE_DESTINATION, depart: t.ADRESSE_DEPART, etapes: t.ETAPES.slice(), beneficiaire: t.BENEFICIAIRE || etat.moi.id, nb: t.NB_PERSONNES || 1,
+    Object.assign(b, { destination: t.ADRESSE_DESTINATION, depart: t.ADRESSE_DEPART, etapes: t.ETAPES.slice(), beneficiaire: cfg().pourAutrui && t.BENEFICIAIRE ? t.BENEFICIAIRE : etat.moi.id, nb: t.NB_PERSONNES || 1,
         sansChauffeur: t.SANS_CHAUFFEUR && cfg().sansChauffeur, motif: t.MOTIF });
     if (mode === 'modifier' && t.DEPART !== null) {
         var a = partiesDe(t.DEPART);
@@ -4189,6 +4191,10 @@ function etapeQuand() {
 function etapeQui() {
     var b = _dem.b;
     var l = [];
+    if (!cfg().pourAutrui) {
+        b.beneficiaire = etat.moi.id;
+        return etapeNombre(l);
+    }
     var choisi = personneParId(b.beneficiaire);
     var rech = creer('input', { classe: 'fr-input', id: 'dBenef', valeur: choisi ? nomListe(choisi) : _dem.recherche,
         attrs: { role: 'combobox', 'aria-expanded': 'false', 'aria-controls': 'dResultats', 'aria-autocomplete': 'list', placeholder: 'Tapez un nom ou un prénom' } });
@@ -4246,6 +4252,10 @@ function etapeQui() {
         }
     });
     l.push(creer('div', { classe: 'fr-input-group bi-combo-cadre' }, [creer('label', { classe: 'fr-label', attrs: { for: 'dBenef' } }, ['Qui fait le trajet ?', creer('span', { classe: 'fr-hint-text', texte: 'Vous, par défaut. Choisissez un collègue si vous demandez pour lui.' })]), rech, res]));
+    return etapeNombre(l);
+}
+function etapeNombre(l) {
+    var b = _dem.b;
     var nb = creer('input', { classe: 'fr-input bi-nombre', id: 'dNb', valeur: String(b.nb), attrs: { type: 'number', min: 1, max: 99, inputmode: 'numeric' } });
     var avert = creer('div', { attrs: { 'aria-live': 'polite' } });
     var max = vehiculesActifs().reduce(function (m, v) { return Math.max(m, v.places); }, 0);
@@ -5714,6 +5724,7 @@ function vueReglesDemande(main) {
         creer('p', { classe: 'w-mention', texte: 'Un trajet plus proche se demande par téléphone au gestionnaire. 0 : pas de délai.' }),
         coche('gAsap', 'Proposer « Dès que possible »', c, 'desQuePossible', 'Le départ est posé au plus tôt, délai compris.'),
         coche('gSansCh', 'Permettre de demander un véhicule sans chauffeur', c, 'sansChauffeur'),
+        coche('gTiers', 'Permettre de demander un trajet pour quelqu\'un d\'autre', c, 'pourAutrui', 'Le trajet garde les deux noms : qui l\'a demandé, et pour qui. Décoché, chacun demande pour soi.'),
         coche('gEtapes', 'Permettre d\'ajouter des étapes en route', c, 'etapes', 'Jusqu\'à cinq arrêts entre le départ et la destination.'),
         coche('gMotifOblig', 'Rendre le motif du trajet obligatoire', c, 'motifObligatoire'),
         creer('div', { classe: 'bi-regle-ligne' }, [creer('label', { attrs: { for: 'gMob' }, texte: 'Temps de mobilisation proposé par défaut :' }), nombreRegle('gMob', c, 'mobilisation', 5, 1440, 'Mobilisation par défaut en minutes'), creer('span', { texte: 'minutes' })]),
