@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitSalles
-  Version : 1.1.13 - 27/11/2026
+  Version : 1.1.14 - 27/11/2026
   Description : réservation de salles, règles, validation et pages des agents.
 -->
 <head>
@@ -1197,7 +1197,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.1.13';
+var VERSION_WIDGET = '1.1.14';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -1935,6 +1935,19 @@ function vueDuBadge(d, badge) {
         }
     }
     return null;
+}
+async function lireNomPage() {
+    etat.nomPage = '';
+    try {
+        var d = await lireTable('_grist_Views_section');
+        var v = await lireTable('_grist_Views');
+        var vue = etat.page && etat.badge ? vueDuBadge(d, etat.badge) : vueDeCetteConsole(d);
+        var k = vue ? v.id.indexOf(vue) : -1;
+        etat.nomPage = k !== -1 ? String((v.name || [])[k] || '').split(EMOJI_CLOCHE).join('').replace(/\s+/g, ' ').trim() : '';
+    }
+    catch (e) {
+        logSecurite('INFO', 'Nom de la page non lu', e);
+    }
 }
 async function majPages() {
     etat.pageProtegee = false;
@@ -7563,11 +7576,11 @@ function afficherVue(vue, garderFocus) {
         relayer(majClocheSalles(), 'Cloche dans le nom des pages');
     }
     zone.classList.toggle('w-contenu--plan', vue === 'plan');
-    var nomW = etat.page && etat.page.titre ? etat.page.titre : 'WuitSalles';
+    var nomW = etat.nomPage ? etat.nomPage.replace(/^[^\p{L}\p{N}]+/u, '') : etat.page && etat.page.titre ? etat.page.titre : 'WuitSalles';
     document.title = etat.config && etat.config.name && vue === 'plan' ? etat.config.name + ' - ' + nomW : nomW;
     var h1 = document.getElementById('bandeauTitre');
     if (h1) {
-        h1.textContent = etat.page && etat.page.titre ? etat.page.titre : TITRE_DEFAUT;
+        h1.textContent = etat.nomPage || (etat.page && etat.page.titre ? etat.page.titre : TITRE_DEFAUT);
     }
     var aideB = document.getElementById('bandeauAide');
     if (aideB) {
@@ -10943,7 +10956,10 @@ async function chargerTout() {
         etat.peutModifier = droitModifier && etat.page.modifier;
         etat.peutAjouterPage = droitModifier && etat.page.ajouter;
     }
-    else if (etat.peutParametrer && etat.niveauAcces === 'full' && !etat.copiesNettoyees) {
+    if (etat.nomPage === undefined) {
+        await lireNomPage();
+    }
+    if (!etat.page && etat.peutParametrer && etat.niveauAcces === 'full' && !etat.copiesNettoyees) {
         etat.copiesNettoyees = true;
         if (await nettoyerCopies()) {
             await lirePlans();
