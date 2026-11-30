@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitAccueil
-  Version : 1.1.2 - 30/11/2026
+  Version : 1.2.0 - 30/11/2026
   Description : page d'accueil des agents : mot d'accueil et une carte par service publié.
 -->
 <head>
@@ -174,7 +174,9 @@
     .a-contact { min-width: 14rem; max-width: 20rem; padding: .75rem 1rem; background: var(--background-alt-blue-france); color: var(--text-default-grey); font-size: .875rem; }
     .a-contact p { margin: 0; font-size: .875rem; overflow-wrap: break-word; }
     .a-contact .a-contact__titre { font-weight: 700; color: var(--text-title-grey); }
-    .a-cartes { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+    .a-cartes { display: grid; grid-template-columns: repeat(var(--a-nb, 4), minmax(0, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+    @media (max-width: 75em) { .a-cartes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 40em) { .a-cartes { grid-template-columns: 1fr; } }
     .a-carte { border: 1px solid var(--border-default-grey); background: var(--background-default-grey); color: var(--text-default-grey); padding: 1rem 1.25rem; display: flex; flex-direction: column; gap: .625rem; }
     .a-carte__tete { display: flex; align-items: center; gap: .625rem; }
     .a-carte__ico { width: 2.5rem; height: 2.5rem; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--background-action-low-blue-france); color: var(--text-action-high-blue-france); flex: none; }
@@ -194,6 +196,26 @@
       .a-mot { flex-direction: column; }
       .a-contact { max-width: none; width: 100%; }
     }
+
+    .a-gtot { display: flex; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem; }
+    .a-gtot__c { margin: 0; padding: .75rem 1rem; min-width: 12rem; border: 1px solid var(--border-default-grey); background: var(--background-default-grey); display: flex; flex-direction: column; font-size: .875rem; color: var(--text-mention-grey); }
+    .a-gtot__c strong { font-size: 1rem; color: var(--text-title-blue-france); }
+    #bandeauRole{ text-transform: none; }
+
+    .a-carte__nb { margin: 0 0 0 auto; text-transform: none; }
+    .a-mes { display: flex; flex-direction: column; gap: .375rem; }
+    .a-mes__titre { margin: .25rem 0 0; font-size: .875rem; }
+    .a-mes__liste { margin: 0; padding: 0; }
+    .a-md { list-style: none; padding: .375rem 0; border-bottom: 1px solid var(--border-default-grey); display: flex; flex-direction: column; font-size: .875rem; }
+    .a-md::marker { content: none; }
+    .a-md--prochain { background: var(--background-alt-blue-france); padding: .5rem .75rem; border-bottom: 0; }
+    .a-md__det { font-size: .8125rem; color: var(--text-mention-grey); }
+    .a-md__st { align-self: flex-start; margin-top: .25rem; padding: 0 .375rem; font-size: .75rem; font-weight: 700; }
+    .a-st--attente { background: var(--background-contrast-yellow-tournesol); color: var(--text-label-yellow-tournesol); }
+    .a-st--ok { background: var(--background-contrast-success); color: var(--text-default-success); }
+    .a-st--action { background: var(--background-contrast-warning); color: var(--text-default-warning); }
+    .a-st--cours { background: var(--background-action-low-blue-france); color: var(--text-action-high-blue-france); }
+    .a-gtot__c--action strong { color: var(--text-default-warning); }
 
 </style>
 </head>
@@ -229,7 +251,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.1.2';
+var VERSION_WIDGET = '1.2.0';
 var HOMOLOGUE = false;
 /* Couleurs des choix définies dans Grist (fond, texte, gras, italique, souligné, barré) */
 var TAILLE_MAX_SVG = 200000;
@@ -246,6 +268,11 @@ function chargerAccesWidget(niveau) {
         _accesRecu();
         _accesRecu = null;
     }
+}
+function deuxChiffres(n) { return (n < 10 ? '0' : '') + n; }
+function heure(ms) {
+    var d = new Date(ms);
+    return d.getHours() + ' h ' + deuxChiffres(d.getMinutes());
 }
 function trouverTable(motif) {
     var m = motif.toUpperCase();
@@ -306,6 +333,18 @@ async function agir(actions) {
     var r = await gristAvecTimeout(grist.docApi.applyUserActions(actions), DELAI_API_MS);
     masquerErreur();
     return r;
+}
+async function obtenirJeton() {
+    var j = etat.jeton;
+    if (j && Date.now() < j.expire) {
+        return j;
+    }
+    var r = await gristAvecTimeout(grist.docApi.getAccessToken({ readOnly: true }), 15000);
+    if (!r || !r.token || !/^https:\/\//i.test(String(r.baseUrl || ''))) {
+        throw new Error('Jeton de lecture indisponible');
+    }
+    etat.jeton = { token: r.token, baseUrl: r.baseUrl, expire: Date.now() + Math.max(0, (r.ttlMsecs || 60000) - 30000) };
+    return etat.jeton;
 }
 var ID_OWNER = 'ADMIN_ONLY';
 function trouverOwner() {
@@ -1253,9 +1292,12 @@ function servicesPublies() {
 function carteService(r) {
     var t = carteTextes(r);
     var nom = r.pages[0] ? r.pages[0].nom : r.def.nomDefaut;
+    var mes = typeof blocMesDemandes === 'function' ? blocMesDemandes(r.def.cle) : null;
     return creer('article', { classe: 'a-carte' }, [
-        creer('div', { classe: 'a-carte__tete' }, [creer('span', { classe: 'a-carte__ico fr-icon-' + r.def.icone, attrs: { 'aria-hidden': 'true' } }), creer('h3', { classe: 'a-carte__titre', texte: sansEmoji(nom) })]),
+        creer('div', { classe: 'a-carte__tete' }, [creer('span', { classe: 'a-carte__ico fr-icon-' + r.def.icone, attrs: { 'aria-hidden': 'true' } }), creer('h3', { classe: 'a-carte__titre', texte: sansEmoji(nom) }), typeof etiquetteMes === 'function' ? etiquetteMes(r.def.cle) : null]),
         creer('p', { classe: 'a-carte__phrase', texte: t.phrase }),
+        mes,
+        mes ? creer('h4', { classe: 'a-mes__titre', texte: 'Comment ça marche' }) : null,
         creer('ol', { classe: 'a-pas' }, t.etapes.map(function (e, i) { return creer('li', {}, [creer('span', { classe: 'a-rond', texte: String(i + 1), attrs: { 'aria-hidden': 'true' } }), creer('span', { texte: e })]); })),
         creer('p', { classe: 'a-carte__ou' }, ['Dans la liste des pages, à gauche : ', creer('strong', { texte: nom })])
     ]);
@@ -1267,14 +1309,46 @@ function rendreAccueil(zone) {
     var faq = pub.filter(function (r) { return r.def.cle === 'faq'; })[0];
     zone.appendChild(creer('h2', { classe: 'w-titre-fluo', id: 'titreVue', texte: 'Bienvenue', attrs: { tabindex: '-1' } }));
     zone.appendChild(creer('div', { classe: 'a-mot' }, [creer('div', { classe: 'a-mot__corps' }, cartes.length || faq ? texteMultiligne(a.texte) : [creer('p', { classe: 'a-mot__texte', texte: 'Les services de ce document ouvrent bientôt.' })]), blocContact(a)]));
+    if (cartes.length && typeof totauxMes === 'function') {
+        zone.appendChild(totauxMes());
+    }
     if (cartes.length) {
-        zone.appendChild(creer('div', { classe: 'a-cartes' }, cartes.map(carteService)));
+        var grille = creer('div', { classe: 'a-cartes' }, cartes.map(carteService));
+        grille.style.setProperty('--a-nb', String(Math.min(4, cartes.length)));
+        zone.appendChild(grille);
     }
     if (faq) {
         zone.appendChild(creer('div', { classe: 'a-faq' }, [creer('span', { classe: 'fr-icon-questionnaire-line', attrs: { 'aria-hidden': 'true' } }),
             creer('p', {}, ['Les réponses aux questions les plus fréquentes, et la possibilité de poser la vôtre, dans ', creer('strong', { texte: faq.pages[0].nom }), '.'])]));
     }
 }
+function tableParPrefixe(prefixe) {
+    return Object.keys(etat.meta.tables).filter(function (t) { return t.toUpperCase().replace(/_+$/, '').indexOf(prefixe) === 0; }).sort(function (a, b) { return a.length - b.length; })[0] || null;
+}
+function lignesColonnes(d) {
+    var ids = d && Array.isArray(d.id) ? d.id : [];
+    return ids.map(function (id, i) { var o = { id: id }; Object.keys(d).forEach(function (k) { o[k] = d[k][i]; }); return o; });
+}
+function texteDate(sec, heure) {
+    if (typeof sec !== 'number') {
+        return '';
+    }
+    var d = new Date(sec * 1000);
+    var t = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+    return heure ? t + ', ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }).replace(':', ' h ') : t;
+}
+function joursDepuis(sec) { return typeof sec === 'number' ? Math.max(0, Math.floor((Date.now() / 1000 - sec) / 86400)) : 0; }
+function traceAnnulation(l) {
+    var lignes = String(l.HISTORIQUE || '').split('\n').filter(Boolean);
+    for (var i = lignes.length - 1; i >= 0; i--) {
+        var m = /^(\d{2}\/\d{2}\/\d{4}) (\d{2}:\d{2}) (.*) : (.*)$/.exec(lignes[i]);
+        if (m && m[4] === l.STATUT) {
+            return (m[3] ? 'par ' + m[3] + ' ' : '') + 'le ' + m[1].slice(0, 5) + ' à ' + m[2].replace(':', ' h ');
+        }
+    }
+    return '';
+}
+
 var NOM_WIDGET = 'WuitAccueil';
 var CLE_AIDE = 'wuitaccueil:aide';
 var AIDE = {
@@ -1335,6 +1409,7 @@ async function initialiser() {
         await lirePages();
         analyserTout();
         await lireNomPage();
+        await lireMesDemandes();
         masquerLoader();
         afficherVue('accueil');
     }
@@ -1359,6 +1434,133 @@ function majBandeauRole() {
 }
 function contexteAide() {
     return { etapes: [], courante: -1 };
+}
+
+var MES = {
+    achats: { table: 'DEMANDES_WUITACHATS', titre: 'Mes demandes', moi: function (l, m) { return l.EMAIL_DEMANDEUR === m.email || l.EMAIL_BENEFICIAIRE === m.email || l.CREE_PAR === m.email; },
+        enCours: function (l) { return ['À valider par le chef de service', 'En attente de traitement', 'En cours de traitement SGA'].indexOf(l.STATUT) !== -1; },
+        libelle: function (l) { return l.DESCRIPTION || 'Demande'; }, detail: function (l) { return [l.NUMERO, typeof l.CREE_LE === 'number' ? 'demandée ' + (joursDepuis(l.CREE_LE) ? 'il y a ' + pluriel(joursDepuis(l.CREE_LE), 'jour') : 'aujourd\'hui') : ''].filter(Boolean).join(' · '); } },
+    billets: { table: 'DEMANDES_DE_DEPLACEMENT_WUITBILLETS', titre: 'Mes demandes', moi: function (l, m) { return l.EMAIL_DEMANDEUR === m.email || l.EMAIL_VOYAGEUR === m.email || l.CREE_PAR === m.email; },
+        enCours: function (l) { return ['Billets émis', 'Refusée', 'Annulée'].indexOf(l.STATUT) === -1; }, action: function (l) { return l.STATUT === 'À compléter'; },
+        libelle: function (l) { return [l.DEPART_ALLER, l.ARRIVEE_ALLER].filter(Boolean).join(' - ') || 'Déplacement'; }, detail: function (l) { return [l.NUMERO, l.TYPE, typeof l.DATE_ALLER === 'number' ? texteDate(l.DATE_ALLER) : ''].filter(Boolean).join(' · '); } },
+    trajets: { table: 'TRAJETS_WUITVEHICULES', titre: 'Mes trajets', prochain: true, moi: function (l, m) { return l.EMAIL_DEMANDEUR === m.email || l.EMAIL_BENEFICIAIRE === m.email || l.CREE_PAR === m.email; },
+        enCours: function (l, maint) { return ['En attente de traitement', 'En cours de traitement', 'Validée'].indexOf(l.STATUT) !== -1 && (typeof l.DEPART !== 'number' || l.DEPART >= maint); },
+        libelle: function (l) { return l.ADRESSE_DESTINATION || 'Trajet'; }, detail: function (l) { return typeof l.DEPART === 'number' ? texteDate(l.DEPART, true) : ''; }, quand: 'DEPART' },
+    salles: { table: 'RESERVATIONS_WUITSALLES', titre: 'Mes réservations', prochain: true, moi: function (l, m) { return l.CREE_PAR === m.email; },
+        enCours: function (l, maint) { return ['Annulée', 'Refusée'].indexOf(l.STATUT) === -1 && typeof l.DEBUT === 'number' && l.DEBUT >= maint; },
+        libelle: function (l) { return l.OBJET || 'Réservation'; }, detail: function (l) { return typeof l.DEBUT === 'number' ? texteDate(l.DEBUT, true) : ''; }, quand: 'DEBUT' }
+};
+function idDuJeton(t) {
+    try {
+        var b = String(t || '').split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+        var o = JSON.parse(decodeURIComponent(escape(atob(b + '==='.slice((b.length + 3) % 4)))));
+        return o && o.userId !== undefined ? String(o.userId) : '';
+    }
+    catch (e) {
+        return '';
+    }
+}
+async function lireMesDemandes() {
+    etat.mes = { connu: false, services: {} };
+    var tp = tableParPrefixe('PERSONNES_DU_POSTE');
+    if (!tp) {
+        return;
+    }
+    var moi = null;
+    try {
+        var j = await obtenirJeton();
+        var uid = idDuJeton(j.token);
+        if (uid) {
+            moi = lignesColonnes(await lireTable(tp)).filter(function (p) { return String(p.CONNEXION || '') === uid && p.EMAIL; })[0] || null;
+        }
+    }
+    catch (e) {
+        logSecurite('INFO', 'Personne connectée non reconnue', e);
+    }
+    if (!moi) {
+        return;
+    }
+    var m = { id: moi.id, email: String(moi.EMAIL).trim().toLowerCase() };
+    etat.mes.connu = true;
+    var maint = Date.now() / 1000;
+    var cles = Object.keys(MES);
+    for (var i = 0; i < cles.length; i++) {
+        var d = MES[cles[i]];
+        var tid = tableParPrefixe(d.table);
+        if (!tid) {
+            continue;
+        }
+        var lignes = [];
+        try {
+            lignes = lignesColonnes(await lireTable(tid));
+        }
+        catch (e2) {
+            logSecurite('INFO', 'Demandes non lues : ' + cles[i], e2);
+            continue;
+        }
+        lignes.forEach(function (l) { ['EMAIL_DEMANDEUR', 'EMAIL_BENEFICIAIRE', 'EMAIL_VOYAGEUR', 'CREE_PAR'].forEach(function (k) { if (typeof l[k] === 'string') {
+            l[k] = l[k].trim().toLowerCase();
+        } }); });
+        var miennes = lignes.filter(function (l) { return d.moi(l, m); });
+        var cours = miennes.filter(function (l) { return d.enCours(l, maint); });
+        if (d.quand) {
+            cours.sort(function (a, b) { return (a[d.quand] || 0) - (b[d.quand] || 0); });
+        }
+        else {
+            cours.sort(function (a, b) { return (b.CREE_LE || 0) - (a.CREE_LE || 0); });
+        }
+        var annulees = cles[i] === 'salles' ? miennes.filter(function (l) { return l.STATUT === 'Annulée' && typeof l.MODIFIE_LE === 'number' && maint - l.MODIFIE_LE < 7 * 86400 && String(l.MODIFIE_PAR || '').toLowerCase() !== m.email; }) : [];
+        etat.mes.services[cles[i]] = { cours: cours, actions: d.action ? cours.filter(d.action) : [], annulees: annulees };
+    }
+}
+function classeStatut(l, d) {
+    if (d.action && d.action(l)) {
+        return 'a-st--action';
+    }
+    return ['Validée', 'Billets émis'].indexOf(l.STATUT) !== -1 ? 'a-st--ok' : /attente|valider|valoriser/i.test(String(l.STATUT || '')) ? 'a-st--attente' : 'a-st--cours';
+}
+function blocMesDemandes(cle) {
+    var d = MES[cle], x = etat.mes && etat.mes.services[cle];
+    if (!d || !x) {
+        return null;
+    }
+    var l = d.prochain ? x.cours.slice(0, 1) : x.cours.slice(0, 3);
+    var items = l.map(function (r) {
+        return creer('li', { classe: d.prochain ? 'a-md a-md--prochain' : 'a-md' }, [creer('strong', { texte: d.libelle(r) }), creer('span', { classe: 'a-md__det', texte: d.detail(r) }),
+            creer('span', { classe: 'a-md__st ' + classeStatut(r, d), texte: (d.action && d.action(r) ? r.STATUT : r.STATUT) || '' })]);
+    });
+    var reste = x.cours.length - l.length;
+    return creer('div', { classe: 'a-mes' }, [creer('h4', { classe: 'a-mes__titre', texte: d.titre }),
+        items.length ? creer('ul', { classe: 'a-mes__liste' }, items) : creer('p', { classe: 'w-mention', texte: cle === 'salles' ? 'Aucune réservation à venir.' : (cle === 'trajets' ? 'Aucun trajet à venir.' : 'Aucune demande en cours.') }),
+        reste > 0 ? creer('p', { classe: 'w-mention', texte: 'Et ' + pluriel(reste, d.prochain ? 'autre à venir' : 'autre en cours', d.prochain ? 'autres à venir' : 'autres en cours') + '.' }) : null,
+        x.annulees.length ? creer('p', { classe: 'w-mention', texte: 'Annulée cette semaine : ' + x.annulees.map(function (a) { return '« ' + (a.OBJET || 'réservation') + ' » ' + traceAnnulation(a); }).join(' ; ') + '.' }) : null]);
+}
+function etiquetteMes(cle) {
+    var x = etat.mes && etat.mes.services[cle];
+    if (!x) {
+        return null;
+    }
+    var n = x.cours.length, a = x.actions.length;
+    var texte = a ? pluriel(a, 'à compléter', 'à compléter') : n ? (MES[cle].prochain ? n + ' à venir' : n + ' en cours') : (cle === 'trajets' ? 'Aucun en cours' : cle === 'salles' ? 'Aucune à venir' : 'Aucune en cours');
+    return creer('p', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon a-carte__nb ' + (a ? 'fr-badge--warning' : n ? 'fr-badge--info' : ''), texte: texte });
+}
+function totauxMes() {
+    if (!etat.mes || !etat.mes.connu) {
+        return creer('div', { classe: 'a-gtot' }, [creer('p', { classe: 'a-gtot__c' }, [creer('strong', { texte: 'Aucune demande en cours' }), creer('span', { texte: 'Vos demandes s\'afficheront ici dès la première.' })])]);
+    }
+    var s = etat.mes.services, n = 0, nb = 0, a = 0, prochaine = null;
+    Object.keys(s).forEach(function (k) {
+        n += s[k].cours.length;
+        nb += s[k].cours.length ? 1 : 0;
+        a += s[k].actions.length;
+    });
+    if (s.salles && s.salles.cours.length) {
+        prochaine = s.salles.cours[0];
+    }
+    return creer('div', { classe: 'a-gtot' }, [
+        creer('p', { classe: 'a-gtot__c' }, [creer('strong', { texte: n ? pluriel(n, 'demande en cours', 'demandes en cours') : 'Aucune demande en cours' }), creer('span', { texte: n ? (nb > 1 ? 'dans ' + nb + ' services' : 'dans 1 service') : 'Vos demandes s\'afficheront ici.' })]),
+        a ? creer('p', { classe: 'a-gtot__c a-gtot__c--action' }, [creer('strong', { texte: pluriel(a, 'demande à compléter', 'demandes à compléter') }), creer('span', { texte: 'Ouvrez le service pour la compléter.' })]) : null,
+        prochaine ? creer('p', { classe: 'a-gtot__c' }, [creer('strong', { texte: 'Prochaine réservation' }), creer('span', { texte: texteDate(prochaine.DEBUT, true) + (prochaine.OBJET ? ', ' + prochaine.OBJET : '') })]) : null]);
 }
 
 document.getElementById('bandeauVersion').textContent = 'v' + VERSION_WIDGET;
