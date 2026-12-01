@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitFusion
-  Version : 1.6.1 - 01/12/2026
+  Version : 1.6.2 - 01/12/2026
   Description : documents à imprimer (courriers, notes, fiches) fusionnés avec une table.
 -->
 <head>
@@ -893,8 +893,12 @@
     .w-fiche-barre__etat { font-size: .875rem; color: var(--text-default-success); }
     .w-fiche-fond { flex: 1 1 auto; overflow: auto; padding: 1rem; background: var(--background-alt-grey); }
     .w-fiche-pages { display: flex; justify-content: center; }
-    .w-fiche-feuille { flex: 0 0 auto; }
-    .p-page.w-fiche-page { position: relative; contain: none; overflow: visible; box-shadow: 0 1px 4px rgba(0, 0, 0, .15); }
+    .w-fiche-feuille { flex: 1 1 auto; width: 100%; min-width: 0; }
+    .p-page.w-fiche-page { position: relative; contain: none; overflow: visible; min-height: 24rem; box-shadow: 0 1px 4px rgba(0, 0, 0, .15); }
+    .w-fiche-page .p-fields--2 { grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
+    .w-fiche-items { overflow-x: auto; }
+    .w-fiche-page .w-fz-ctl.fr-input, .w-fiche-page .w-fz-ctl.fr-select { max-width: 100%; }
+    @media (max-width: 36rem) { .w-fiche-fond { padding: .5rem; } .p-fz { display: block; } .p-fz .w-fz-ctl.fr-input, .p-fz .w-fz-ctl.fr-select, .p-fz .w-combo { display: block; width: 100%; min-width: 0; } }
     .w-fiche-corps { position: relative; }
     .w-fiche-corps > .p-u:last-child { margin-bottom: 0; }
     .w-fiche-saut { border-top: 1px dashed var(--border-default-grey); margin: 0 0 9pt; }
@@ -1311,7 +1315,7 @@
   </div>
   <div id="pPrint" aria-hidden="true"></div>
 <script>'use strict';
-var VERSION_WIDGET = '1.6.1';
+var VERSION_WIDGET = '1.6.2';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -8483,7 +8487,7 @@ function zonesRequisesManquantes(cfg, i, valeurs) {
             return;
         }
         var col = infoColonne(cfg.table, b.path);
-        if (!col) {
+        if (!col || b.edit === false || !zoneEcrivable(col)) {
             return;
         }
         var v = valeurs ? valeurs[col.colId] : (i >= 0 ? cellule(cfg.table, i, col.colId) : undefined);
@@ -8796,6 +8800,28 @@ function controleListeFiche(col, valeur, id, nom, surChange) {
 function controleZone(col, valeur, id, nom, surChange, compact) {
     var s = sorteZone(col);
     var marquer = function (el) { el.addEventListener('input', function () { el.setAttribute('data-sale', '1'); }); };
+    /* Une date se tape morceau par morceau : chaque morceau donne déjà une
+       date valide (année 0002…). On enregistre donc en quittant la zone ou
+       avec Entrée, jamais pendant la frappe. */
+    var enQuittant = function (el, lire) {
+        var depart = el.value;
+        var valider = function () {
+            if (el.value === depart) {
+                el.removeAttribute('data-sale');
+                return;
+            }
+            depart = el.value;
+            el.removeAttribute('data-sale');
+            surChange(lire(), el);
+        };
+        el.addEventListener('input', function () { el.setAttribute('data-sale', '1'); });
+        el.addEventListener('change', function () { el.setAttribute('data-sale', '1'); });
+        el.addEventListener('blur', valider);
+        el.addEventListener('keydown', function (e) { if (e.key === 'Enter') {
+            e.preventDefault();
+            valider();
+        } });
+    };
     var c;
     if (s === 'case') {
         c = creer('input', { classe: 'w-fz-case', id: id, attrs: { type: 'checkbox', 'aria-label': compact ? nom : null }, coche: valeur === true });
@@ -8807,7 +8833,7 @@ function controleZone(col, valeur, id, nom, surChange, compact) {
     }
     if (s === 'dateHeure') {
         c = creer('input', { classe: 'fr-input w-fz-ctl', id: id, valeur: texteDateHeureZone(valeur, col), attrs: { type: 'datetime-local', 'aria-label': compact ? nom : null } });
-        c.addEventListener('change', function () { surChange(c.value ? secondesDateHeureZone(c.value, col) : null, c); });
+        enQuittant(c, function () { return c.value ? secondesDateHeureZone(c.value, col) : null; });
         return c;
     }
     if (s === 'ref' && optionsRefFiche(col).length > FICHE_LISTE_COURTE) {
@@ -8852,9 +8878,9 @@ function controleZone(col, valeur, id, nom, surChange, compact) {
     }
     if (s === 'date') {
         c = creer('input', { classe: 'fr-input w-fz-ctl', id: id, valeur: isoDepuisSecondes(valeur), attrs: { type: 'date', 'aria-label': compact ? nom : null } });
-        c.addEventListener('change', function () {
+        enQuittant(c, function () {
             var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(c.value);
-            surChange(m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 1000 : null, c);
+            return m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 1000 : null;
         });
         return c;
     }
@@ -8900,7 +8926,7 @@ function uniteZone(b, rc) {
         var nouveau = !!rc.fiche.nouveau;
         var modifiable = b.edit !== false && zoneEcrivable(col) && etat.peutModifier && (nouveau || rc.i >= 0);
         var id = 'pZone_' + b.id;
-        var manque = !!b.requis && zoneVide(v, col);
+        var manque = !!b.requis && modifiable && zoneVide(v, col);
         if (manque) {
             el.classList.add('p-fz--manque');
         }
@@ -8946,8 +8972,6 @@ function uniteZone(b, rc) {
     }
     return [{ el: el }];
 }
-/* Écritures de la fiche : sans passer par agir(), pour qu'un refus sur une
-   seule information ne fasse pas basculer tout le widget en consultation. */
 /* Après une écriture, seules la table écrite et celle des dossiers sont
    relues (les totaux du dossier peuvent dépendre des lignes liées). */
 async function rechargerFiche(actions) {
@@ -8961,6 +8985,8 @@ async function rechargerFiche(actions) {
         await chargerTableDonnees(l[k]);
     }
 }
+/* Écritures de la fiche : sans passer par agir(), pour qu'un refus sur une
+   seule information ne fasse pas basculer tout le widget en consultation. */
 async function ecrireFiche(actions, quoi) {
     etat.ficheEcritures = (etat.ficheEcritures || 0) + 1;
     majEtatFiche('Enregistrement…');
@@ -9081,6 +9107,11 @@ async function ajouterLigneFiche(b, tidE, idP, cols) {
     }
     rendreFiche(true);
 }
+function tableVisee(tid) {
+    return Object.keys(etat.meta.tables || {}).some(function (t) {
+        return colonnesDe(t).some(function (c) { var ty = String(c.type || ''); return ty === 'Ref:' + tid || ty === 'RefList:' + tid; });
+    });
+}
 async function retirerLigneFiche(tidE, idL, rang, nomT) {
     var j = indexDe(tidE, idL);
     var garde = {};
@@ -9094,9 +9125,14 @@ async function retirerLigneFiche(tidE, idL, rang, nomT) {
     }
     try {
         await ecrireFiche([['RemoveRecord', tidE, idL]], 'ligne retirée');
-        toast('Ligne ' + rang + ' retirée de ' + nomT + '.', { type: 'succes', action: { libelle: 'Annuler', id: 'pAnnulerRetrait', fn: function () {
-            return ecrireFiche([['AddRecord', tidE, null, garde]], 'ligne remise').then(function () { annoncer('Ligne remise.'); rendreFiche(true); }, function () { rendreFiche(true); });
-        } } });
+        if (tableVisee(tidE)) {
+            toast('Ligne ' + rang + ' retirée de ' + nomT + '.', { type: 'succes' });
+        }
+        else {
+            toast('Ligne ' + rang + ' retirée de ' + nomT + '.', { type: 'succes', action: { libelle: 'Annuler', id: 'pAnnulerRetrait', fn: function () {
+                return ecrireFiche([['AddRecord', tidE, null, garde]], 'ligne remise').then(function () { annoncer('Ligne remise.'); rendreFiche(true); }, function () { rendreFiche(true); });
+            } } });
+        }
     }
     catch (e) {
         logSecurite('INFO', 'Ligne non retirée du tableau lié', e);
@@ -9247,10 +9283,11 @@ function dessinerFiche(zone, cfg, fond) {
     var page = nouvellePage(cfg, geo);
     page.classList.add('w-fiche-page');
     page.style.height = 'auto';
-    page.style.minHeight = geo.h + 'px';
+    page.style.width = '100%';
+    page.style.minHeight = '';
     page.setAttribute('aria-label', nv ? 'Nouveau dossier' : 'Fiche : ' + libelleLigne(cfg, i));
     var corps = creer('div', { classe: 'w-fiche-corps' });
-    corps.style.padding = geo.m + 'px';
+    corps.style.padding = 'clamp(12px, 5%, ' + geo.m + 'px)';
     (cfg.blocks || []).forEach(function (b) {
         if (b.type === 'footer') {
             return;
@@ -9270,12 +9307,11 @@ function dessinerFiche(zone, cfg, fond) {
         }
     });
     page.appendChild(corps);
+    /* À l'écran, la feuille garde la taille réelle du texte et se replie
+       quand la vue est étroite ; seul le PDF suit la page imprimée. */
     var feuille = creer('div', { classe: 'w-fiche-feuille' }, [page]);
+    feuille.style.maxWidth = geo.w + 'px';
     zone.appendChild(feuille);
-    var z = Math.min(1, zoomColonneDocument(fond || zone, cfg));
-    if (z < 1) {
-        feuille.style.zoom = String(z);
-    }
 }
 function ouvrirNouveauFiche() {
     etat.ficheNouveau = { valeurs: {}, cle: String(etat.cleConfig) };
@@ -9471,7 +9507,7 @@ function editeurZone(bl) {
     var ecrit = zoneEcrivable(col);
     l.push(choixListe(bl, 'edit', 'Pour l\'agent', ecrit ? [{ valeur: 'true', libelle: 'Modifiable' }, { valeur: 'false', libelle: 'Visible seulement' }] : [{ valeur: 'false', libelle: 'Visible seulement' }], null, function (v) { bl.edit = v === 'true'; changeBloc(); }));
     l[l.length - 1].querySelector('select').value = bl.edit !== false && ecrit ? 'true' : 'false';
-    l.push(caseACocher(idEd(bl, 'requis'), 'À compléter', !!bl.requis, function (e) { bl.requis = e.target.checked; changeBloc(); }, { petit: true, aide: 'Une zone vide est signalée et comptée en haut de la fiche. Elle est demandée pour créer un dossier.' }));
+    l.push(caseACocher(idEd(bl, 'requis'), 'À compléter', !!bl.requis, function (e) { bl.requis = e.target.checked; changeBloc(); }, { petit: true, aide: 'Pour une zone modifiable : vide, elle est signalée et comptée en haut de la fiche, et demandée pour créer un dossier.' }));
     l.push(choixListe(bl, 'largeur', 'Taille', [{ valeur: 'S', libelle: 'Petite' }, { valeur: 'M', libelle: 'Moyenne' }, { valeur: 'L', libelle: 'Toute la largeur' }]));
     return l;
 }
@@ -9483,7 +9519,7 @@ function reglageDossierFu(b) {
         f.choix, function (v) { f.choix = v === 'selection' ? 'selection' : 'liste'; marquerTouche(); });
     var lg = g.querySelector('legend');
     if (lg) {
-        lg.parentNode.removeChild(lg);
+        lg.classList.add('fr-sr-only');
     }
     g.classList.remove('w-fs');
     return creer('div', { classe: 'w-rgs w-fiche-reg' }, [sousTitreFu('L\'agent choisit le dossier'), g]);
@@ -9507,8 +9543,9 @@ function reglageFicheFu(b) {
             var ecrit = zoneEcrivable(col);
             var s = liste('pDroitZone' + k, ecrit ? [{ valeur: 'oui', libelle: 'Modifiable' }, { valeur: 'non', libelle: 'Visible seulement' }] : [{ valeur: 'non', libelle: 'Visible seulement' }], x.edit !== false && ecrit ? 'oui' : 'non');
             s.setAttribute('aria-label', 'Pour l\'agent : ' + libelleZone(x, col));
-            s.addEventListener('change', function () { x.edit = s.value === 'oui'; changeBloc(); });
             var cb = creer('input', { id: 'pDroitRequis' + k, attrs: { type: 'checkbox', 'aria-label': 'À compléter : ' + libelleZone(x, col) }, coche: !!x.requis });
+            cb.disabled = !(x.edit !== false && ecrit);
+            s.addEventListener('change', function () { x.edit = s.value === 'oui'; cb.disabled = !x.edit; changeBloc(); });
             cb.addEventListener('change', function () { x.requis = cb.checked; changeBloc(); });
             tr.appendChild(creer('td', { texte: libelleZone(x, col) }));
             tr.appendChild(creer('td', { texte: NOMS_SORTES_ZONE[sorteZone(col)] }));
