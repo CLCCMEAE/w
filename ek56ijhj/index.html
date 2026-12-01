@@ -400,6 +400,8 @@ table.utable {border-collapse:collapse;font-size:.875rem;width:max-content;min-w
 .w-colonnes-perso__item .fr-btn { margin: 0; }
 .w-colonnes-perso__nom { flex: 1 1 auto; min-width: 0; font-weight: 700; }
 .w-colonnes-perso__item[data-editing] { display: block; padding: .5rem 0; }
+.w-colonnes-affichage__titre { margin: 1rem 0 .25rem; font-size: .875rem; }
+.w-colonnes-perso__item .fr-checkbox-group { margin: 0; }
 .w-colonnes-aide { color: inherit; display: flex; flex-direction: column; gap: .375rem; margin: 0; padding: .5rem .75rem; background: var(--background-alt-grey); font-size: .8125rem; }
 .w-colonnes-aide p { margin: 0; }
 #thAddCol.th-new-col { min-width: 0; padding: .5rem; }
@@ -514,6 +516,8 @@ table.utable {border-collapse:collapse;font-size:.875rem;width:max-content;min-w
       <ul class="w-colonnes-perso" id="listeColonnesPerso"></ul>
       <div id="thAddCol"></div>
       <div><button type="button" class="fr-btn fr-btn--sm fr-btn--secondary fr-icon-add-line fr-btn--icon-left" id="btnAjouterColonne">Ajouter une colonne</button></div>
+      <p class="w-colonnes-affichage__titre"><strong>Ordre et affichage dans le tableau</strong><span class="fr-hint-text">Pour toutes les personnes qui ouvrent cette page. Décochez pour masquer une colonne, sans rien effacer.</span></p>
+      <ul class="w-colonnes-perso" id="listeAffichageColonnes"></ul>
      </div>
     </li>
     <li class="w-etape" data-etape="acces" id="etape-acces">
@@ -570,7 +574,7 @@ table.utable {border-collapse:collapse;font-size:.875rem;width:max-content;min-w
 </div>
 <div class="w-toast fr-alert fr-alert--sm fr-alert--info" id="wToast" role="status" aria-live="polite" hidden><p class="w-toast__message" id="wToastMsg"></p><span class="w-toast__action" id="wToastAction"></span><button type="button" class="fr-btn fr-btn--tertiary-no-outline fr-btn--sm fr-icon-close-line w-infobulle" id="wToastFermer" aria-label="Fermer le message" data-infobulle="Fermer"><span class="fr-sr-only">Fermer le message</span></button></div>
 <script>'use strict';
-var VERSION_WIDGET = '1.0.9';
+var VERSION_WIDGET = '1.0.10';
 var HOMOLOGUE = false;
 function validerNombre(valeur, min, max, defaut) {
     var n = parseFloat(valeur);
@@ -758,7 +762,7 @@ function estRefusDroits(e) {
     return /blocked by|access rules|acl_deny|permission|not allowed|insufficient|read.?only|viewer|refus|droits/i.test(m);
 }
 async function lireTable(t) {
-    return grist.docApi.fetchTable(t);
+    return /^_grist_/.test(t) ? lireMeta(t) : grist.docApi.fetchTable(t);
 }
 async function agir(actions) {
     return ecrireDocument(actions);
@@ -1527,6 +1531,7 @@ var CORE_FIELDS = [
     { id: 'MODIFIE_LE', type: 'DateTime', label: 'MODIFIÉ LE', meta: true }
 ];
 var records = [], customFields = [];
+var affichageColonnes = { ordre: [], masquees: [] };
 var visibleColDuDocument = {};
 var dernierBrutCentrale = null;
 var desambiguisationDeduite = {};
@@ -1711,6 +1716,7 @@ async function apiUpdate(id, data) {
     var a = grist.docApi;
     if (a.updateRecord)
         return a.updateRecord(NOM_TABLE_CENTRALE, id, d);
+    viderCacheMeta();
     return a.applyUserActions([['UpdateRecord', NOM_TABLE_CENTRALE, id, d]]);
 }
 async function saveCustomFields() {
@@ -1791,10 +1797,10 @@ async function lireRefTable(tableName, visibleColId, colDesambig, cacheKey) {
         }
         var typesCols = {};
         try {
-            var tMeta = await grist.docApi.fetchTable('_grist_Tables');
+            var tMeta = await lireMeta('_grist_Tables');
             var iT = tMeta.tableId.indexOf(tableName);
             if (iT !== -1) {
-                var cMeta = await grist.docApi.fetchTable('_grist_Tables_column');
+                var cMeta = await lireMeta('_grist_Tables_column');
                 for (var q = 0; q < cMeta.id.length; q++) {
                     if (cMeta.parentId[q] === tMeta.id[iT])
                         typesCols[cMeta.colId[q]] = String(cMeta.type[q] || '');
@@ -1896,8 +1902,8 @@ async function lireRefTable(tableName, visibleColId, colDesambig, cacheKey) {
     }
 }
 async function definirColonneAffichage(colIdRef, tableCible, colAffichage) {
-    var brutCols = await grist.docApi.fetchTable('_grist_Tables_column');
-    var brutTables = await grist.docApi.fetchTable('_grist_Tables');
+    var brutCols = await lireMeta('_grist_Tables_column');
+    var brutTables = await lireMeta('_grist_Tables');
     var nT = (brutTables.id || []).length;
     var refTableSource = 0, refTableCible = 0;
     for (var t = 0; t < nT; t++) {
@@ -1965,7 +1971,7 @@ async function definirColonneAffichage(colIdRef, tableCible, colAffichage) {
             await ecrireDocument([['AddColumn', NOM_TABLE_CENTRALE, colIdMasquee, { type: 'Any', isFormula: true, formula: formule }]]);
         }
     }
-    var relu = await grist.docApi.fetchTable('_grist_Tables_column');
+    var relu = await lireMeta('_grist_Tables_column');
     var refMasquee = 0;
     var nR = (relu.id || []).length;
     for (var r = 0; r < nR; r++) {
@@ -1986,7 +1992,7 @@ async function definirColonneAffichage(colIdRef, tableCible, colAffichage) {
                 visibleCol: refColAffichage,
                 displayCol: refMasquee
             }]]);
-    var controle = await grist.docApi.fetchTable('_grist_Tables_column');
+    var controle = await lireMeta('_grist_Tables_column');
     var nCtrl = (controle.id || []).length;
     for (var v = 0; v < nCtrl; v++) {
         if (controle.id[v] !== refColRef)
@@ -2015,7 +2021,7 @@ async function definirColonneAffichage(colIdRef, tableCible, colAffichage) {
     throw new Error('Le réglage n\'a pas été enregistré par le document.');
 }
 async function colonnesAffichablesDe(tableCible) {
-    var brutTables = await grist.docApi.fetchTable('_grist_Tables');
+    var brutTables = await lireMeta('_grist_Tables');
     var refCible = 0;
     var n = (brutTables.id || []).length;
     for (var i = 0; i < n; i++) {
@@ -2024,7 +2030,7 @@ async function colonnesAffichablesDe(tableCible) {
     }
     if (!refCible)
         return [];
-    var brutCols = await grist.docApi.fetchTable('_grist_Tables_column');
+    var brutCols = await lireMeta('_grist_Tables_column');
     var sortie = [];
     var nC = (brutCols.id || []).length;
     for (var c = 0; c < nC; c++) {
@@ -2241,7 +2247,7 @@ function findTable(tableList) {
 }
 async function lireColonnesCentrale() {
     try {
-        var metaT = await grist.docApi.fetchTable('_grist_Tables');
+        var metaT = await lireMeta('_grist_Tables');
         var refTable = null;
         for (var t = 0; t < (metaT.tableId || []).length; t++) {
             if (String(metaT.tableId[t]).toUpperCase() === String(NOM_TABLE_CENTRALE).toUpperCase()) {
@@ -2251,7 +2257,7 @@ async function lireColonnesCentrale() {
         }
         if (refTable === null)
             return null;
-        var cols = await grist.docApi.fetchTable('_grist_Tables_column');
+        var cols = await lireMeta('_grist_Tables_column');
         var sortie = [];
         for (var c = 0; c < (cols.id || []).length; c++) {
             if (cols.parentId[c] !== refTable)
@@ -2375,10 +2381,9 @@ async function reparerSchemaCentrale() {
 }
 async function detectTable() {
     try {
-        afficherLoader('Chargement…');
-        var meta = await grist.docApi.fetchTable('_grist_Tables');
+        $('mainScreen').style.display = '';
+        var meta = await lireMeta('_grist_Tables');
         var t = (meta.tableId || []).slice();
-        masquerLoader();
         if (!t || !Array.isArray(t)) {
             signalerEchecTable('Impossible de lire la structure du document.');
             return;
@@ -2392,7 +2397,7 @@ async function detectTable() {
         else {
             try {
                 afficherLoader('Création de la table…');
-                var metaAvant = await grist.docApi.fetchTable('_grist_Tables');
+                var metaAvant = await lireMeta('_grist_Tables');
                 var dejaLa = findTable(metaAvant.tableId || []);
                 if (dejaLa) {
                     NOM_TABLE_CENTRALE = dejaLa;
@@ -2425,7 +2430,7 @@ async function detectTable() {
                     }
                 }
                 try {
-                    var meta2 = await grist.docApi.fetchTable('_grist_Tables');
+                    var meta2 = await lireMeta('_grist_Tables');
                     var recs = tableToRecords(meta2);
                     var tblRec = recs.find(function (r) { return r.tableId === idCree; });
                     if (tblRec && tblRec.rawViewSectionRef)
@@ -2445,7 +2450,7 @@ async function detectTable() {
                     logSecurite('AVERTISSEMENT', 'Relecture des tables apres creation impossible', e2);
                 }
                 try {
-                    var meta3 = await grist.docApi.fetchTable('_grist_Tables');
+                    var meta3 = await lireMeta('_grist_Tables');
                     var ids3 = meta3.tableId || [];
                     var found3 = findTable(ids3);
                     if (found3)
@@ -2464,7 +2469,7 @@ async function detectTable() {
                 masquerLoader();
                 logSecurite('AVERTISSEMENT', 'Creation auto impossible (droits ?)', eC);
                 try {
-                    var metaR = await grist.docApi.fetchTable('_grist_Tables');
+                    var metaR = await lireMeta('_grist_Tables');
                     var foundR = findTable(metaR.tableId || []);
                     if (foundR) {
                         NOM_TABLE_CENTRALE = foundR;
@@ -2488,12 +2493,12 @@ async function detectTable() {
 }
 async function loadColumnMeta() {
     try {
-        var tblMeta = await grist.docApi.fetchTable('_grist_Tables');
+        var tblMeta = await lireMeta('_grist_Tables');
         var tblRecs = tableToRecords(tblMeta);
         var tblRec = tblRecs.find(function (r) { return r.tableId === NOM_TABLE_CENTRALE; });
         if (!tblRec)
             return;
-        var colMeta = await grist.docApi.fetchTable('_grist_Tables_column');
+        var colMeta = await lireMeta('_grist_Tables_column');
         var colRecs = tableToRecords(colMeta);
         var colRefParId = {};
         colRecs.forEach(function (c) {
@@ -2823,6 +2828,17 @@ async function refreshUsers(silent) {
             return String(a.PRENOM || '').toLowerCase().localeCompare(String(b.PRENOM || '').toLowerCase(), 'fr');
         });
         await loadColumnMeta();
+        var paramAff = records.find(function (r) { return r.EMAIL === '__PARAM__' && r.NOM === 'affichageColonnes'; });
+        affichageColonnes = { ordre: [], masquees: [] };
+        if (paramAff && paramAff.PRENOM) {
+            try {
+                var aff = JSON.parse(paramAff.PRENOM);
+                affichageColonnes = { ordre: Array.isArray(aff.ordre) ? aff.ordre.map(String) : [], masquees: Array.isArray(aff.masquees) ? aff.masquees.map(String) : [] };
+            }
+            catch (eAff) {
+                logSecurite('AVERTISSEMENT', 'Réglage des colonnes illisible', eAff);
+            }
+        }
         var paramRow = records.find(function (r) { return r.EMAIL === '__PARAM__' && r.NOM === 'customFields'; });
         if (paramRow && paramRow.PRENOM) {
             try {
@@ -2902,6 +2918,7 @@ function ajusterColonnesFigees() {
 function renderAll() {
     renderTableHeader();
     renderTableBody();
+    majListeAffichage();
     var mire = document.getElementById('chargementTableau');
     if (mire && !mire.hidden) {
         mire.hidden = true;
@@ -3214,7 +3231,7 @@ function ordonnerCellules(tr) {
     if (!cellules[0].dataset.col) {
         cellules[0].dataset.col = 'OEIL';
     }
-    var rang = function (c, i) {
+    var rangDefaut = function (c, i) {
         var k = ORDRE_COLONNES.indexOf(c.dataset.col);
         if (k !== -1) {
             return k;
@@ -3224,7 +3241,20 @@ function ordonnerCellules(tr) {
         }
         return 100 + i;
     };
-    cellules.map(function (c, i) { return { c: c, r: rang(c, i) }; }).sort(function (a, b) { return a.r - b.r; }).forEach(function (x) { tr.appendChild(x.c); });
+    var rang = function (c, i) {
+        if (c.dataset.col === 'OEIL') {
+            return -1;
+        }
+        var k = affichageColonnes.ordre.indexOf(c.dataset.col);
+        return k !== -1 ? k : 1000 + rangDefaut(c, i);
+    };
+    cellules.map(function (c, i) { return { c: c, r: rang(c, i) }; }).sort(function (a, b) { return a.r - b.r; }).forEach(function (x) {
+        if (x.c.dataset.col !== 'OEIL' && affichageColonnes.masquees.indexOf(x.c.dataset.col) !== -1) {
+            tr.removeChild(x.c);
+            return;
+        }
+        tr.appendChild(x.c);
+    });
 }
 var _tri = { col: null, sens: 1 };
 function valeurTri(r, col) {
@@ -3800,7 +3830,7 @@ function ouvrirEditionChamp(th, colId) {
             selRef.appendChild(o0r);
             if (f.refTable)
                 selRef.value = f.refTable;
-            grist.docApi.fetchTable('_grist_Tables').then(function (meta) {
+            lireMeta('_grist_Tables').then(function (meta) {
                 var ids = meta.tableId || [];
                 selRef.textContent = '';
                 var o1r = document.createElement('option');
@@ -4142,7 +4172,7 @@ function ouvrirFormulaireColonne() {
             o0.value = '';
             o0.textContent = 'Chargement…';
             selRef.appendChild(o0);
-            grist.docApi.fetchTable('_grist_Tables').then(function (meta) {
+            lireMeta('_grist_Tables').then(function (meta) {
                 var ids = meta.tableId || [];
                 selRef.textContent = '';
                 var o1 = document.createElement('option');
@@ -4287,10 +4317,10 @@ function boutonCopier(texte, libelleAccessible) {
     return b;
 }
 async function lireReglesDocument() {
-    var resMeta = await grist.docApi.fetchTable('_grist_ACLResources');
-    var resRules = await grist.docApi.fetchTable('_grist_ACLRules');
-    var tblMeta = await grist.docApi.fetchTable('_grist_Tables');
-    var colMeta = await grist.docApi.fetchTable('_grist_Tables_column');
+    var resMeta = await lireMeta('_grist_ACLResources');
+    var resRules = await lireMeta('_grist_ACLRules');
+    var tblMeta = await lireMeta('_grist_Tables');
+    var colMeta = await lireMeta('_grist_Tables_column');
     var resources = tableToRecords(resMeta);
     var rules = tableToRecords(resRules).sort(function (a, b) { return (a.rulePos || 0) - (b.rulePos || 0); });
     var resParId = {};
@@ -4314,7 +4344,7 @@ async function lireReglesDocument() {
     });
     var libelles = {};
     try {
-        var vs = await grist.docApi.fetchTable('_grist_Views_section');
+        var vs = await lireMeta('_grist_Views_section');
         var titres = {};
         (vs.id || []).forEach(function (id, i) { titres[id] = (vs.title || [])[i]; });
         (tblMeta.tableId || []).forEach(function (t, i) { var ti = titres[(tblMeta.rawViewSectionRef || [])[i]]; if (ti)
@@ -5017,6 +5047,96 @@ function ligneRetenueParFiltres(rec) {
     }
     return ok;
 }
+function colonnesAffichables() {
+    var l = [{ id: 'ACTIF', label: 'AUTORISÉ' }, { id: 'MODE_ADMIN', label: 'MODE STRUCTURE' }, { id: 'ROLE_GRIST', label: 'RÔLE' }, { id: 'PRENOM', label: 'PRÉNOM' }, { id: 'NOM', label: 'NOM' }];
+    getTableCols().forEach(function (c) {
+        if (c === 'PRENOM' || c === 'NOM') {
+            return;
+        }
+        var f = getFieldDef(c);
+        l.push({ id: c, label: f ? f.label.toUpperCase() : c.toUpperCase() });
+    });
+    var defaut = function (x, i) { var k = ORDRE_COLONNES.indexOf(x.id); return k !== -1 ? k : (x.id === 'MODIFIE_LE' ? 9999 : 100 + i); };
+    return l.map(function (x, i) { var k = affichageColonnes.ordre.indexOf(x.id); return { x: x, r: k !== -1 ? k : 1000 + defaut(x, i) }; })
+        .sort(function (a, b) { return a.r - b.r; }).map(function (o) { return o.x; });
+}
+async function enregistrerAffichageColonnes(ordre, masquees) {
+    affichageColonnes = { ordre: ordre, masquees: masquees };
+    renderAll();
+    majListeAffichage();
+    try {
+        var json = JSON.stringify(affichageColonnes);
+        var param = records.find(function (r) { return r.EMAIL === '__PARAM__' && r.NOM === 'affichageColonnes'; });
+        if (param) {
+            await apiUpdate(param.id, { PRENOM: json });
+            param.PRENOM = json;
+        }
+        else {
+            await apiAdd({ EMAIL: '__PARAM__', NOM: 'affichageColonnes', PRENOM: json, ACTIF: false });
+            await refreshUsers(true);
+        }
+    }
+    catch (e) {
+        afficherErreur('Le réglage des colonnes n’a pas été enregistré. Réessayez.', e);
+    }
+}
+function majListeAffichage() {
+    var ul = $('listeAffichageColonnes');
+    if (!ul) {
+        return;
+    }
+    while (ul.firstChild) {
+        ul.removeChild(ul.firstChild);
+    }
+    var cols = colonnesAffichables();
+    var ids = cols.map(function (c) { return c.id; });
+    var masquees = affichageColonnes.masquees.filter(function (m) { return ids.indexOf(m) !== -1; });
+    cols.forEach(function (c, k) {
+        var li = document.createElement('li');
+        li.className = 'w-colonnes-perso__item';
+        var grp = document.createElement('div');
+        grp.className = 'fr-checkbox-group fr-checkbox-group--sm w-colonnes-perso__nom';
+        var cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.id = 'affCol_' + k;
+        cb.checked = masquees.indexOf(c.id) === -1;
+        cb.setAttribute('autocomplete', 'off');
+        var lab = document.createElement('label');
+        lab.className = 'fr-label';
+        lab.setAttribute('for', cb.id);
+        lab.textContent = c.label;
+        grp.appendChild(cb);
+        grp.appendChild(lab);
+        cb.addEventListener('change', function () {
+            var m = masquees.filter(function (x) { return x !== c.id; });
+            if (!cb.checked) {
+                m.push(c.id);
+            }
+            relayer(enregistrerAffichageColonnes(ids, m), 'Affichage des colonnes');
+        });
+        li.appendChild(grp);
+        [['Monter', 'arrow-up-line', -1], ['Descendre', 'arrow-down-line', 1]].forEach(function (d) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.id = 'affCol_' + (d[2] < 0 ? 'haut_' : 'bas_') + k;
+            b.className = 'fr-btn fr-btn--tertiary-no-outline fr-btn--sm fr-icon-' + d[1] + ' fr-btn--icon-only w-infobulle w-infobulle--gauche';
+            b.setAttribute('aria-label', d[0] + ' la colonne ' + c.label);
+            b.setAttribute('data-infobulle', d[0]);
+            var cible = k + d[2];
+            b.disabled = cible < 0 || cible >= ids.length;
+            b.addEventListener('click', function () {
+                var o = ids.slice();
+                o.splice(k, 1);
+                o.splice(cible, 0, c.id);
+                relayer(enregistrerAffichageColonnes(o, masquees).then(function () { var f = $(b.id); if (f && !f.disabled) {
+                    f.focus();
+                } }), 'Ordre des colonnes');
+            });
+            li.appendChild(b);
+        });
+        ul.appendChild(li);
+    });
+}
 function majResumesUt() {
     var tous = utilisateursDuRegistre();
     var actifs = tous.filter(function (r) { return !!r.ACTIF; }).length;
@@ -5230,7 +5350,20 @@ var _promesseAcces = new Promise(function (ok) { _accesRecu = ok; });
 function accesComplet() { return !_niveauAcces || _niveauAcces === 'full'; }
 function accesRefuse(n) { return n === 'none' || n === 'read table'; }
 function attendreAcces() { return Promise.race([_promesseAcces, new Promise(function (ok) { setTimeout(ok, 3000); })]); }
+var _cacheMeta = {};
+function lireMeta(id) {
+    var c = _cacheMeta[id];
+    if (c && Date.now() - c.t < 5000) {
+        return c.p;
+    }
+    var p = grist.docApi.fetchTable(id);
+    _cacheMeta[id] = { t: Date.now(), p: p };
+    p.catch(function () { delete _cacheMeta[id]; });
+    return p;
+}
+function viderCacheMeta() { _cacheMeta = {}; }
 function ecrireDocument(actions) {
+    viderCacheMeta();
     if (!accesComplet()) {
         logSecurite('AVERTISSEMENT', 'Écriture refusée : accès complet non accordé au widget (niveau : ' + _niveauAcces + ')');
         return Promise.reject(new Error('Accès complet non accordé au widget : not allowed'));
