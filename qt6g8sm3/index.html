@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitFusion
-  Version : 1.6.2 - 01/12/2026
+  Version : 1.7.0 - 01/12/2026
   Description : documents à imprimer (courriers, notes, fiches) fusionnés avec une table.
 -->
 <head>
@@ -921,6 +921,16 @@
     .p-cle__l { display: block; font-size: .85em; color: var(--p-muted); }
     .w-cle-ed { margin: 0 0 1rem; padding-left: .75rem; border-left: 2px solid var(--border-default-grey); }
     .w-cle-ed__titre { margin: 0 0 .25rem; font-size: .875rem; font-weight: 700; }
+    .p-md > p { margin: 0 0 3pt; }
+    .p-md > p.p-md__titre { font-weight: 700; }
+    .p-md ul { margin: 1pt 0 4pt; padding-left: 14pt; list-style: disc; }
+    .p-md li { display: list-item; list-style-type: disc; margin: 0 0 2pt; }
+    .p-fz--L > .p-fz__v .p-md { margin-top: 2pt; }
+    .w-fiche-cols { margin-top: .5rem; }
+    .w-fiche-cols .fr-input { margin: 0 0 .5rem; }
+    .w-fiche-cols__liste { list-style: none; margin: .25rem 0 .5rem; padding: .25rem .5rem; max-height: 16rem; overflow-y: auto; border: 1px solid var(--border-default-grey); }
+    .w-fiche-cols__item { display: flex; align-items: center; gap: .5rem; padding: .125rem 0; font-size: .875rem; }
+    .w-fiche-cols__item[hidden] { display: none; }
     .w-ec-corps > .p-u:last-child { margin-bottom: 0; }
     .w-ec-zone { white-space: pre-wrap; cursor: text; }
     .w-ec-zone:hover { outline: 1px solid var(--border-default-blue-france); outline-offset: 2px; }
@@ -1315,7 +1325,7 @@
   </div>
   <div id="pPrint" aria-hidden="true"></div>
 <script>'use strict';
-var VERSION_WIDGET = '1.6.2';
+var VERSION_WIDGET = '1.7.0';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -5064,6 +5074,10 @@ function atelierViergeFu(zone) {
             genre = v;
             expl.textContent = genres.filter(function (g) { return g.valeur === v; })[0].a;
             ligneFichier.hidden = v !== 'word' && v !== 'modeleWord';
+            var cf = document.getElementById('pAccCols');
+            if (cf) {
+                cf.hidden = !GENRES_FICHE[v];
+            }
         });
         var lg = choix.querySelector('legend');
         if (lg) {
@@ -5071,7 +5085,10 @@ function atelierViergeFu(zone) {
         }
         choix.classList.remove('w-fs');
         var sel = liste('pAccTable', tables.map(function (t) { return { valeur: t, libelle: libelleTable(t) }; }), tables[0]);
+        var colsF = choixColonnesFiche(sel);
+        colsF.el.hidden = !GENRES_FICHE[genre];
         var ok = bouton('Créer le document', null, 'arrow-right-line', function () {
+            etat.colsFiche = GENRES_FICHE[genre] ? colsF.lire() : null;
             if ((genre === 'word' || genre === 'modeleWord') && !(fichier.files && fichier.files[0])) {
                 signalerSaisie('Choisissez le document Word.');
                 fichier.focus();
@@ -5081,7 +5098,7 @@ function atelierViergeFu(zone) {
         }, { id: 'pAccCreer', iconeDroite: true, petit: true });
         contenu = [creer('div', { classe: 'w-rgs' }, [
             sousTitreFu('Le document'), choix, expl, ligneFichier,
-            sousTitreFu('Les données'), ligneReglage('Table', sel, 'pAccTable', 'table'),
+            sousTitreFu('Les données'), ligneReglage('Table', sel, 'pAccTable', 'table'), colsF.el,
             creer('p', { classe: 'w-mention', texte: 'Le reste se règle ensuite, étape par étape : la page, les filtres, la numérotation, l\'impression et les droits.' }),
             creer('div', { classe: 'w-fu-vierge__bas' }, [bouton('Annuler', 'tertiaire', null, annuler, { id: 'pAccAnnuler', petit: true }), ok])])];
     }
@@ -6248,7 +6265,13 @@ function cheminsDuBloc(b) {
     if (b.type === 'cles') {
         (b.items || []).forEach(function (it) { if (it && !it.source && it.col) {
             l.push(it.col);
+        }
+        else if (it && it.liste) {
+            l.push(it.liste);
         } });
+    }
+    if (b.type === 'items' && b.liste) {
+        l.push(b.liste);
     }
     if (b.type === 'table') {
         lignesTableau(b).forEach(function (r) { r.forEach(function (c) { if (typeof c === 'string') {
@@ -6788,7 +6811,7 @@ function comparerTri(x, y) {
     return String(x).localeCompare(String(y), 'fr', { numeric: true, sensitivity: 'base' });
 }
 function lignesDuTableau(b, tidE, idP) {
-    var l = lignesEnfants(tidE, b.ref, idP);
+    var l = b.liste ? lignesListeDossier(b.parent || (etat.brouillon || etat.config || {}).table, b.liste, tidE, idP) : lignesEnfants(tidE, b.ref, idP);
     if (b.filtre && b.filtre.op && b.filtre.path) {
         l = l.filter(function (j) { return conditionRemplie(b.filtre, { tid: tidE, i: j }); });
     }
@@ -6850,6 +6873,9 @@ function uniteTableauLibre(b, rc) {
     var tete = null;
     rows.forEach(function (r, i) {
         var enTete = i === 0 && b.header !== false && rows.length > 1;
+        if (!enTete && b.masquerVides && !rc.editeur && typeof rc.i === 'number' && rc.i >= 0 && ligneTableauVide(r, rc)) {
+            return;
+        }
         var tr = creer('tr');
         for (var j = 0; j < n; j++) {
             var c = creer(enTete ? 'th' : 'td', { attrs: enTete ? { scope: 'col' } : {} });
@@ -6867,10 +6893,10 @@ function uniteTableauLibre(b, rc) {
 }
 function uniteLignes(b, rc) {
     var tidE = b.table;
-    if (rc.fiche && !rc.editeur && tidE && etat.donnees[tidE] && infoColonne(tidE, b.ref)) {
+    if (rc.fiche && !rc.editeur && lienLignesValide(b, rc.tid)) {
         return uniteLignesFiche(b, rc);
     }
-    if (!tidE || !etat.donnees[tidE] || !infoColonne(tidE, b.ref)) {
+    if (!lienLignesValide(b, rc.tid)) {
         if (!rc.editeur) {
             return [];
         }
@@ -8151,6 +8177,28 @@ function parcourirCheminsConfig(cfg, f) {
                 k.colonne = f(tp, k.colonne);
             } });
         }
+        if (b.type === 'items' && typeof b.liste === 'string' && b.liste) {
+            b.liste = f(b.parent || tp, b.liste);
+        }
+        if (b.type === 'zone' && typeof b.path === 'string' && b.path) {
+            b.path = f(tp, b.path);
+        }
+        if (b.type === 'cles' && Array.isArray(b.items)) {
+            b.items.forEach(function (it) {
+                if (!it || typeof it !== 'object') {
+                    return;
+                }
+                if (typeof it.col === 'string' && it.col) {
+                    it.col = f(it.source || tp, it.col);
+                }
+                if (it.source && typeof it.ref === 'string' && it.ref) {
+                    it.ref = f(it.source, it.ref);
+                }
+                if (typeof it.liste === 'string' && it.liste) {
+                    it.liste = f(tp, it.liste);
+                }
+            });
+        }
         if (b.type === 'items' && b.table) {
             ['ref', 'sort', 'sort2', 'groupe', 'amount'].forEach(function (k) { if (typeof b[k] === 'string' && b[k]) {
                 b[k] = f(b.table, b[k]);
@@ -8911,7 +8959,7 @@ function controleZone(col, valeur, id, nom, surChange, compact) {
 function uniteZone(b, rc) {
     var col = b.path ? infoColonne(rc.tid, b.path) : null;
     var lib = libelleZone(b, col);
-    var el = creer('div', { classe: classes('p-u p-fz', 'p-fz--' + valeurDans(b.largeur, ['S', 'M', 'L'], 'M')) });
+    var el = creer('div', { classe: classes('p-u p-fz', 'p-fz--' + (b.miseEnForme ? 'L' : valeurDans(b.largeur, ['S', 'M', 'L'], 'M'))) });
     if (!col) {
         if (!rc.editeur) {
             return [];
@@ -8938,7 +8986,12 @@ function uniteZone(b, rc) {
         }
         else {
             var t = nouveau ? '' : (rc.i >= 0 ? valeurChemin(rc.tid, rc.i, col.colId, []).texte : '');
-            ajouterTexteMarque(corps, t || '-', {});
+            if (b.miseEnForme && t && sorteZone(col) === 'texte') {
+                texteMisEnForme(corps, t);
+            }
+            else {
+                ajouterTexteMarque(corps, t || '-', {});
+            }
         }
         el.appendChild(corps);
         if (manque) {
@@ -8962,6 +9015,9 @@ function uniteZone(b, rc) {
     var val = creer('span', { classe: 'p-fz__v' + (rc.editeur ? ' p-fz__v--cadre' : '') });
     if (rc.editeur && !String(r.texte || '').trim()) {
         val.appendChild(creer('span', { classe: 'p-fz__vide', texte: 'À remplir' }));
+    }
+    else if (b.miseEnForme && sorteZone(col) === 'texte' && String(r.texte || '').trim()) {
+        texteMisEnForme(val, r.texte);
     }
     else {
         ajouterTexteMarque(val, String(r.texte || '').trim() ? r.texte : '-', {});
@@ -9038,7 +9094,7 @@ function uniteLignesFiche(b, rc) {
     var lignes = idP ? lignesDuTableau(b, tidE, idP) : [];
     var ecrit = etat.peutModifier && !!idP;
     var cases = ecrit && (b.edition === 'cases' || b.edition === 'lignes');
-    var ajoutRetrait = ecrit && b.edition === 'lignes';
+    var ajoutRetrait = ecrit && b.edition === 'lignes' && !b.liste;
     var nomT = b.titreFiche || nomLisibleTable(tidE);
     var tete = creer('tr', {}, cols.map(function (c) {
         var colC = colonneChemin(tidE, c.col);
@@ -9405,10 +9461,13 @@ async function exporterFichePdf() {
     }
 }
 /* Création d'une fiche : le contenu de départ selon le modèle choisi. */
-function blocsFiche(genre, tid) {
+function blocsFiche(genre, tid, choisies) {
     var g = deviner(tid);
     var nom = g.nom || null;
-    var cols = colonnesUtiles(tid).filter(function (c) { return c.colId !== nom; });
+    var cols = colonnesUtiles(tid).filter(function (c) { return c.colId !== nom && (!Array.isArray(choisies) || choisies.indexOf(c.colId) !== -1); });
+    if (Array.isArray(choisies) && nom && choisies.indexOf(nom) === -1) {
+        nom = null;
+    }
     var zone = function (c, o) { return B('zone', Object.assign({ path: c.colId, label: libelleLisibleCol(c), edit: zoneEcrivable(c), requis: false, largeur: c.options && c.options.wrap ? 'L' : 'M' }, o || {})); };
     var enfants = tablesEnfants(tid).slice(0, 3);
     var tableauLie = function (e, edition) {
@@ -9451,7 +9510,7 @@ function blocsFiche(genre, tid) {
         if (nom && infoColonne(tid, nom)) {
             l.push(zone(infoColonne(tid, nom), { requis: zoneEcrivable(infoColonne(tid, nom)) }));
         }
-        cols.slice(0, FICHE_ZONES_MAX).forEach(function (c) { l.push(zone(c)); });
+        (Array.isArray(choisies) ? cols : cols.slice(0, FICHE_ZONES_MAX)).forEach(function (c) { l.push(zone(c)); });
         enfants.forEach(function (e) {
             l.push(B('heading', { level: 2, text: (n++) + ' - ' + nomLisibleTable(e.table), color: 'brand' }));
             l.push(tableauLie(e, 'lignes'));
@@ -9463,7 +9522,7 @@ function blocsFiche(genre, tid) {
     if (nom && infoColonne(tid, nom)) {
         l.push(zone(infoColonne(tid, nom), { requis: zoneEcrivable(infoColonne(tid, nom)) }));
     }
-    cols.slice(0, FICHE_ZONES_MAX).forEach(function (c) { l.push(zone(c)); });
+    (Array.isArray(choisies) ? cols : cols.slice(0, FICHE_ZONES_MAX)).forEach(function (c) { l.push(zone(c)); });
     enfants.forEach(function (e) {
         l.push(B('heading', { level: 3, text: nomLisibleTable(e.table), color: 'brand' }));
         l.push(tableauLie(e, 'lignes'));
@@ -9473,7 +9532,8 @@ function blocsFiche(genre, tid) {
 function appliquerFiche(b, genre) {
     var d = GENRES_FICHE[genre];
     b.fiche = { genre: genre, choix: d.choix, ajout: d.ajout, pdf: d.pdf };
-    b.blocks = blocsFiche(genre, b.table);
+    b.blocks = blocsFiche(genre, b.table, Array.isArray(etat.colsFiche) ? etat.colsFiche : null);
+    etat.colsFiche = null;
     b.retouches = false;
     var nom = deviner(b.table).nom;
     b.nomFichier = d.nom + (nom ? ' - ' + F(nom) : '');
@@ -9509,6 +9569,9 @@ function editeurZone(bl) {
     l[l.length - 1].querySelector('select').value = bl.edit !== false && ecrit ? 'true' : 'false';
     l.push(caseACocher(idEd(bl, 'requis'), 'À compléter', !!bl.requis, function (e) { bl.requis = e.target.checked; changeBloc(); }, { petit: true, aide: 'Pour une zone modifiable : vide, elle est signalée et comptée en haut de la fiche, et demandée pour créer un dossier.' }));
     l.push(choixListe(bl, 'largeur', 'Taille', [{ valeur: 'S', libelle: 'Petite' }, { valeur: 'M', libelle: 'Moyenne' }, { valeur: 'L', libelle: 'Toute la largeur' }]));
+    if (sorteZone(col) === 'texte') {
+        l.push(caseACocher(idEd(bl, 'md'), 'Afficher les listes et le gras', !!bl.miseEnForme, function (e) { bl.miseEnForme = e.target.checked; changeBloc(); }, { petit: true, aide: 'Un texte écrit avec des puces (« - » ou « * »), du **gras** ou de l\'*italique* est mis en forme à l\'affichage et dans le PDF. Pendant la saisie, le texte reste brut.' }));
+    }
     return l;
 }
 function reglageDossierFu(b) {
@@ -9553,7 +9616,7 @@ function reglageFicheFu(b) {
             tr.appendChild(creer('td', { classe: 'w-cen' }, [creer('div', { classe: 'fr-checkbox-group fr-checkbox-group--sm w-fiche-cb' }, [cb, creer('label', { classe: 'fr-label', attrs: { 'for': 'pDroitRequis' + k } }, [creer('span', { classe: 'fr-sr-only', texte: 'À compléter' })])])]));
         }
         else {
-            var s2 = liste('pDroitTab' + k, [{ valeur: 'non', libelle: 'Visible seulement' }, { valeur: 'cases', libelle: 'Modifiable' }, { valeur: 'lignes', libelle: 'Modifiable, ajout et retrait' }], valeurDans(x.edition, ['non', 'cases', 'lignes'], 'non'));
+            var s2 = liste('pDroitTab' + k, [{ valeur: 'non', libelle: 'Visible seulement' }, { valeur: 'cases', libelle: 'Modifiable' }].concat(x.liste ? [] : [{ valeur: 'lignes', libelle: 'Modifiable, ajout et retrait' }]), valeurDans(x.edition, x.liste ? ['non', 'cases'] : ['non', 'cases', 'lignes'], 'non'));
             s2.setAttribute('aria-label', 'Pour l\'agent : tableau ' + nomLisibleTable(x.table));
             s2.addEventListener('change', function () { x.edition = s2.value; changeBloc(); });
             tr.appendChild(creer('td', { texte: nomLisibleTable(x.table) }));
@@ -9573,7 +9636,7 @@ function reglageFicheFu(b) {
                 x.edit = oui && zoneEcrivable(infoColonne(b.table, x.path));
             }
             else {
-                x.edition = oui ? 'lignes' : 'non';
+                x.edition = oui ? (x.liste ? 'cases' : 'lignes') : 'non';
             }
         });
         changeBloc();
@@ -9601,7 +9664,7 @@ var OPS_CLES = [{ valeur: 'valeur', libelle: 'La valeur du dossier' }, { valeur:
 var FICHE_CLES_MAX = 6;
 function cleValide(it) {
     var x = it && typeof it === 'object' ? it : {};
-    return { label: typeof x.label === 'string' ? x.label.slice(0, 120) : '', source: typeof x.source === 'string' ? x.source : '', ref: typeof x.ref === 'string' ? x.ref : '',
+    return { label: typeof x.label === 'string' ? x.label.slice(0, 120) : '', source: typeof x.source === 'string' ? x.source : '', ref: typeof x.ref === 'string' ? x.ref : '', liste: typeof x.liste === 'string' ? x.liste : '',
         col: typeof x.col === 'string' ? x.col : '', op: valeurDans(x.op, OPS_CLES.map(function (o) { return o.valeur; }), 'valeur'), part: typeof x.part === 'number' && x.part >= 0 ? Math.floor(x.part) : -1 };
 }
 function clesParDefaut(tid, cols, enfants) {
@@ -9637,10 +9700,10 @@ function calculerCle(it, tid, i) {
         var v = cellule(tid, i, x.col);
         return { ok: true, n: typeof v === 'number' ? v : null, texte: valeurChemin(tid, i, x.col, []).texte, col: col };
     }
-    if (!etat.donnees[x.source] || !infoColonne(x.source, x.ref)) {
+    if (!etat.donnees[x.source] || (x.liste ? !infoColonne(tid, x.liste) : !infoColonne(x.source, x.ref))) {
         return { ok: false };
     }
-    var lignes = lignesEnfants(x.source, x.ref, idDe(tid, i));
+    var lignes = x.liste ? lignesListeDossier(tid, x.liste, x.source, idDe(tid, i)) : lignesEnfants(x.source, x.ref, idDe(tid, i));
     if (x.op === 'nombre') {
         return { ok: true, n: lignes.length, texte: formaterNombre(lignes.length), col: null };
     }
@@ -9688,12 +9751,14 @@ function editeurCles(bl) {
     var refaire = function () { changeBloc(); majPanneauElement(); };
     bl.items.forEach(function (it, k) {
         var pre = idEd(bl, 'c' + k);
-        var sources = [{ valeur: '', libelle: 'Le dossier' }].concat(enfants.map(function (e) { return { valeur: e.table + '|' + e.ref, libelle: nomLisibleTable(e.table) }; }));
-        var src = liste(pre + 'Src', sources, it.source ? it.source + '|' + it.ref : '');
+        var sources = [{ valeur: '', libelle: 'Le dossier' }].concat(enfants.map(function (e) { return { valeur: e.table + '|' + e.ref, libelle: nomLisibleTable(e.table) }; }),
+            colonnesListesDossier(b.table).map(function (c) { return { valeur: tableCibleRef(c.type) + '||' + c.colId, libelle: 'Liste « ' + libelleLisibleCol(c) + ' »' }; }));
+        var src = liste(pre + 'Src', sources, it.source ? it.source + '|' + it.ref + (it.liste ? '|' + it.liste : '') : '');
         src.addEventListener('change', function () {
             var p2 = src.value.split('|');
             it.source = p2[0] || '';
             it.ref = p2[1] || '';
+            it.liste = p2[2] || '';
             it.col = '';
             it.op = it.source ? 'somme' : 'valeur';
             refaire();
@@ -9741,6 +9806,167 @@ function editeurCles(bl) {
         }, { petit: true, id: idEd(bl, 'cAjout') }));
     }
     return l;
+}
+/* Listes de lignes tenues dans le document : une colonne du dossier qui liste
+   des lignes d'une autre table (souvent un calcul lookupRecords filtré). Elle
+   sert de « vue » réutilisable pour les tableaux liés et les chiffres clés. */
+function colonnesListesDossier(tid) {
+    return colonnesDe(tid).filter(function (c) { return String(c.type || '').indexOf('RefList:') === 0 && etat.meta.tables[tableCibleRef(c.type)]; });
+}
+function lignesListeDossier(tp, colListe, tidE, idP) {
+    var j = indexDe(tp, idP);
+    if (j < 0) {
+        return [];
+    }
+    var v = cellule(tp, j, colListe);
+    var ids = Array.isArray(v) && v[0] === 'L' ? v.slice(1) : [];
+    return ids.map(function (id) { return indexDe(tidE, id); }).filter(function (k) { return k >= 0; });
+}
+function lienLignesValide(b, tp) {
+    if (!b.table || !etat.donnees[b.table]) {
+        return false;
+    }
+    if (b.liste) {
+        var col = infoColonne(b.parent || tp, b.liste);
+        return !!col && tableCibleRef(col.type) === b.table && String(col.type).indexOf('RefList:') === 0;
+    }
+    return !!infoColonne(b.table, b.ref);
+}
+/* Tableau simple : une ligne dont toutes les informations sont vides ou à
+   zéro peut être masquée (les textes fixes de la ligne ne comptent pas). */
+function ligneTableauVide(r, rc) {
+    var chemins = [];
+    r.forEach(function (c) { if (typeof c === 'string') {
+        analyserTexte(c).forEach(function (t) { if (t.t === 'f' && t.chemin) {
+            chemins.push(t.chemin);
+        } });
+    } });
+    if (!chemins.length) {
+        return false;
+    }
+    return chemins.every(function (ch) {
+        var p = String(ch).split('|')[0].trim();
+        if (p.indexOf('.') === -1 && infoColonne(rc.tid, p)) {
+            var v = cellule(rc.tid, rc.i, p);
+            return v === null || v === undefined || v === '' || v === 0 || v === false || (Array.isArray(v) && v.length < 2);
+        }
+        var t = valeurChemin(rc.tid, rc.i, p, []).texte;
+        return !String(t || '').trim() || /^0([.,]0+)?\s*(%|€)?$/.test(String(t).trim());
+    });
+}
+/* Texte mis en forme : listes à puces (« - » ou « * », retrait pour les
+   sous-listes), **gras**, *italique*, titres « # ». Construit en DOM, jamais
+   en HTML : le texte des données ne peut rien injecter. */
+function texteMisEnForme(parent, texte) {
+    var boite = creer('div', { classe: 'p-md' });
+    var pile = [];
+    var enLigne = function (el, s) {
+        var re = /(\*\*([^*]+)\*\*|\*([^*\s][^*]*)\*)/g;
+        var dernier = 0, m;
+        while ((m = re.exec(s)) !== null) {
+            if (m.index > dernier) {
+                el.appendChild(document.createTextNode(s.slice(dernier, m.index)));
+            }
+            el.appendChild(creer(m[2] !== undefined ? 'strong' : 'em', { texte: m[2] !== undefined ? m[2] : m[3] }));
+            dernier = re.lastIndex;
+        }
+        if (dernier < s.length) {
+            el.appendChild(document.createTextNode(s.slice(dernier)));
+        }
+    };
+    var fermer = function (n) {
+        while (pile.length > n) {
+            pile.pop();
+        }
+    };
+    String(texte || '').split(/\r?\n/).forEach(function (ligne) {
+        var m = /^(\s*)[-*•]\s+(.*)$/.exec(ligne);
+        if (m) {
+            var niveau = m[1].length >= 4 ? 3 : (m[1].length >= 2 ? 2 : 1);
+            fermer(niveau);
+            while (pile.length < niveau) {
+                var ul = creer('ul');
+                var hote = pile.length ? (pile[pile.length - 1].lastElementChild || pile[pile.length - 1]) : boite;
+                hote.appendChild(ul);
+                pile.push(ul);
+            }
+            var li = creer('li');
+            enLigne(li, m[2]);
+            pile[pile.length - 1].appendChild(li);
+            return;
+        }
+        fermer(0);
+        if (!ligne.trim()) {
+            return;
+        }
+        var t = /^(#{1,3})\s+(.*)$/.exec(ligne);
+        var p = creer('p', { classe: t ? 'p-md__titre' : null });
+        enLigne(p, t ? t[2] : ligne);
+        boite.appendChild(p);
+    });
+    parent.appendChild(boite);
+}
+/* Création d'une fiche : choix des informations à reprendre. */
+var FICHE_COLS_AUTO = 40;
+function choixColonnesFiche(sel) {
+    var boite = creer('div', { classe: 'w-fiche-cols', id: 'pAccCols' });
+    var coches = null;
+    var tid = null;
+    var dessiner = function () {
+        vider(boite);
+        tid = sel.value;
+        var cols = colonnesUtiles(tid);
+        if (!coches || coches.tid !== tid) {
+            coches = { tid: tid, ids: {} };
+            if (cols.length <= FICHE_COLS_AUTO) {
+                cols.forEach(function (c) { coches.ids[c.colId] = true; });
+            }
+        }
+        var etatC = creer('p', { classe: 'w-mention', id: 'pAccColsEtat', attrs: { role: 'status', 'aria-live': 'polite' } });
+        var compter = function () {
+            var n = cols.filter(function (c) { return coches.ids[c.colId]; }).length;
+            etatC.textContent = pluriel(n, 'information choisie', 'informations choisies') + ' sur ' + cols.length + '.';
+        };
+        var filtre = creer('input', { classe: 'fr-input', id: 'pAccColsFiltre', attrs: { type: 'search', placeholder: 'Chercher une information', 'aria-label': 'Chercher une information', 'aria-controls': 'pAccColsListe' } });
+        var ul = creer('ul', { classe: 'w-fiche-cols__liste', id: 'pAccColsListe', attrs: { 'aria-label': 'Informations à reprendre' } });
+        cols.forEach(function (c, k) {
+            var id = 'pAccCol' + k;
+            var cb = creer('input', { id: id, attrs: { type: 'checkbox' }, coche: !!coches.ids[c.colId] });
+            cb.addEventListener('change', function () { coches.ids[c.colId] = cb.checked; compter(); });
+            var li = creer('li', { classe: 'w-fiche-cols__item', attrs: { 'data-nom': normalizer(libelleLisibleCol(c) + ' ' + c.colId) } }, [cb, creer('label', { attrs: { 'for': id }, texte: libelleLisibleCol(c) + (c.formule ? ' (calculée)' : '') })]);
+            ul.appendChild(li);
+        });
+        filtre.addEventListener('input', function () {
+            var q = normalizer(filtre.value);
+            Array.prototype.forEach.call(ul.children, function (li) { li.hidden = !!q && li.getAttribute('data-nom').indexOf(q) === -1; });
+        });
+        var tout = function (oui) {
+            Array.prototype.forEach.call(ul.children, function (li) {
+                if (li.hidden) {
+                    return;
+                }
+                var cb = li.querySelector('input');
+                cb.checked = oui;
+                cols.forEach(function (c, k) { if ('pAccCol' + k === cb.id) {
+                    coches.ids[c.colId] = oui;
+                } });
+            });
+            compter();
+        };
+        boite.appendChild(sousTitreFu('Les informations à reprendre'));
+        boite.appendChild(creer('p', { classe: 'w-mention', texte: cols.length > FICHE_COLS_AUTO ? 'Cette table a ' + cols.length + ' informations : cochez celles à reprendre dans la fiche. Les autres pourront être ajoutées ensuite.' : 'Décochez celles que la fiche ne doit pas reprendre. Les autres pourront être ajoutées ensuite.' }));
+        boite.appendChild(filtre);
+        boite.appendChild(creer('div', { classe: 'w-liens' }, [bouton('Tout cocher', 'tertiaire', null, function () { tout(true); }, { petit: true, id: 'pAccColsTout' }), bouton('Tout décocher', 'tertiaire', null, function () { tout(false); }, { petit: true, id: 'pAccColsRien' })]));
+        boite.appendChild(ul);
+        boite.appendChild(etatC);
+        compter();
+    };
+    sel.addEventListener('change', dessiner);
+    dessiner();
+    return {
+        el: boite,
+        lire: function () { return colonnesUtiles(tid).filter(function (c) { return coches.ids[c.colId]; }).map(function (c) { return c.colId; }); }
+    };
 }
 var _observateur = null;
 function rendreVueDocument(zone) {
@@ -13900,12 +14126,13 @@ function editeurBloc(bl, dedans, o) {
             break;
         case 'items':
             if (b.fiche) {
-                l.push(choixListe(bl, 'edition', 'Pour l\'agent', [{ valeur: 'non', libelle: 'Visible seulement' }, { valeur: 'cases', libelle: 'Modifiable' }, { valeur: 'lignes', libelle: 'Modifiable, ajout et retrait' }], 'Les colonnes calculées restent en lecture.'));
+                l.push(choixListe(bl, 'edition', 'Pour l\'agent', [{ valeur: 'non', libelle: 'Visible seulement' }, { valeur: 'cases', libelle: 'Modifiable' }].concat(bl.liste ? [] : [{ valeur: 'lignes', libelle: 'Modifiable, ajout et retrait' }]), bl.liste ? 'Les lignes viennent d\'une liste du dossier : on peut modifier leurs cases, pas en ajouter ni en retirer. Les colonnes calculées restent en lecture.' : 'Les colonnes calculées restent en lecture.'));
             }
             l = l.concat(editeurLignes(bl));
             break;
         case 'table':
             l = l.concat(editeurTableauLibre(bl));
+            l.push(caseACocher(idEd(bl, 'masquer'), 'Masquer les lignes sans valeur', !!bl.masquerVides, function (e) { bl.masquerVides = e.target.checked; changeBloc(); }, { petit: true, aide: 'Une ligne dont toutes les informations du dossier sont vides ou à zéro n\'est pas affichée. Les textes écrits à la main ne comptent pas.' }));
             break;
         case 'columns':
             l = l.concat(editeurColonnes(bl, surPage).filter(Boolean));
@@ -14150,23 +14377,61 @@ function editeurImage(bl) {
 function editeurLignes(bl) {
     var b = etat.brouillon;
     var enfants = tablesEnfants(b.table);
+    var listes = colonnesListesDossier(b.table);
     var l = [];
-    if (!enfants.length) {
-        l.push(alerte('info', null, 'Aucune table ne désigne ' + libelleTable(b.table) + '. Pour imprimer un tableau de lignes, ajoutez une table de lignes avec une colonne de référence vers ' + libelleTable(b.table) + ' (par exemple « Lignes de devis » avec une colonne « DEVIS »).'));
+    if (!enfants.length && !listes.length) {
+        l.push(alerte('info', null, 'Aucune table ne désigne ' + libelleTable(b.table) + '. Pour imprimer un tableau de lignes, ajoutez une table de lignes avec une colonne de référence vers ' + libelleTable(b.table) + ' (par exemple « Lignes de devis » avec une colonne « DEVIS »), ou une colonne de ' + libelleTable(b.table) + ' qui liste des lignes d\'une autre table.'));
         return l;
     }
-    if (!bl.table || !enfants.some(function (e) { return e.table === bl.table; })) {
-        bl.table = enfants[0].table;
-        bl.ref = enfants[0].ref;
+    var sources = enfants.map(function (e) { return { valeur: 'e|' + e.table + '|' + e.ref, libelle: libelleTable(e.table) + ' (reliées par ' + libelleChemin(e.table, e.ref) + ')' }; }).concat(
+        listes.map(function (c) { return { valeur: 'l|' + c.colId, libelle: 'Liste « ' + libelleLisibleCol(c) + ' » (' + libelleTable(tableCibleRef(c.type)) + ')' }; }));
+    var poserSource = function (v) {
+        var p = String(v).split('|');
+        if (p[0] === 'l') {
+            var c = infoColonne(b.table, p[1]);
+            bl.liste = p[1];
+            bl.parent = b.table;
+            bl.table = tableCibleRef(c.type);
+            bl.ref = '';
+            if (bl.edition === 'lignes') {
+                bl.edition = 'cases';
+            }
+        }
+        else {
+            delete bl.liste;
+            delete bl.parent;
+            bl.table = p[1];
+            bl.ref = p[2];
+        }
+    };
+    var actuelle = bl.liste ? 'l|' + bl.liste : 'e|' + bl.table + '|' + bl.ref;
+    if (!sources.some(function (x) { return x.valeur === actuelle; })) {
+        poserSource(sources[0].valeur);
+        actuelle = sources[0].valeur;
     }
+    var colonnesListe = function () {
+        var cs = colonnesUtiles(bl.table).filter(function (c) { return tableCibleRef(c.type) !== b.table; }).slice(0, 5);
+        var montant = cs.filter(function (c) { return estNumerique(c); })[0];
+        bl.columns = cs.map(function (c) { return { col: c.colId, label: libelleLisibleCol(c) }; });
+        bl.amount = montant ? montant.colId : '';
+        bl.totals = montant ? 'sum' : 'none';
+        ['groupe', 'sort', 'sort2', 'sortDesc', 'filtre'].forEach(function (k) { delete bl[k]; });
+    };
+    var selSource = liste(idEd(bl, 'source'), sources, actuelle);
+    selSource.addEventListener('change', function () {
+        poserSource(selSource.value);
+        if (bl.liste) {
+            colonnesListe();
+            changeBloc();
+            relayer(assurerDonneesBrouillon().then(function () { rafraichirBlocs(idEd(bl, 'source')); }), 'Lignes du tableau');
+        }
+        else {
+            changerTableLignes();
+        }
+    });
+    l.push(groupeChamp('Les lignes', selSource, bl.liste ? 'Les lignes listées dans cette colonne du dossier : le filtre est réglé dans le document, une fois pour toutes.' : 'Les lignes qui désignent ce dossier.'));
     var refs = enfants.filter(function (e) { return e.table === bl.table; });
-    if (!refs.some(function (e) { return e.ref === bl.ref; })) {
-        bl.ref = refs[0].ref;
-    }
     var tablesU = [];
-    enfants.forEach(function (e) { if (tablesU.indexOf(e.table) === -1) {
-        tablesU.push(e.table);
-    } });
     var changerTableLignes = function () {
         var ctx = contexteGeneration(b.table, { table: bl.table, ref: bl.ref });
         var nb = blocLignes(ctx);
@@ -14179,16 +14444,13 @@ function editeurLignes(bl) {
         changeBloc();
         relayer(assurerDonneesBrouillon().then(function () { rafraichirBlocs(idEd(bl, 'table')); }), 'Table des lignes');
     };
-    if (tablesU.length > 1) {
+    if (!bl.liste && tablesU.length > 1) {
         l.push(choixListe(bl, 'table', 'Table des lignes', tablesU.map(function (t) { return { valeur: t, libelle: libelleTable(t) }; }), null, function () {
             bl.ref = enfants.filter(function (e) { return e.table === bl.table; })[0].ref;
             changerTableLignes();
         }));
     }
-    else {
-        l.push(creer('p', { classe: 'w-texte' }, ['Lignes de ', creer('strong', { texte: libelleTable(bl.table) }), ' dont ', creer('strong', { texte: libelleChemin(bl.table, bl.ref) }), ' est cette ligne.']));
-    }
-    if (refs.length > 1) {
+    if (!bl.liste && refs.length > 1) {
         l.push(choixListe(bl, 'ref', 'Reliées par la colonne', refs.map(function (e) { return { valeur: e.ref, libelle: libelleChemin(e.table, e.ref) }; }), null, changerTableLignes));
     }
     bl.columns = bl.columns || [];
