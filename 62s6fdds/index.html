@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitKanban
-  Version : 1.2.11 - 24/11/2026
+  Version : 1.2.12 - 01/12/2026
   Description : tableaux Kanban de suivi, cartes et fiches tirées d'une table.
 -->
 <head>
@@ -206,6 +206,9 @@
     .w-infobulle[data-infobulle]::after { content: attr(data-infobulle) !important; display: block !important; width: auto !important; height: auto !important;
       min-width: 0; max-width: none; margin: 0; flex: none; vertical-align: baseline; background-color: var(--background-default-grey) !important; }
     .w-infobulle--dessous::after { bottom: auto; top: calc(100% + .375rem); }
+    /* !important : la bulle des cartes et des colonnes est affichée hors de la colonne qui défile, sinon elle est coupée */
+    .w-tableau .w-infobulle[data-infobulle]::after { display: none !important; }
+    .w-bulle-flottante { position: fixed; z-index: 1000; max-width: 18rem; pointer-events: none; padding: .25rem .5rem; font-size: .75rem; line-height: 1.4; color: var(--text-default-grey); background: var(--background-default-grey); border: 1px solid var(--border-plain-grey); }
     .w-general { display: flex; flex-direction: column; }
     .w-general > .w-grille + .w-grille, .w-general > .w-param-apercu + .w-grille { padding-top: 0; }
     .w-section-page { gap: .75rem; }
@@ -834,7 +837,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.11';
+var VERSION_WIDGET = '1.2.12';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -8500,6 +8503,11 @@ function libelleChampCol(colId) {
     return col ? col.label : colId;
 }
 function redessinerColonnes() {
+    if (etat.glisserEnCours) {
+        etat.redessinerApresGlisser = true;
+        return;
+    }
+    etat.redessinerApresGlisser = false;
     detruireSortables();
     var zone = document.getElementById('tTableau');
     if (!zone) {
@@ -9266,6 +9274,9 @@ function brancherGlisser(listeCartes, cle) {
             var id = parseInt(evt.item.getAttribute('data-id'), 10);
             var dest = evt.to.getAttribute('data-cle');
             if (evt.from === evt.to && evt.oldIndex === evt.newIndex) {
+                if (etat.redessinerApresGlisser) {
+                    redessinerColonnes();
+                }
                 if (etat.rafraichirEnAttente) {
                     planifierRafraichissement();
                 }
@@ -9368,7 +9379,19 @@ function carteParId(id) {
     }
     return null;
 }
-async function deplacerCarte(id, cleDest, indexVisible, parGlisser, champsSup) {
+function deplacerCarte(id, cleDest, indexVisible, parGlisser, champsSup) {
+    etat.deplacementsEnCours = (etat.deplacementsEnCours || 0) + 1;
+    var fin = function () {
+        etat.deplacementsEnCours = Math.max(0, etat.deplacementsEnCours - 1);
+        if (!etat.deplacementsEnCours && etat.rafraichirEnAttente) {
+            planifierRafraichissement();
+        }
+    };
+    var suite = (etat.fileDeplacements || Promise.resolve()).then(function () { return deplacerCarteMaintenant(id, cleDest, indexVisible, parGlisser, champsSup); });
+    etat.fileDeplacements = suite.then(fin, function (e) { fin(); logSecurite('AVERTISSEMENT', 'Déplacement de carte interrompu', e); });
+    return suite;
+}
+async function deplacerCarteMaintenant(id, cleDest, indexVisible, parGlisser, champsSup) {
     var c = etat.config;
     var carte = carteParId(id);
     if (!carte || !cleDest || cleDest === CLE_NON_CLASSE) {
@@ -10909,6 +10932,9 @@ async function chargerTout() {
         etat.peutModifier = false;
     }
     choisirTableau();
+    if (pageAdminKb()) {
+        await majPages();
+    }
     if (pageAdminKb() && (etat.surAccueil || !etat.config) && !enCreation() && etat.vue !== 'branchement') {
         etat.brouillon = null;
         afficherVue('accueil');
@@ -11017,7 +11043,7 @@ function planifierRafraichissement() {
     if (etat.vue !== 'tableau') {
         return;
     }
-    if (etat.modaleOuverte || etat.glisserEnCours) {
+    if (etat.modaleOuverte || etat.glisserEnCours || etat.deplacementsEnCours) {
         etat.rafraichirEnAttente = true;
         return;
     }
@@ -11127,6 +11153,52 @@ async function suivreLiaison() {
     await chargerTout();
     return true;
 }
+function bulleFlottante() {
+    var b = document.getElementById('wBulleFlottante');
+    if (!b) {
+        b = creer('div', { classe: 'w-bulle-flottante', id: 'wBulleFlottante', attrs: { 'aria-hidden': 'true' } });
+        b.hidden = true;
+        document.body.appendChild(b);
+    }
+    return b;
+}
+function montrerBulleFlottante(el) {
+    var t = el.getAttribute('data-infobulle');
+    if (!t || etat.glisserEnCours) {
+        return;
+    }
+    var b = bulleFlottante();
+    b.textContent = t;
+    b.hidden = false;
+    var r = el.getBoundingClientRect();
+    var l = Math.min(Math.max(4, r.left + r.width / 2 - b.offsetWidth / 2), window.innerWidth - b.offsetWidth - 4);
+    var h = r.top - b.offsetHeight - 6;
+    b.style.left = l + 'px';
+    b.style.top = (h < 4 ? r.bottom + 6 : h) + 'px';
+}
+function cacherBulleFlottante() {
+    var b = document.getElementById('wBulleFlottante');
+    if (b) {
+        b.hidden = true;
+    }
+}
+['mouseover', 'focusin'].forEach(function (ev) {
+    document.addEventListener(ev, function (e) {
+        var el = e.target && e.target.closest ? e.target.closest('.w-tableau .w-infobulle[data-infobulle]') : null;
+        if (el) {
+            montrerBulleFlottante(el);
+        }
+    });
+});
+['mouseout', 'focusout'].forEach(function (ev) {
+    document.addEventListener(ev, function (e) {
+        if (e.target && e.target.closest && e.target.closest('.w-tableau .w-infobulle[data-infobulle]')) {
+            cacherBulleFlottante();
+        }
+    });
+});
+document.addEventListener('scroll', cacherBulleFlottante, true);
+document.addEventListener('pointerdown', cacherBulleFlottante, true);
 grist.onRecords(function (records) {
     var ids = {};
     (records || []).forEach(function (r) { ids[r.id] = true; });
