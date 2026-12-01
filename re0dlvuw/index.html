@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitBillets
-  Version : 1.2.2 - 30/11/2026
+  Version : 1.2.3 - 01/12/2026
   Description : demandes de déplacement du poste, du profil voyageur aux billets émis, avec circuit de validation conditionnel.
 -->
 <head>
@@ -665,9 +665,9 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.2';
+var VERSION_WIDGET = '1.2.3';
 var ID_TRAITEMENT = 'TRAITEMENT_WUITBILLETS', TITRE_TRAITEMENT = '🔑 TRAITEMENT WUITBILLETS ⚡', NOM_PAGE_TRAITEMENT = '📥 ✈️ Traiter les billets';
-var SCENES_GESTION_SEULES = ['traiter'];
+var SCENES_GESTION_SEULES = ['traiter', 'toutes', 'stats'];
 var SCENES_TRAITEMENT = ["traiter", "toutes", "stats"];
 var HOMOLOGUE = false;
 var NOM_WIDGET = 'WuitBillets';
@@ -686,6 +686,14 @@ var CLE_AIDE = 'wuitbillets:aide';
 var ROLES = ['Agent', 'Valideur', 'Gestionnaire billets'];
 var ROLE_GESTION = 'Gestionnaire billets';
 var ROLE_VALIDEUR = 'Valideur';
+var LIBELLES_ROLES = { 'Agent': 'Demander', 'Valideur': 'Valider les demandes de mon service', 'Gestionnaire billets': 'Traiter les demandes' };
+function libelleRole(r) { return LIBELLES_ROLES[r] || r; }
+function codeRole(v) {
+    if (ROLES.indexOf(v) !== -1) {
+        return v;
+    }
+    return Object.keys(LIBELLES_ROLES).filter(function (c) { return LIBELLES_ROLES[c] === v; })[0] || 'Agent';
+}
 var ST = { valoriser: 'À valoriser', valider: 'À valider', validee: 'Validée', emis: 'Billets émis', completer: 'À compléter', refusee: 'Refusée', annulee: 'Annulée' };
 var STATUTS_DEMANDE = [ST.valoriser, ST.valider, ST.validee, ST.emis, ST.completer, ST.refusee, ST.annulee];
 var COULEURS_STATUT = {
@@ -752,12 +760,11 @@ function colonnesTables(ids) {
             { id: 'NOM', type: 'Text', label: 'NOM', description: 'Nom de famille de la personne.' },
             { id: 'EMAIL', type: 'Text', label: 'ADRESSE', description: 'Adresse avec laquelle la personne se connecte au document.' },
             { id: 'SERVICE', type: 'Choice', label: 'SERVICE', widgetOptions: { choices: [] }, description: 'Service de la personne : il désigne son valideur.' },
-            { id: 'ROLE', type: 'Choice', label: 'RÔLE', widgetOptions: { choices: ROLES }, description: 'Agent, Valideur (chef de service ou adjoint) ou Gestionnaire billets.' },
+            { id: 'ROLE', type: 'Choice', label: 'RÔLE', widgetOptions: { choices: ROLES }, description: 'Agent (demander), Valideur (valider les demandes de son service) ou Gestionnaire billets (traiter les demandes).' },
             { id: 'FONCTION', type: 'Text', label: 'FONCTION', description: 'Fonction, pour information.' },
             { id: 'GRADE', type: 'Text', label: 'GRADE', description: 'Grade, pour information.' },
             { id: 'TELEPHONE', type: 'Text', label: 'TÉLÉPHONE', description: 'Téléphone professionnel.' },
             { id: 'INACTIF', type: 'Bool', label: 'INACTIF', description: 'Coché : la personne ne peut plus rien demander ni valider.' },
-            { id: 'RESERVE_POUR_AUTRES', type: 'Bool', label: 'RÉSERVE POUR LES AUTRES', description: 'Coché : la personne fait des demandes pour les autres et lit le profil voyageur de tout le poste (date de naissance, cartes, ayants droit).' },
             { id: 'AUTRES_PRENOMS', type: 'Text', label: 'AUTRES PRÉNOMS', description: 'Autres prénoms, demandés pour certains billets.' },
             { id: 'NAISSANCE', type: 'Date', label: 'DATE DE NAISSANCE', description: 'Date de naissance, demandée pour la réservation des billets.' },
             { id: 'OM_PERMANENT', type: 'Bool', label: 'ORDRE DE MISSION PERMANENT', description: 'La personne a un ordre de mission permanent.' },
@@ -1075,9 +1082,9 @@ function lirePersonnes(d) {
     return (d.id || []).map(function (id, i) {
         var role = colonneDe(d, 'ROLE', i);
         return { id: id, prenom: texteBorne(colonneDe(d, 'PRENOM', i), 80), nom: texteBorne(colonneDe(d, 'NOM', i), 80), email: texteBorne(colonneDe(d, 'EMAIL', i), 200).toLowerCase(),
-            service: texteBorne(colonneDe(d, 'SERVICE', i), 80), role: ROLES.indexOf(role) !== -1 ? role : 'Agent',
+            service: texteBorne(colonneDe(d, 'SERVICE', i), 80), role: codeRole(role),
             fonction: texteBorne(colonneDe(d, 'FONCTION', i), 120), grade: texteBorne(colonneDe(d, 'GRADE', i), 80), telephone: texteBorne(colonneDe(d, 'TELEPHONE', i), 40),
-            actif: colonneDe(d, 'INACTIF', i) !== true, reservePourAutres: colonneDe(d, 'RESERVE_POUR_AUTRES', i) === true, autresPrenoms: texteBorne(colonneDe(d, 'AUTRES_PRENOMS', i), 120), naissance: jourDeSec(colonneDe(d, 'NAISSANCE', i)),
+            actif: colonneDe(d, 'INACTIF', i) !== true, autresPrenoms: texteBorne(colonneDe(d, 'AUTRES_PRENOMS', i), 120), naissance: jourDeSec(colonneDe(d, 'NAISSANCE', i)),
             omPermanent: colonneDe(d, 'OM_PERMANENT', i) === true, omFin: jourDeSec(colonneDe(d, 'OM_FIN', i)), profilFait: colonneDe(d, 'PROFIL_FAIT', i) === true,
             connexion: texteBorne(colonneDe(d, 'CONNEXION', i), 60),
             creePar: texteBorne(colonneDe(d, 'CREE_PAR', i), 200).toLowerCase(), creeLe: colonneDe(d, 'CREE_LE', i),
@@ -3381,8 +3388,12 @@ function tableauVoyageurs(vs, prefixe) {
         return null;
     }
     return tableau(['Voyageur', 'Né le', 'Aller', 'Retour'], vs.map(function (v) {
-        return ligneTableau([[v.prenom, v.autresPrenoms ? '(' + v.autresPrenoms + ')' : '', String(v.nom || '').toUpperCase()].filter(Boolean).join(' ') + (v.principal ? '' : ' · ayant droit'),
-            v.naissance !== null ? texteJour(v.naissance, { sansJour: true, court: true, annee: true }) : '',
+        var dm = v.principal ? demandeParId(v.demande) : null;
+        var pf = dm ? personneParId(dm.VOYAGEUR) : null;
+        var naiss = v.naissance !== null ? v.naissance : (pf && pf.naissance !== null ? pf.naissance : null);
+        var autres = v.autresPrenoms || (pf ? pf.autresPrenoms : '');
+        return ligneTableau([[v.prenom, autres ? '(' + autres + ')' : '', String(v.nom || '').toUpperCase()].filter(Boolean).join(' ') + (v.principal ? '' : ' · ayant droit'),
+            naiss !== null ? texteJour(naiss, { sansJour: true, court: true, annee: true }) : '',
             v.aller !== null ? texteJour(v.aller, { sansJour: true, court: true }) : '', v.retour !== null ? texteJour(v.retour, { sansJour: true, court: true }) : '']);
     }), { legende: 'Voyageurs', id: prefixe });
 }
@@ -3809,6 +3820,9 @@ function controleEtape(i) {
         else if (!voyageurCourant()) {
             e.push({ id: 'dRecherche', t: 'Choisissez le voyageur principal.' });
         }
+        if (b.pourQui === 'autre' && !b.nouveau) {
+            return e;
+        }
         if (b.naissance === null) {
             e.push({ id: 'dNaiss', t: 'Indiquez la date de naissance.' });
         }
@@ -4099,16 +4113,16 @@ function etapeQui() {
     var choisir = function (p) {
         b.voyageur = p.id;
         b.nouveau = null;
-        b.autresPrenoms = p.autresPrenoms;
-        b.naissance = p.naissance;
-        b.omPermanent = p.omPermanent && (p.omFin === null || p.omFin >= aujourdhui());
-        b.cartes = cartesTexte(p.id);
+        b.autresPrenoms = '';
+        b.naissance = null;
+        b.omPermanent = false;
+        b.cartes = '';
         rendreDemande('dRecherche');
     };
     var remplir = function () {
         vider(res);
         var q = normaliser(rech.value);
-        var l2 = etat.personnes.filter(function (p) { return p.actif && p.id !== etat.moi.id && (!q || normaliser(nomListe(p) + ' ' + p.prenom + ' ' + p.email).indexOf(q) !== -1); })
+        var l2 = etat.personnes.filter(function (p) { return p.actif && p.profilFait && p.id !== etat.moi.id && (!q || normaliser(nomListe(p) + ' ' + p.prenom + ' ' + p.email).indexOf(q) !== -1); })
             .sort(function (a, c) { return comparerTexte(nomListe(a), nomListe(c)); }).slice(0, 20);
         l2.forEach(function (p, k) {
             var li = creer('li', { classe: 'bi-combo__opt', id: 'dOpt' + k, attrs: { role: 'option', tabindex: '-1', 'aria-selected': p.id === b.voyageur ? 'true' : 'false' } }, [creer('span', { texte: nomListe(p) }), creer('span', { classe: 'w-mention', texte: [p.service, p.email].filter(Boolean).join(' · ') })]);
@@ -4120,15 +4134,6 @@ function etapeQui() {
             } });
             res.appendChild(li);
         });
-        var nv = creer('li', { classe: 'bi-combo__opt bi-combo__opt--nouveau', id: 'dOptNv', attrs: { role: 'option', tabindex: '-1' }, texte: 'Ajouter une personne absente de la liste' });
-        nv.addEventListener('mousedown', function (e) { e.preventDefault(); });
-        var nouveau = function () { b.nouveau = { prenom: '', autresPrenoms: '', nom: '', email: '' }; b.autresPrenoms = ''; b.naissance = null; b.omPermanent = false; b.cartes = ''; rendreDemande('dNvPrenom'); };
-        nv.addEventListener('click', nouveau);
-        nv.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            nouveau();
-        } });
-        res.appendChild(nv);
         res.hidden = false;
         rech.setAttribute('aria-expanded', 'true');
     };
@@ -4167,6 +4172,7 @@ function etapeQui() {
         }
     });
     l.push(creer('div', { classe: 'fr-input-group bi-combo-cadre' }, [creer('label', { classe: 'fr-label', attrs: { for: 'dRecherche' }, texte: 'Voyageur principal' }), rech, res]));
+    l.push(creer('p', { classe: 'w-mention', texte: 'Votre collègue n\'apparaît pas ? Il doit d\'abord remplir son profil voyageur. Son profil reste privé : le service des billets le reprend pour réserver.' }));
     if (b.nouveau) {
         var nv2 = b.nouveau;
         var inp = function (id, lib, k, o) {
@@ -4179,8 +4185,6 @@ function etapeQui() {
             inp('dNvEmail', 'Adresse professionnelle', 'email', { type: 'email' }),
             creer('p', { classe: 'w-mention', texte: 'Elle rejoint la liste des personnes du poste.' })]));
     }
-    l.push(creer('div', { classe: 'bi-deux' }, [champTexte('dAutres', 'Autres prénoms', 'autresPrenoms', { aide: 'Demandés pour certains billets.', max: 120 }),
-        champDate('dNaiss', 'Date de naissance', 'naissance', { max: aujourdhui(), messageMax: 'La date de naissance ne peut pas être dans le futur.', verifier: function (j) { return age(j) < 18 ? 'Le voyageur principal doit avoir au moins 18 ans.' : ''; } })]));
     return l;
 }
 function etapeDeplacement() {
@@ -4204,7 +4208,7 @@ function etapeDeplacement() {
     }
     if (t.autres) {
         var bloc = creer('div', { classe: 'bi-bloc' }, [creer('h3', { classe: 'bi-sous-titre', texte: 'Autres voyageurs' })]);
-        var profilAy = _dem.b.nouveau ? [] : ayantsDe(b.voyageur);
+        var profilAy = _dem.b.nouveau || b.voyageur !== etat.moi.id ? [] : ayantsDe(b.voyageur);
         profilAy.forEach(function (a, k) {
             var deja = b.autres.some(function (x) { return normaliser(x.prenom) === normaliser(a.prenom) && normaliser(x.nom) === normaliser(a.nom) && x.naissance === a.naissance; });
             bloc.appendChild(caseACocher('dAyP' + k, [a.prenom, String(a.nom).toUpperCase()].join(' ') + (a.naissance !== null ? ' · né(e) le ' + texteJour(a.naissance, { sansJour: true, court: true, annee: true }) : ''), deja, {
@@ -4265,7 +4269,7 @@ function etapeTrajet() {
     var majTrajet = function () {
         vider(zoneAvert);
         if (b.aller.date !== null && b.aller.date >= auj && heuresAvant(b.aller.date) < preavis) {
-            zoneAvert.appendChild(alerte('warning', null, 'Départ dans moins de ' + preavis + ' heures : la demande doit être validée par votre chef de service. Indiquez la référence du courriel de validation dans les précisions.'));
+            zoneAvert.appendChild(alerte('warning', null, 'Départ dans moins de ' + preavis + ' heures : la demande doit être validée par votre service. Indiquez la référence du courriel de validation dans les précisions.'));
         }
         vider(zoneDbl);
         var dbl = b.nouveau ? [] : doublonsDe(b.voyageur, b.aller.date, b.trajet === 'Aller-retour' ? b.retour.date : null, _dem.id);
@@ -4411,7 +4415,7 @@ function circuitPrevu() {
         l.push('le service des billets chiffre les frais');
     }
     if (raisonsValidation(faux, false).length || r.montant) {
-        l.push(r.montant && !raisonsValidation(faux, false).length ? 'votre chef de service valide si les frais dépassent ' + texteMontant(r.seuil) : 'votre chef de service valide');
+        l.push(r.montant && !raisonsValidation(faux, false).length ? 'votre service valide si les frais dépassent ' + texteMontant(r.seuil) : 'votre service valide');
     }
     l.push('le service des billets réserve et dépose les billets');
     var t = l.join(', puis ') + '.';
@@ -4577,10 +4581,11 @@ function rafraichirMoi() {
 var TITRES_ADMIN = { traiter: 'À traiter', toutes: 'Toutes les demandes', stats: 'Statistiques', personnes: 'Les personnes', types: 'Types de déplacement', circuit: 'Circuit et règles', publier: 'Publier', droits: 'Les droits' };
 function titreScene() { return TITRES_ADMIN[etat.admin] || TITRES_ADMIN.traiter; }
 function accesATraiter() { return etat.acces.filter(function (a) { return a.statut === 'À traiter'; }); }
-function aTraiterSga() { return etat.demandes.filter(function (d) { return (d.STATUT === ST.valoriser || d.STATUT === ST.validee) && !estCloturee(d); }); }
+function sansValideur(d) { return d.STATUT === ST.valider && !valideursDe(d).length; }
+function aTraiterSga() { return etat.demandes.filter(function (d) { return (d.STATUT === ST.valoriser || d.STATUT === ST.validee || sansValideur(d)) && !estCloturee(d); }); }
 function vueAdmin(racine) {
     if (!TITRES_ADMIN[etat.admin] || (etat.traitement && SCENES_TRAITEMENT.indexOf(etat.admin) === -1) || (!etat.traitement && SCENES_GESTION_SEULES.indexOf(etat.admin) !== -1)) {
-        etat.admin = etat.traitement ? 'traiter' : 'stats';
+        etat.admin = etat.traitement ? 'traiter' : 'personnes';
     }
     var a = etat.admin;
     var corps = creer('div', { classe: 'wb-scene-corps' });
@@ -4641,9 +4646,6 @@ function menuAdmin() {
         item('aNav_stats', 'Statistiques', 'bar-chart-box-line', 'stats');
         return menu;
     }
-    menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: 'Le suivi' }));
-    item('aNav_stats', 'Statistiques', 'bar-chart-box-line', 'stats');
-    item('aNav_toutes', 'Toutes les demandes', 'list-unordered', 'toutes');
     menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: 'Le poste' }));
     item('aNav_personnes', 'Les personnes', 'team-line', 'personnes', compte(accesATraiter().length));
     menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: 'Pour toutes les demandes' }));
@@ -4675,7 +4677,7 @@ function ligneGestion(dem, id, attenue) {
         creer('div', { classe: 'bi-ligne__num' }, [creer('strong', { texte: dem.NUMERO || '' }), creer('span', { classe: 'w-mention', texte: texteDepart(dem) })]),
         creer('div', { classe: 'bi-ligne__trajet' }, [creer('strong', { texte: nomListe(vp) + (vs.length > 1 ? ' + ' + (vs.length - 1) : '') }), creer('span', { classe: 'w-mention', texte: trajetTexte(dem) + (dem.MODES.length ? ' · ' + dem.MODES.join(', ') : '') })]),
         creer('div', { classe: 'bi-ligne__dates', texte: datesTexte(dem) }),
-        creer('div', { classe: 'bi-ligne__etat' }, [badgeStatut(dem, false), dem.STATUT === ST.valider ? creer('span', { classe: 'w-mention', texte: valideursDe(dem).map(nomPersonne).join(', ') || 'Aucun valideur pour ce service' }) : null]),
+        creer('div', { classe: 'bi-ligne__etat' }, [badgeStatut(dem, false), dem.STATUT === ST.valider ? creer('span', { classe: 'w-mention', texte: valideursDe(dem).map(nomPersonne).join(', ') || 'Personne ne valide : à valider ici' }) : null]),
         creer('div', { classe: 'bi-ligne__actions' }, [creer('span', { classe: 'w-mention', texte: dem.GESTIONNAIRE ? nomPersonne(personneParId(dem.GESTIONNAIRE)) : 'Non attribuée' }),
             boutonLien(attenue ? 'Voir' : 'Traiter', function () { ouvrirTraitement(dem); }, { id: id, classe: attenue ? '' : 'wb-lien--fort', aria: (attenue ? 'Voir' : 'Traiter') + ' la demande ' + dem.NUMERO })])
     ]);
@@ -4686,7 +4688,7 @@ function vueTraiter(main) {
     var groupes = [
         ['À valoriser', 'bi-st--valoriser', actives.filter(function (d) { return d.STATUT === ST.valoriser; }), false],
         ['Billets à réserver', 'bi-st--validee', actives.filter(function (d) { return d.STATUT === ST.validee; }), false],
-        ['Chez le valideur', 'bi-st--valider', actives.filter(function (d) { return d.STATUT === ST.valider; }), true],
+        ['À valider par le service', 'bi-st--valider', actives.filter(function (d) { return d.STATUT === ST.valider; }), true],
         ['Chez le demandeur, à compléter', 'bi-st--completer', actives.filter(function (d) { return d.STATUT === ST.completer; }), true]
     ];
     var rien = groupes.every(function (g) { return !g[2].length; });
@@ -4743,7 +4745,8 @@ function ouvrirTraitement(dem, focus) {
     alertes.forEach(function (a) { corps.push(alerte('warning', null, a)); });
     if (dem.STATUT === ST.valider) {
         var rv = raisonsValidation(dem, true);
-        corps.push(alerte('info', null, 'Chez le valideur (' + (valideursDe(dem).map(nomPersonne).join(', ') || 'aucun valideur pour le service « ' + (serviceDe(dem) || 'sans service') + ' »') + ')' + (rv.length ? ' : ' + rv.join(', ') : '') + '.'));
+        corps.push(alerte('info', null, (valideursDe(dem).length ? 'Chez la personne qui valide (' + valideursDe(dem).map(nomPersonne).join(', ') + ')' + (rv.length ? ' : ' + rv.join(', ') : '') + '.'
+            : (serviceDe(dem) ? 'Personne ne valide les demandes du service « ' + serviceDe(dem) + ' » : validez-la ici.' : 'Le voyageur n\'a pas de service : validez-la ici.') + (rv.length ? ' Validation demandée pour : ' + rv.join(', ') + '.' : ''))));
     }
     corps.push(tableauVoyageurs(vs, 'tV'));
     corps.push(recapDemande(dem));
@@ -4861,15 +4864,18 @@ function ouvrirTraitement(dem, focus) {
             autres.push(bouton('Refuser', 'tertiaire', 'close-circle-line', function () { ouvrirMotif(dem, 'refuser'); }, { id: 'tRefuser', petit: true }));
         }
         if (dem.STATUT === ST.validee && (raisonsValidation(dem, true).length || dem.VALIDEUR)) {
-            autres.push(bouton('Renvoyer au valideur', 'tertiaire', 'user-shared-line', function () { return enregistrer(ST.valider, 'Nouvelle proposition envoyée au valideur', 'Demande ' + dem.NUMERO + ' renvoyée au valideur.'); }, { id: 'tRevalider', petit: true }));
+            autres.push(bouton('Renvoyer pour validation', 'tertiaire', 'user-shared-line', function () { return enregistrer(ST.valider, 'Nouvelle proposition envoyée pour validation', 'Demande ' + dem.NUMERO + ' renvoyée au valideur.'); }, { id: 'tRevalider', petit: true }));
         }
         corps.splice(1, 0, creer('div', { classe: 'bi-autres', attrs: { role: 'group', 'aria-label': 'Autres actions' } }, autres));
         if (dem.STATUT === ST.valoriser) {
             var versValideur = cfg().regles.montant || raisonsValidation(dem, false).length;
-            pied.push(bouton(versValideur ? 'Valoriser et envoyer au valideur' : 'Valoriser', null, null, function () { return enregistrer('valoriser', 'Valorisée', 'Demande ' + dem.NUMERO + ' valorisée.'); }, { id: 'tValoriser' }));
+            pied.push(bouton(versValideur ? 'Valoriser et envoyer pour validation' : 'Valoriser', null, null, function () { return enregistrer('valoriser', 'Valorisée', 'Demande ' + dem.NUMERO + ' valorisée.'); }, { id: 'tValoriser' }));
         }
         else if (dem.STATUT === ST.valider) {
-            pied.push(bouton('Enregistrer', null, null, function () { return enregistrer(null); }, { id: 'tEnregistrer' }));
+            pied.push(bouton('Enregistrer', sansValideur(dem) ? 'secondaire' : null, null, function () { return enregistrer(null); }, { id: 'tEnregistrer' }));
+            if (sansValideur(dem)) {
+                pied.push(bouton('Valider à la place du service', null, null, async function () { fermerPanneau(); await validerDemande(dem, null); }, { id: 'tValiderSv' }));
+            }
         }
         else if (dem.STATUT === ST.validee) {
             pied.push(bouton('Enregistrer', 'secondaire', null, function () { return enregistrer(null); }, { id: 'tEnregistrer' }));
@@ -5053,7 +5059,7 @@ function remplirPersonnes(corps) {
     }
     corps.appendChild(tableau(['Nom', 'Adresse', 'Service', 'Rôle', 'Profil voyageur'], l.map(function (p, k) {
         return ligneTableau([{ noeuds: [boutonLien(nomListe(p), function () { ouvrirFiche(p); }, { id: 'aP' + k })] },
-            dbl[p.email] ? { noeuds: [creer('span', { classe: 'bi-alerte-texte', texte: p.email + ' · en double' })] } : p.email, p.service || '', roleAffiche(p), p.profilFait ? 'Rempli' : '']);
+            dbl[p.email] ? { noeuds: [creer('span', { classe: 'bi-alerte-texte', texte: p.email + ' · en double' })] } : p.email, p.service || '', libelleRole(roleAffiche(p)), p.profilFait ? 'Rempli' : '']);
     }), { legende: 'Personnes du poste' }));
 }
 function optionsServices(courant) {
@@ -5063,18 +5069,17 @@ function optionsServices(courant) {
     }
     return l.sort(comparerTexte).map(function (s) { return { valeur: s, libelle: s }; });
 }
-var ROLE_SECRETARIAT = 'Secrétariat';
-var AIDES_ROLES = { 'Agent': 'Demande des déplacements pour lui.', 'Secrétariat': 'Fait aussi les demandes de déplacement d\'autres personnes, et lit leur profil voyageur pour les préremplir.', 'Valideur': 'Chef de service ou adjoint : valide les demandes de son service.', 'Gestionnaire billets': 'Traite toutes les demandes : chiffrer, réserver, déposer les billets.' };
-function rolesProposes() { var l = ROLES.slice(); if (cfg().pourAutrui) { l.splice(1, 0, ROLE_SECRETARIAT); } return l; }
-function roleAffiche(p) { return p && p.role === 'Agent' && p.reservePourAutres && cfg().pourAutrui ? ROLE_SECRETARIAT : (p ? p.role : 'Agent'); }
+var AIDES_ROLES = { 'Agent': 'Pour soi ou pour un collègue.', 'Valideur': 'Valide les demandes des voyageurs de son service.', 'Gestionnaire billets': 'Chiffre, réserve et dépose les billets ; voit les profils voyageurs.' };
+function rolesProposes() { return ROLES.slice(); }
+function roleAffiche(p) { return p ? p.role : 'Agent'; }
 function radiosRole(nom, valeur) {
-    return groupeRadios('Rôle', nom, rolesProposes().map(function (r) { return { valeur: r, libelle: r, aide: AIDES_ROLES[r] }; }), valeur, function (v) { etat._role = v; });
+    return groupeRadios('Rôle', nom, rolesProposes().map(function (r) { return { valeur: r, libelle: libelleRole(r), aide: AIDES_ROLES[r] }; }), valeur, function (v) { etat._role = v; });
 }
 function roleChoisi(nom, defaut) {
     var c = document.querySelector('input[name="' + nom + '"]:checked');
     return c ? c.value : defaut;
 }
-function champsRole(ui) { return { ROLE: ui === ROLE_SECRETARIAT ? 'Agent' : ui, RESERVE_POUR_AUTRES: ui === ROLE_SECRETARIAT }; }
+function champsRole(ui) { return { ROLE: codeRole(ui) }; }
 function rappelPartage(adresses, quoi) {
     toast(quoi + ' Pour ' + (adresses.length > 1 ? 'leur' : 'lui') + ' ouvrir le document, ajoutez ' + (adresses.length > 1 ? 'ces adresses' : 'son adresse') + ' dans « Partager », « Gérer les utilisateurs », avec le rôle Éditeur, puis prévenez ' + (adresses.length > 1 ? 'ces personnes' : 'la personne') + ' vous-même : Diplotable n\'envoie aucun message.',
         { type: 'info', duree: 20000, action: { libelle: adresses.length > 1 ? 'Copier les adresses' : 'Copier l\'adresse', icone: 'file-copy-line', id: 'wCopierAdr', fn: function () { return copierTexte(adresses.join(', '), null, adresses.length > 1 ? 'Adresses copiées.' : 'Adresse copiée.'); } } });
@@ -5168,7 +5173,7 @@ function ouvrirAjoutPersonne() {
                 return;
             }
             adresses = [email];
-            act.push(['AddRecord', etat.t.personnes, null, { PRENOM: texteBorne(f.prenom.value, 80), NOM: texteBorne(f.nom.value, 80).toUpperCase(), EMAIL: email, SERVICE: service, ROLE: champsRole(role).ROLE, RESERVE_POUR_AUTRES: champsRole(role).RESERVE_POUR_AUTRES, FONCTION: texteBorne(f.fonction.value, 120) }]);
+            act.push(['AddRecord', etat.t.personnes, null, { PRENOM: texteBorne(f.prenom.value, 80), NOM: texteBorne(f.nom.value, 80).toUpperCase(), EMAIL: email, SERVICE: service, ROLE: champsRole(role).ROLE, FONCTION: texteBorne(f.fonction.value, 120) }]);
         }
         var r = await executer(act, 'Ajout…');
         if (!r) {
@@ -5220,7 +5225,7 @@ function ouvrirFiche(p) {
             return;
         }
         var act = l.actions();
-        Object.assign(act[0][3], { PRENOM: texteBorne(f.prenom.value, 80), NOM: texteBorne(f.nom.value, 80).toUpperCase(), EMAIL: email, SERVICE: f.srv.value, ROLE: champsRole(roleChoisi('fiRole', roleAffiche(p))).ROLE, RESERVE_POUR_AUTRES: champsRole(roleChoisi('fiRole', roleAffiche(p))).RESERVE_POUR_AUTRES,
+        Object.assign(act[0][3], { PRENOM: texteBorne(f.prenom.value, 80), NOM: texteBorne(f.nom.value, 80).toUpperCase(), EMAIL: email, SERVICE: f.srv.value, ROLE: champsRole(roleChoisi('fiRole', roleAffiche(p))).ROLE,
             FONCTION: texteBorne(f.fonction.value, 120), GRADE: texteBorne(f.grade.value, 80), TELEPHONE: texteBorne(f.tel.value, 40), INACTIF: inactif.querySelector('input').checked });
         var r = await executer(act, 'Enregistrement…', 'Fiche de ' + nomPersonne(p) + ' enregistrée.');
         if (r) {
@@ -5386,7 +5391,7 @@ function vueTypes(main) {
     var aide = creer('dl', { classe: 'bi-aide-types' }, [
         ['Autres voyageurs', 'la demande peut inclure des ayants droit.'], ['Ayants droit seuls', 'la demande peut ne concerner que les ayants droit.'],
         ['Congés sur place', 'le demandeur atteste que ses congés sur place sont validés.'], ['Ouverture des droits', 'date d\'ouverture des droits à congés.'],
-        ['Ordre de mission', 'permanent ou PDF de 2 Mo au plus.'], ['Poste à poste', 'prise en charge de poste à poste.'], ['Validation', 'le chef de service valide, si la règle « selon le type » est cochée dans « Circuit et règles ».']
+        ['Ordre de mission', 'permanent ou PDF de 2 Mo au plus.'], ['Poste à poste', 'prise en charge de poste à poste.'], ['Validation', 'le service du voyageur valide, si la règle « selon le type » est cochée dans « Circuit et règles ».']
     ].reduce(function (a, x) { return a.concat([creer('dt', { texte: x[0] }), creer('dd', { texte: x[1] })]); }, []));
     main.appendChild(creer('h3', { classe: 'wb-sous-titre', texte: 'Les types' }));
     main.appendChild(zone);
@@ -5446,7 +5451,7 @@ function texteCircuitEnClair(c) {
     var r = c.regles;
     var conditions = [];
     if (r.toujours) {
-        return 'Toutes les demandes passent par le chef de service du voyageur' + (r.montant ? ', une fois chiffrées par le service des billets' : '') + ', puis le service des billets réserve.';
+        return 'Toutes les demandes passent par la personne qui valide les demandes du service du voyageur' + (r.montant ? ', une fois chiffrées par le service des billets' : '') + ', puis le service des billets réserve.';
     }
     if (r.type) {
         conditions.push('le type de déplacement le demande');
@@ -5462,9 +5467,9 @@ function texteCircuitEnClair(c) {
     }
     var t = r.montant ? 'Le service des billets chiffre d\'abord chaque demande. ' : '';
     if (!conditions.length) {
-        return t + 'Aucune demande ne passe par le chef de service : le service des billets réserve directement.';
+        return t + 'Aucune demande ne passe par la validation du service : le service des billets réserve directement.';
     }
-    return t + 'Le chef de service du voyageur valide quand ' + conditions.join(', ou quand ') + '. Sinon, le service des billets réserve directement.';
+    return t + 'La personne qui valide les demandes du service du voyageur valide quand ' + conditions.join(', ou quand ') + '. Sinon, le service des billets réserve directement.';
 }
 function vueCircuit(main) {
     var c = copieConfig();
@@ -5485,15 +5490,15 @@ function vueCircuit(main) {
     pays.addEventListener('change', function () { c.pays = texteBorne(pays.value, 80); });
     var zonePays = champ('Pays du poste', pays, { aide: 'Affiché dans la demande.' });
     zonePays.hidden = !c.regles.horsPays;
-    var b1 = blocRegle(1, 'Quand le chef de service valide-t-il ?', [
-        creer('p', { classe: 'w-mention', texte: 'Le valideur est le chef de service (ou l\'adjoint) du service du voyageur, désigné dans « Les personnes ». Plusieurs règles cochées : il suffit qu\'une s\'applique.' }),
+    var b1 = blocRegle(1, 'Quand le service du voyageur valide-t-il ?', [
+        creer('p', { classe: 'w-mention', texte: 'La validation revient à la personne qui a le rôle « Valider les demandes de mon service » dans le service du voyageur. S\'il n\'y en a pas, ou si le voyageur n\'a pas de service, ceux qui traitent les demandes valident à sa place. Plusieurs règles cochées : il suffit qu\'une s\'applique.' }),
         coche('gToujours', 'Toujours', c.regles, 'toujours', 'Les autres règles ne comptent plus.'),
         coche('gRType', 'Selon le type de déplacement', c.regles, 'type', 'Les types cochés « Validation » dans « Types de déplacement ».'),
         creer('div', { classe: 'bi-regle-ligne' }, [coche('gRPreavis', 'Départ sous le préavis de', c.regles, 'preavis'), nombre('gHeures', c.regles, 'heures', 1, 720, 'Préavis en heures'), creer('span', { texte: 'heures' })]),
         coche('gRHors', 'Destination hors du pays du poste', c.regles, 'horsPays', 'Le demandeur indique si la destination est dans le pays du poste.', function () { zonePays.hidden = !c.regles.horsPays; }),
         zonePays,
         creer('div', { classe: 'bi-regle-ligne' }, [coche('gRMontant', 'Frais prévisionnels au-dessus de', c.regles, 'montant', null), nombre('gSeuil', c.regles, 'seuil', 0, 1000000, 'Seuil en euros'), creer('span', { texte: 'euros' })]),
-        creer('p', { classe: 'w-mention', texte: 'Avec la règle sur les frais, le service des billets chiffre chaque demande avant le chef de service.' })
+        creer('p', { classe: 'w-mention', texte: 'Avec la règle sur les frais, le service des billets chiffre chaque demande avant la validation du service.' })
     ], lecture);
     var b2 = blocRegle(2, 'Sur place', [
         creer('p', { classe: 'w-mention', texte: 'Selon le fonctionnement du poste. Rien de coché : l\'étape « Sur place » n\'apparaît pas dans la demande.' }),
@@ -5504,7 +5509,7 @@ function vueCircuit(main) {
     var msg = saisie('gMessage', c.message, { multiligne: true, lignes: 5 });
     msg.addEventListener('change', function () { c.message = msg.value; });
     var b3t = blocRegle(3, 'Pour qui', [
-        coche('gTiers', 'Permettre de demander un déplacement pour quelqu\'un d\'autre', c, 'pourAutrui', 'La demande garde les deux noms : qui l\'a faite, et qui voyage. Décoché, chacun demande pour soi, et le rôle « Secrétariat » n\'est plus proposé dans « Les personnes ».')
+        coche('gTiers', 'Permettre de demander un déplacement pour quelqu\'un d\'autre', c, 'pourAutrui', 'La demande garde les deux noms : qui l\'a faite, et qui voyage. Décoché, chacun demande pour soi. Coché, on choisit le collègue parmi ceux qui ont rempli leur profil voyageur, sans le lire.')
     ], lecture);
     var b3 = blocRegle(4, 'Le message aux demandeurs', [champ('Affiché en haut de la page « ' + NOM_PAGE_UTILISATEURS + ' »', msg, { aide: 'Préavis, modifications de billets, remboursements.' })], lecture);
     var form = creer('form', { classe: 'wb-regles', id: 'gForm', attrs: { novalidate: true } }, [b1, enClair, b2, b3t, b3]);
@@ -5517,21 +5522,10 @@ function vueCircuit(main) {
 }
 async function enregistrerConfig(c, focus, suite) {
     var avant = etat.cfg;
-    var aDecocher = c.pourAutrui === false ? etat.personnes.filter(function (p) { return p.reservePourAutres; }) : [];
-    if (aDecocher.length) {
-        var ok = await confirmerAction('Retirer le rôle « Secrétariat » ?', (aDecocher.length > 1 ? aDecocher.length + ' personnes ont' : nomPersonne(aDecocher[0]) + ' a') + ' le rôle Secrétariat et lit le profil voyageur de tout le poste. Sans demande pour quelqu\'un d\'autre, ce rôle n\'a plus d\'usage : ' + (aDecocher.length > 1 ? 'elles redeviennent Agent.' : 'elle redevient Agent.'), 'Retirer et enregistrer');
-        if (!ok) {
-            return;
-        }
-    }
     etat.cfg = configValide(c);
     try {
         afficherLoader('Enregistrement…');
         await ecrireConfig();
-        if (aDecocher.length) {
-            await agir([['BulkUpdateRecord', etat.t.personnes, aDecocher.map(function (p) { return p.id; }), { RESERVE_POUR_AUTRES: aDecocher.map(function () { return false; }) }]]);
-            await lireDonnees();
-        }
         await poserChoix();
         masquerLoader();
         logSecurite('INFO', 'Paramétrage enregistré');
@@ -6000,7 +5994,7 @@ async function installer() {
 }
 
 var AIDE = {
-    resume: 'WuitBillets gère les demandes de déplacement du poste : l\'agent fait sa demande, le chef de service la valide si le circuit le demande, le service des billets chiffre, réserve et dépose les billets.',
+    resume: 'WuitBillets gère les demandes de déplacement du poste : l\'agent fait sa demande, son service la valide si le circuit le demande, le service des billets chiffre, réserve et dépose les billets.',
     fonctions: [
         'Faire une demande de déplacement en six étapes, pour soi, pour un collègue ou avec ses ayants droit.',
         'Suivre sa demande : où elle en est dans le circuit, qui doit agir, ce qui manque.',
@@ -6008,7 +6002,7 @@ var AIDE = {
         'Télécharger ses billets dès qu\'ils sont déposés.',
         'Garder son profil voyageur : autres prénoms, date de naissance, cartes et abonnements, ayants droit.',
         'Pour les valideurs : valider, renvoyer pour correction ou refuser les demandes de leur service.',
-        'Pour le secrétariat : faire les demandes d\'autres personnes, avec leur profil voyageur prérempli.',
+        'Faire une demande pour un collègue : il suffit de choisir son nom, son profil voyageur reste privé.',
         'Pour les gestionnaires billets : traiter les demandes sur la page « ' + NOM_PAGE_TRAITEMENT + ' », cachée aux agents.'
     ],
     avant: [
@@ -6022,14 +6016,14 @@ var AIDE = {
         'Suivre et télécharger': { titre: 'jusqu\'aux billets', points: ['Chaque ligne montre le statut et la personne qui doit agir.', 'Les billets se téléchargent depuis la demande, une fois émis.'] },
         'Installer': { titre: 'les listes et les réglages', points: ['Le widget crée ses listes et ses réglages dans le document.'] },
         'Types de déplacement': { titre: 'ce que chaque demande propose', points: ['Autres voyageurs, congés sur place, ordre de mission, poste à poste, validation.', 'Les modes de transport proposés.'] },
-        'Circuit et règles': { titre: 'qui valide, quand', points: ['Le chef de service du voyageur valide selon les règles cochées.', 'Les options « Sur place » selon le fonctionnement du poste.'] },
+        'Circuit et règles': { titre: 'qui valide, quand', points: ['Le service du voyageur valide selon les règles cochées.', 'Les options « Sur place » selon le fonctionnement du poste.'] },
         'Publier': { titre: 'le formulaire et la page', points: ['Créez le formulaire de demande d\'accès, publiez-le et donnez son lien.', 'Publiez la page des demandeurs, puis réglez les droits.'] }
     },
     questions: [
-        { q: 'Qui valide ma demande ?', r: 'Le chef de service (ou l\'adjoint) de votre service, quand les règles du poste le demandent : type de déplacement, départ sous le préavis, destination ou montant. Le récapitulatif de la demande vous le dit avant l\'envoi.' },
+        { q: 'Qui valide ma demande ?', r: 'La personne qui valide les demandes de votre service, quand les règles du poste le demandent : type de déplacement, départ sous le préavis, destination ou montant. Le récapitulatif de la demande vous le dit avant l\'envoi.' },
         { q: 'Ma demande est « à compléter » : que faire ?', r: 'Ouvrez-la : le motif indique ce qui manque. « Compléter » rouvre la demande ; une fois renvoyée, elle reprend le circuit là où elle s\'était arrêtée.' },
         { q: 'Puis-je annuler une demande ?', r: 'Oui, avec un motif, tant que les billets ne sont pas émis. Après, contactez directement le service des billets.' },
-        { q: 'Qui voit mes données ?', r: 'Votre date de naissance, vos cartes et vos ayants droit ne sont vus que par vous, le service des billets et les personnes qui réservent pour les autres (un secrétariat, désigné par le service des billets). Votre chef de service voit les demandes de son service, une fois les droits du document réglés.' },
+        { q: 'Qui voit mes données ?', r: 'Votre date de naissance, vos cartes et vos ayants droit ne sont vus que par vous et par ceux qui traitent les demandes de billets. Un collègue qui demande pour vous choisit seulement votre nom. La personne qui valide les demandes de votre service voit vos demandes, pas votre profil, une fois les droits du document réglés.' },
         { q: 'Je ne trouve pas la page des demandes', r: 'Demandez votre accès avec le formulaire que vous a transmis le service des billets. Une fois votre demande acceptée, le service des billets vous ouvre le document et vous prévient lui-même.' }
     ]
 };
@@ -6052,7 +6046,7 @@ function majBandeau() {
     var pageTrait = modePage() === 'traitement';
     if (r) {
         r.hidden = !admin && !(etat.moi && etat.vue === 'utilisateurs' && estValideur());
-        r.textContent = admin ? (etat.peutParametrer && !etat.traitement ? 'Admin' : 'Gestion') : (estValideur() ? 'Valideur' : '');
+        r.textContent = admin ? (etat.peutParametrer && !etat.traitement ? 'Admin' : 'Gestion') : (estValideur() ? 'Validation' : '');
     }
     var h1 = document.getElementById('bandeauTitre');
     var nomP = String(etat.nomPage || '').split(EMOJI_CLOCHE).join('').replace(/\s+/g, ' ').trim();
@@ -6509,12 +6503,11 @@ function blocDroits() {
     var rien = { R: false, U: false };
     var nomT = function (k, defaut) { return etat.t[k] ? libelleTable(etat.t[k]) : defaut; };
     var moi = 'rec.EMAIL == user.Email';
-    var secretariat = 'user.Personne.RESERVE_POUR_AUTRES == True and user.Personne.INACTIF != True';
     var condGestion = 'user.Personne.ROLE == "' + ROLE_GESTION + '" and user.Personne.INACTIF != True';
     var gestion = { condition: condGestion, droits: { R: true, U: true, C: true, D: false }, note: 'gestionnaires' };
     var gestionCol = { condition: condGestion, droits: { R: true, U: true }, note: 'gestionnaires' };
     var gestionLu = { condition: condGestion, droits: { R: true, U: false, C: false, D: false }, note: 'gestionnaires' };
-    var valideur = 'user.Personne.ROLE == "' + ROLE_VALIDEUR + '" and user.Personne.INACTIF != True and rec.SERVICE == user.Personne.SERVICE';
+    var valideur = 'user.Personne.ROLE == "' + ROLE_VALIDEUR + '" and user.Personne.INACTIF != True and rec.SERVICE and rec.SERVICE == user.Personne.SERVICE';
     var demandeur = 'rec.EMAIL_DEMANDEUR == user.Email or rec.EMAIL_VOYAGEUR == user.Email or rec.CREE_PAR == user.Email';
     return [
         { titre: 'Ouvrir les règles', texte: 'Panneau de gauche, rubrique « Outils », « Permissions avancées ». En bas de la page, dans « Règles spéciales », la case « Autoriser les Éditeurs à modifier la structure » doit être décochée : sinon les personnes contournent toutes les règles.', modele: modeleReglesSpeciales() },
@@ -6526,17 +6519,17 @@ function blocDroits() {
             { condition: 'rec.CLE == "' + CLE_ACCES_PARAMETRAGE + '"' + duW, droits: tout(false) },
             { condition: 'rec.WIDGET == "' + NOM_WIDGET + '" or newRec.WIDGET == "' + NOM_WIDGET + '"', droits: { R: true, U: false, C: false, D: false } },
             { note: 'laisser sans réglage' }] }], 'aAclB') },
-        { titre: 'Les personnes', texte: 'Tout le monde voit les noms et les services, pour choisir un voyageur. La date de naissance, les autres prénoms, le téléphone et l\'ordre de mission ne sont lus que par la personne elle-même, par les personnes qui réservent pour les autres (lecture seule) et par les propriétaires. Le service, le rôle, « Réserve pour les autres » et la case « inactif » ne sont changés que par les propriétaires : sinon un agent pourrait se déclarer valideur.', modele: modeleAcl(nomT('personnes', 'des personnes'), [
-            { colonnes: 'NAISSANCE, AUTRES_PRENOMS, TELEPHONE, GRADE, OM_PERMANENT, OM_FIN', regles: [proprio, { condition: condGestion, droits: lu, note: 'gestionnaires' }, { condition: moi, droits: { R: true, U: true } }, { condition: secretariat, droits: lu }, { droits: rien }] },
-            { colonnes: 'SERVICE, ROLE, INACTIF, RESERVE_POUR_AUTRES', regles: [proprio, { droits: lu }] },
+        { titre: 'Les personnes', texte: 'Tout le monde voit les noms et les services, pour choisir un voyageur. La date de naissance, les autres prénoms, le téléphone et l\'ordre de mission ne sont lus que par la personne elle-même, par ceux qui traitent les demandes (lecture seule) et par les propriétaires. Un collègue qui demande pour elle ne les voit pas. Le service, le rôle et la case « inactif » ne sont changés que par les propriétaires : sinon un agent pourrait se déclarer valideur.', modele: modeleAcl(nomT('personnes', 'des personnes'), [
+            { colonnes: 'NAISSANCE, AUTRES_PRENOMS, TELEPHONE, GRADE, OM_PERMANENT, OM_FIN', regles: [proprio, { condition: condGestion, droits: lu, note: 'gestionnaires' }, { condition: moi, droits: { R: true, U: true } }, { droits: rien }] },
+            { colonnes: 'SERVICE, ROLE, INACTIF', regles: [proprio, { droits: lu }] },
             { colonnes: 'Toutes', regles: [proprio, { condition: moi + ' or rec.CREE_PAR == user.Email', droits: { R: true, U: true, C: true, D: false } }, { droits: { R: true, U: false, C: true, D: false } }] }], 'aAclP') },
         { titre: 'Les demandes de déplacement', texte: 'Le demandeur et le voyageur voient et modifient leurs demandes ; le valideur voit et valide celles de son service ; personne d\'autre ne les voit. Seuls les propriétaires et les gestionnaires billets chiffrent et déposent les billets ; seuls les propriétaires suppriment. Le statut « Billets émis » ne peut être posé que par eux.', modele: modeleAcl(nomT('demandes', 'des demandes'), [
             { colonnes: 'PRESTATIONS, FRAIS_PREV, COUT, LIEN, BILLETS, OBSERVATION, GESTIONNAIRE', regles: [proprio, gestionCol, { droits: lu }] },
             { colonnes: 'STATUT', regles: [proprio, gestionCol, { condition: 'newRec.STATUT == "' + ST.emis + '" or rec.STATUT in ["' + ST.emis + '", "' + ST.refusee + '", "' + ST.annulee + '"]', droits: lu }, { droits: { R: true, U: true } }] },
             { colonnes: 'Toutes', regles: [proprio, gestion, { condition: valideur, droits: { R: true, U: true, C: false, D: false } }, { condition: demandeur, droits: { R: true, U: true, C: true, D: false } }, { droits: tout(false) }] }], 'aAclD') },
-        { titre: 'Les voyageurs', texte: 'Mêmes personnes que pour la demande. Le demandeur peut retirer un voyageur de sa demande.', modele: modeleAcl(nomT('voyageurs', 'des voyageurs'), [{ colonnes: 'Toutes', regles: [proprio, gestion, { condition: valideur, droits: { R: true, U: false, C: false, D: false } }, { condition: 'rec.EMAIL_DEMANDEUR == user.Email or rec.EMAIL_VOYAGEUR == user.Email', droits: tout(true) }, { droits: tout(false) }] }], 'aAclV') },
-        { titre: 'Les cartes et les ayants droit', texte: 'Chacun ne voit que les siens ; les personnes qui réservent pour les autres les lisent sans pouvoir les modifier. Posez les mêmes règles sur les deux tables.', modele: creer('div', {}, [modeleAcl(nomT('cartes', 'des cartes'), [{ colonnes: 'Toutes', regles: [proprio, gestionLu, { condition: moi, droits: tout(true) }, { condition: secretariat, droits: { R: true, U: false, C: false, D: false } }, { droits: tout(false) }] }], 'aAclC'),
-            modeleAcl(nomT('ayants', 'des ayants droit'), [{ colonnes: 'Toutes', regles: [proprio, gestionLu, { condition: moi, droits: tout(true) }, { condition: secretariat, droits: { R: true, U: false, C: false, D: false } }, { droits: tout(false) }] }], 'aAclY')]) },
+        { titre: 'Les voyageurs', texte: 'Mêmes personnes que pour la demande, mais la date de naissance et les autres prénoms ne sont lus que par le demandeur, le voyageur et ceux qui traitent les demandes : pas par la personne qui valide. Le demandeur peut retirer un voyageur de sa demande.', modele: modeleAcl(nomT('voyageurs', 'des voyageurs'), [{ colonnes: 'NAISSANCE, AUTRES_PRENOMS', regles: [proprio, gestionCol, { condition: 'rec.EMAIL_DEMANDEUR == user.Email or rec.EMAIL_VOYAGEUR == user.Email', droits: { R: true, U: true } }, { droits: rien }] }, { colonnes: 'Toutes', regles: [proprio, gestion, { condition: valideur, droits: { R: true, U: false, C: false, D: false } }, { condition: 'rec.EMAIL_DEMANDEUR == user.Email or rec.EMAIL_VOYAGEUR == user.Email', droits: tout(true) }, { droits: tout(false) }] }], 'aAclV') },
+        { titre: 'Les cartes et les ayants droit', texte: 'Chacun ne voit que les siens ; ceux qui traitent les demandes les lisent sans pouvoir les modifier. Posez les mêmes règles sur les deux tables.', modele: creer('div', {}, [modeleAcl(nomT('cartes', 'des cartes'), [{ colonnes: 'Toutes', regles: [proprio, gestionLu, { condition: moi, droits: tout(true) }, { droits: tout(false) }] }], 'aAclC'),
+            modeleAcl(nomT('ayants', 'des ayants droit'), [{ colonnes: 'Toutes', regles: [proprio, gestionLu, { condition: moi, droits: tout(true) }, { droits: tout(false) }] }], 'aAclY')]) },
         { titre: 'Les demandes d\'accès', texte: 'Seuls les propriétaires les lisent. Le formulaire publié fonctionne quand même : Grist lui pose ses propres règles, qui permettent seulement de créer une réponse.', modele: modeleAcl(nomT('acces', 'des demandes d\'accès'), [{ colonnes: 'Toutes', regles: [proprio, { droits: tout(false) }] }], 'aAclQ') },
         { titre: 'Enregistrer', texte: 'Cliquez sur le bouton « Enregistrer », en haut à gauche des Permissions avancées. Il devient gris et affiche « Enregistré » : c\'est le seul signe que vos règles sont prises en compte. Si vous quittez la page avant, toutes les règles posées sont perdues, sans avertissement.', modele: creer('p', { classe: 's-acl__enregistrer' }, [creer('span', { classe: 's-acl__btn', texte: 'Enregistrer' }), ' devient ', creer('span', { classe: 's-acl__btn s-acl__btn--fait', texte: 'Enregistré' })]) },
         { titre: 'Vérifier' }
@@ -6553,9 +6546,9 @@ function etapeDroits() {
         },
         carte1: 'Les personnes acceptées : vous les ajoutez dans « Partager ».',
         roles: [['Propriétaire', 'Les admins du document', 'Tout : régler WuitBillets, gérer les personnes et leurs rôles, ouvrir le document, régler le circuit et les droits ; et traiter, comme les gestionnaires.'],
-            ['Éditeur', 'Les agents, le secrétariat, les valideurs et les gestionnaires billets', 'Remplir son profil voyageur, faire ses demandes, les suivre ; le secrétariat fait aussi les demandes des autres ; les valideurs valident celles de leur service ; les gestionnaires traitent les demandes sur « ' + NOM_PAGE_TRAITEMENT + ' ».'],
+            ['Éditeur', 'Les agents, ceux qui valident et ceux qui traitent les demandes', 'Remplir son profil voyageur, faire ses demandes ou celles d\'un collègue, les suivre ; ceux qui valident valident celles de leur service ; les gestionnaires traitent les demandes sur « ' + NOM_PAGE_TRAITEMENT + ' ».'],
             ['Lecteur', 'Personne', 'Ce rôle ne permet pas de faire une demande : ne le donnez pas.']],
-        quiAdmin: 'Le rôle dans WuitBillets (Agent, Secrétariat, Valideur, Gestionnaire billets) se règle dans « Les personnes » ; le rôle dans le document (Propriétaire, Éditeur) se règle dans « Partager ». Un gestionnaire billets n\'a pas besoin d\'être propriétaire : il travaille sur « ' + NOM_PAGE_TRAITEMENT + ' ».',
+        quiAdmin: 'Le rôle dans WuitBillets (Demander, Valider les demandes de mon service, Traiter les demandes) se règle dans « Les personnes » ; le rôle dans le document (Propriétaire, Éditeur) se règle dans « Partager ». Un gestionnaire billets n\'a pas besoin d\'être propriétaire : il travaille sur « ' + NOM_PAGE_TRAITEMENT + ' ».',
         confirmerPlus: 'Envoyez-lui aussi le lien de la page « ' + NOM_PAGE_UTILISATEURS + ' ».',
         carte3: 'Qui voit quelles demandes, et qui voit les données personnelles.',
         alerteBref: 'Sans les règles d\'accès, chaque agent voit les demandes, les dates de naissance et les cartes de tous les autres.',
