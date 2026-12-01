@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitAchats
-  Version : 1.2.2 - 30/11/2026
+  Version : 1.2.3 - 01/12/2026
   Description : fournitures et achats du poste : catalogue, achats hors catalogue, validation du chef de service, traitement, commandes fournisseur et stock en option.
 -->
 <head>
@@ -700,9 +700,9 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.2';
+var VERSION_WIDGET = '1.2.3';
 var ID_TRAITEMENT = 'TRAITEMENT_WUITACHATS', TITRE_TRAITEMENT = '🔑 TRAITEMENT WUITACHATS ⚡', NOM_PAGE_TRAITEMENT = '📥 🛒 Traiter les achats';
-var SCENES_GESTION_SEULES = ['traiter', 'acommander', 'commandes'];
+var SCENES_GESTION_SEULES = ['traiter', 'demandes', 'stats', 'acommander', 'commandes'];
 var SCENES_TRAITEMENT = ['traiter', 'demandes', 'stats', 'acommander', 'commandes', 'catalogue'];
 var HOMOLOGUE = false;
 var NOM_WIDGET = 'WuitAchats';
@@ -723,6 +723,15 @@ var ROLES = ['Agent', 'Chef de service', 'Gestionnaire achats', 'Gestionnaire ho
 var ROLE_GESTION = 'Gestionnaire achats';
 var ROLE_GESTION_HC = 'Gestionnaire hors catalogue';
 var ROLE_CHEF = 'Chef de service';
+var LIBELLES_ROLES = { 'Agent': 'Demander', 'Chef de service': 'Valider les demandes de mon service', 'Gestionnaire achats': 'Traiter les demandes', 'Gestionnaire hors catalogue': 'Traiter le hors catalogue' };
+var AIDES_ROLES = { 'Agent': 'pour soi ou pour un collègue', 'Chef de service': 'valide le hors catalogue des personnes de son service', 'Gestionnaire achats': 'traite toutes les commandes', 'Gestionnaire hors catalogue': 'traite les achats hors catalogue' };
+function libelleRole(r) { return LIBELLES_ROLES[r] || r; }
+function codeRole(v) {
+    if (ROLES.indexOf(v) !== -1) {
+        return v;
+    }
+    return Object.keys(LIBELLES_ROLES).filter(function (c) { return LIBELLES_ROLES[c] === v; })[0] || 'Agent';
+}
 var ST = { chef: 'À valider par le chef de service', attente: 'En attente de traitement', cours: 'En cours de traitement SGA', validee: 'Validée', refusee: 'Refusée', annulee: 'Annulée', archivee: 'Archivée' };
 var STATUTS = [ST.chef, ST.attente, ST.cours, ST.validee, ST.refusee, ST.annulee, ST.archivee];
 var COULEURS_STATUT = {
@@ -1056,7 +1065,7 @@ function lirePersonnes(d) {
     return (d.id || []).map(function (id, i) {
         var role = colonneDe(d, 'ROLE_ACHATS', i);
         return { id: id, prenom: ligneBornee(colonneDe(d, 'PRENOM', i), 80), nom: ligneBornee(colonneDe(d, 'NOM', i), 80), email: ligneBornee(colonneDe(d, 'EMAIL', i), 200).toLowerCase(),
-            service: ligneBornee(colonneDe(d, 'SERVICE', i), 80), role: ROLES.indexOf(role) !== -1 ? role : 'Agent',
+            service: ligneBornee(colonneDe(d, 'SERVICE', i), 80), role: codeRole(role),
             fonction: ligneBornee(colonneDe(d, 'FONCTION', i), 120), telephone: ligneBornee(colonneDe(d, 'TELEPHONE', i), 40),
             actif: colonneDe(d, 'INACTIF', i) !== true, connexion: ligneBornee(colonneDe(d, 'CONNEXION', i), 60),
             creePar: ligneBornee(colonneDe(d, 'CREE_PAR', i), 200).toLowerCase(), creeLe: colonneDe(d, 'CREE_LE', i),
@@ -3541,12 +3550,12 @@ function etapeQuiQuand() {
 function texteCircuit() {
     var benef = personneParId(_cmd.b.beneficiaire) || etat.moi;
     if (estChef() && etat.moi.service === benef.service) {
-        return 'Vous êtes chef de ce service : les articles hors catalogue partent directement au SGA, avec votre accord.';
+        return 'Vous validez les demandes de ce service : les articles hors catalogue partent directement au SGA, avec votre accord.';
     }
     if (!chefDuService(benef.service)) {
-        return 'Aucun chef de service n\'est désigné pour ce service : le gestionnaire des achats valide lui-même les articles hors catalogue.';
+        return 'Personne ne valide les demandes de ce service : celui qui traite les demandes valide lui-même les articles hors catalogue.';
     }
-    return 'Les articles hors catalogue passent d\'abord par le chef de service. Les autres partent directement au SGA.';
+    return 'Les articles hors catalogue passent d\'abord par la personne qui valide les demandes du service. Les autres partent directement au SGA.';
 }
 function circuitHC() { return cfg().horsCatalogue && cfg().validationChef; }
 function etapeRecap() {
@@ -3611,7 +3620,7 @@ async function envoyerCommande() {
         _cmd = null;
         etat.onglet = 'cours';
         dessiner();
-        afficherSucces('Commande ' + numero + ' envoyée.' + (champs.some(function (ch) { return ch.STATUT === ST.chef; }) ? (chefPresent ? ' Les articles hors catalogue attendent votre chef de service.' : ' Les articles hors catalogue attendent la validation du gestionnaire des achats.') : ''));
+        afficherSucces('Commande ' + numero + ' envoyée.' + (champs.some(function (ch) { return ch.STATUT === ST.chef; }) ? (chefPresent ? ' Les articles hors catalogue attendent la validation de votre service.' : ' Les articles hors catalogue attendent la validation de celui qui traite les demandes.') : ''));
     }
     catch (e) {
         masquerLoader();
@@ -3637,7 +3646,7 @@ function titreScene() { return TITRES_ADMIN[etat.admin] || TITRES_ADMIN.traiter;
 function accesATraiter() { return etat.acces.filter(function (a) { return a.statut === 'À traiter'; }); }
 function vueAdmin(racine) {
     if (!TITRES_ADMIN[etat.admin] || (etat.traitement && SCENES_TRAITEMENT.indexOf(etat.admin) === -1) || (!etat.traitement && SCENES_GESTION_SEULES.indexOf(etat.admin) !== -1)) {
-        etat.admin = etat.traitement ? 'traiter' : 'stats';
+        etat.admin = etat.traitement ? 'traiter' : 'catalogue';
     }
     var corps = creer('div', { classe: 'wb-scene-corps' });
     ({ traiter: vueTraiter, demandes: vueDemandes, stats: vueStats, acommander: vueACommander, commandes: vueCommandes, catalogue: vueCatalogue, personnes: vuePersonnes,
@@ -3702,9 +3711,6 @@ function menuAdmin() {
         item('Le catalogue', iconeDispo(['price-tag-3-line', 'list-check']), 'catalogue');
         return menu;
     }
-    menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: 'Le suivi' }));
-    item('Statistiques', 'bar-chart-box-line', 'stats');
-    item('Toutes les demandes', 'list-unordered', 'demandes');
     menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: 'Le poste' }));
     item('Le catalogue', iconeDispo(['price-tag-3-line', 'list-check']), 'catalogue');
     item('Les personnes', 'team-line', 'personnes', compte(accesATraiter().length));
@@ -3802,7 +3808,7 @@ function remplirPersonnes(corps) {
     }
     corps.appendChild(tableau(['Nom', 'Adresse e-mail', 'Service', 'Rôle'], l.map(function (p, k) {
         return ligneTableau([{ noeuds: [boutonLien(nomListe(p), function () { ouvrirFiche(p); }, { id: 'aP' + k })] },
-            dbl[p.email] ? { noeuds: [creer('span', { classe: 'bi-alerte-texte', texte: p.email + ' · en double' })] } : p.email, p.service || '', p.role]);
+            dbl[p.email] ? { noeuds: [creer('span', { classe: 'bi-alerte-texte', texte: p.email + ' · en double' })] } : p.email, p.service || '', libelleRole(p.role)]);
     }), { legende: 'Personnes du poste' }));
 }
 function optionsServices(courant) {
@@ -3813,7 +3819,7 @@ function optionsServices(courant) {
     return l.sort(comparerTexte).map(function (s) { return { valeur: s, libelle: s }; });
 }
 function radiosRole(nom, valeur) {
-    return groupeRadios('Rôle dans WuitAchats', nom, ROLES.filter(function (r) { return r !== ROLE_GESTION_HC || cfg().gestionnairesHC || r === valeur; }).map(function (r) { return { valeur: r, libelle: r === ROLE_CHEF ? 'Chef de service (ou adjoint)' : r }; }), valeur, function () { }, { enLigne: true });
+    return groupeRadios('Rôle dans WuitAchats', nom, ROLES.filter(function (r) { return r !== ROLE_GESTION_HC || cfg().gestionnairesHC || r === valeur; }).map(function (r) { return { valeur: r, libelle: libelleRole(r), aide: AIDES_ROLES[r] }; }), valeur, function () { });
 }
 function roleChoisi(nom, defaut) {
     var c = document.querySelector('input[name="' + nom + '"]:checked');
@@ -3990,7 +3996,7 @@ function ouvrirServices() {
             e.preventDefault();
             ajouter();
         } });
-        remplirPanneau({ corps: [creer('p', { classe: 'w-mention', texte: 'Le chef de service voit les commandes des personnes de son service et valide leurs achats hors catalogue. Retirer un service de la liste ne change pas les fiches.' }), lst,
+        remplirPanneau({ corps: [creer('p', { classe: 'w-mention', texte: 'La personne qui valide les demandes d\'un service voit les commandes des personnes de ce service et valide leurs achats hors catalogue. Retirer un service de la liste ne change pas les fiches.' }), lst,
             creer('div', { classe: 'bi-ajout-ligne' }, [champ('Nouveau service', nouveau), bouton('Ajouter', 'secondaire', 'add-line', ajouter, { petit: true, id: 'svAjout' })])],
             pied: [creer('span', { classe: 'w-pousse' }), bouton('Annuler', 'secondaire', null, fermerPanneau, { id: 'svNon' }), bouton('Enregistrer', null, null, async function () {
                 etat.cfg = configValide(Object.assign({}, cfg(), { services: services }));
@@ -4380,7 +4386,7 @@ function vueTraiter(main) {
     }
     var chef = etat.lignes.filter(function (x) { return x.STATUT === ST.chef && !sansChef(x); }).length;
     if (chef && gereHorsCatalogue()) {
-        main.appendChild(creer('p', { classe: 'w-mention wb-hors-section', texte: pluriel(chef, 'article hors catalogue attend', 'articles hors catalogue attendent') + ' la validation d\'un chef de service : ' + (chef > 1 ? 'ils arriveront' : 'il arrivera') + ' ici ensuite.' }));
+        main.appendChild(creer('p', { classe: 'w-mention wb-hors-section', texte: pluriel(chef, 'article hors catalogue attend', 'articles hors catalogue attendent') + ' la validation de leur service : ' + (chef > 1 ? 'ils arriveront' : 'il arrivera') + ' ici ensuite.' }));
     }
     var acc = accesATraiter().length;
     if (acc && !etat.traitement) {
@@ -4445,7 +4451,7 @@ function ouvrirTraitement(numero, focus) {
                 infos.push(creer('span', { classe: 'w-mention ve-bloc', texte: '« ' + l.JUSTIFICATION + ' »' }));
             }
             if (sansChef(l)) {
-                infos.push(creer('span', { classe: 'w-mention ve-bloc', texte: 'Aucun chef de service n\'est désigné pour ce service : validez ou refusez ici.' }));
+                infos.push(creer('span', { classe: 'w-mention ve-bloc', texte: 'Personne ne valide les demandes de ce service, ou la personne n\'a pas de service : validez ou refusez ici.' }));
             }
             var vc = dateHistorique(l, 'Validée par le chef de service');
             if (vc) {
@@ -4709,7 +4715,7 @@ function vueReglages(main) {
         Array.prototype.forEach.call(n.querySelectorAll('input'), function (i) { i.disabled = off || lecture; });
     } };
     var hc = coche('gHc', 'Permettre les articles hors catalogue', c, 'horsCatalogue', 'Ce que l\'agent ne trouve pas au catalogue : il le décrit, avec une référence s\'il en a une.');
-    var chef = coche('gChef', 'Hors catalogue : validation du chef de service d\'abord', c, 'validationChef', 'Sans chef de service désigné pour le service, le gestionnaire des achats le valide lui-même. Si vous changez ce réglage, reposez la règle de la colonne STATUT (« Les droits »).');
+    var chef = coche('gChef', 'Hors catalogue : validation par le service d\'abord', c, 'validationChef', 'Si personne ne valide les demandes du service, ou si la personne n\'a pas de service, celui qui traite les demandes le valide lui-même. Si vous changez ce réglage, reposez la règle de la colonne STATUT (« Les droits »).');
     var sep = coche('gSep', 'Le hors catalogue est traité par d\'autres gestionnaires', c, 'gestionnairesHC', 'Ils ont le rôle « Gestionnaire hors catalogue » dans « Les personnes ».');
     var tiers = coche('gTiers', 'Permettre de commander pour quelqu\'un d\'autre', c, 'pourAutrui', 'La commande garde les deux noms : qui l\'a faite, et pour qui. Décoché, chacun commande pour soi.');
     var b1 = blocRegle(1, 'Le circuit', [tiers, hc, chef, sep,
@@ -4895,7 +4901,7 @@ async function remplirPublier(zone) {
     }
     zone.appendChild(s1);
     var s2 = creer('section', { classe: 'w-section', attrs: { 'aria-labelledby': 'aSecConsult' } }, [creer('h3', { classe: 'w-c3__titre', id: 'aSecConsult', texte: '2. La page des agents', attrs: { tabindex: '-1' } }),
-        creer('p', { classe: 'w-mention', texte: 'Chacun y passe ses commandes de fournitures et d\'achats hors catalogue, et suit leur avancement. Les chefs de service y voient les commandes de leur service et valident les achats hors catalogue.' })]);
+        creer('p', { classe: 'w-mention', texte: 'Chacun y passe ses commandes de fournitures et d\'achats hors catalogue, et suit leur avancement. Ceux qui valident les demandes de leur service y voient les commandes de ce service et valident les achats hors catalogue.' })]);
     if (info.utilisateurs.length) {
         s2.appendChild(creer('ul', { classe: 'w-pages-liste' }, info.utilisateurs.map(function (x, k) { return lignePage(x, k, 'Pour les agents et les chefs de service', 'aPageSuppr', zone); })));
     }
@@ -5229,14 +5235,14 @@ var AIDE = {
         'Suivre sa commande': { titre: 'article par article', points: ['Chaque article a son statut : en attente, en cours, validé, refusé.', 'Un motif accompagne chaque refus.', 'Tant que rien n\'est traité, vous pouvez modifier les quantités ou annuler.'] },
         'Pour les chefs de service': { titre: 'la vue « Mon service »', points: ['Les commandes des agents de votre service.', 'Les achats hors catalogue à valider en premier : Valider ou Refuser avec un motif.'] },
         'Installer': { titre: 'les listes', points: ['Le widget crée ses listes dans le document et reprend la liste des personnes du poste si elle existe.', 'Vous êtes ajouté comme gestionnaire des achats.'] },
-        'La demande et le stock': { titre: 'les options du poste', points: ['Le hors catalogue, la validation du chef de service, des gestionnaires à part.', 'Le stock : suivi, visible ou non par les agents, bloquant ou non.', 'Les catégories du catalogue et le message aux agents.'] },
+        'La demande et le stock': { titre: 'les options du poste', points: ['Le hors catalogue, la validation par le service, des gestionnaires à part.', 'Le stock : suivi, visible ou non par les agents, bloquant ou non.', 'Les catégories du catalogue et le message aux agents.'] },
         'Publier': { titre: 'le formulaire et la page', points: ['Créez le formulaire de demande d\'accès, publiez-le et donnez son lien.', 'Publiez la page « ' + NOM_PAGE_UTILISATEURS + ' », puis posez les droits.'] }
     },
     questions: [
         { q: 'Qui voit mes commandes ?', r: 'Vous, la personne pour qui vous commandez, le chef de son service, les gestionnaires des achats et, une fois les droits du document posés, personne d\'autre.' },
         { q: 'Puis-je modifier ma commande ?', r: 'Oui, tant qu\'elle n\'est pas traitée : ouvrez « Voir le suivi ». Ensuite, annulez-la et refaites-en une, ou contactez le gestionnaire.' },
         { q: 'Mon article n\'est pas dans le catalogue', r: 'Choisissez « Je ne trouve pas mon article » : décrivez-le, donnez une référence si vous en avez une et dites à quoi il va servir, sans rien de personnel.' },
-        { q: 'Pourquoi mon article hors catalogue attend ?', r: 'Le poste peut demander l\'accord du chef de service avant le traitement. Dès qu\'il valide, le gestionnaire le reçoit.' },
+        { q: 'Pourquoi mon article hors catalogue attend ?', r: 'Le poste peut demander l\'accord de la personne qui valide les demandes du service avant le traitement. Dès qu\'elle valide, celui qui traite les demandes le reçoit.' },
         { q: 'Je ne trouve pas la page des commandes', r: 'Demandez votre accès avec le formulaire que vous a transmis le gestionnaire. Une fois votre demande acceptée, le gestionnaire vous ouvre le document et vous prévient lui-même.' }
     ]
 };
@@ -5259,7 +5265,7 @@ function majBandeau() {
     var pageTrait = modePage() === 'traitement';
     if (r) {
         r.hidden = !admin && !(etat.moi && etat.vue === 'utilisateurs' && estChef());
-        r.textContent = admin ? (etat.peutParametrer && !etat.traitement ? 'Admin' : 'Gestion') : (estChef() ? 'Chef de service' : '');
+        r.textContent = admin ? (etat.peutParametrer && !etat.traitement ? 'Admin' : 'Gestion') : (estChef() ? 'Validation' : '');
     }
     var h1 = document.getElementById('bandeauTitre');
     var nomP = String(etat.nomPage || '').split(EMOJI_CLOCHE).join('').replace(/\s+/g, ' ').trim();
@@ -5700,8 +5706,8 @@ function blocDroits() {
     var moi = 'rec.EMAIL == user.Email';
     var actif = 'user.Personne.INACTIF != True';
     var demandeur = 'rec.EMAIL_DEMANDEUR == user.Email or rec.EMAIL_BENEFICIAIRE == user.Email or rec.CREE_PAR == user.Email';
-    var chef = 'user.Personne.ROLE_ACHATS == "' + ROLE_CHEF + '" and ' + actif + ' and rec.SERVICE_BENEFICIAIRE == user.Personne.SERVICE';
-    var duService = 'rec.SERVICE_BENEFICIAIRE == user.Personne.SERVICE and ' + actif;
+    var chef = 'user.Personne.ROLE_ACHATS == "' + ROLE_CHEF + '" and ' + actif + ' and rec.SERVICE_BENEFICIAIRE and rec.SERVICE_BENEFICIAIRE == user.Personne.SERVICE';
+    var duService = 'rec.SERVICE_BENEFICIAIRE and rec.SERVICE_BENEFICIAIRE == user.Personne.SERVICE and ' + actif;
     var ouverte = 'rec.STATUT in ["' + ST.chef + '", "' + ST.attente + '"]';
     var gestion = { condition: 'user.Personne.ROLE_ACHATS in ["' + ROLE_GESTION + '", "' + ROLE_GESTION_HC + '"] and ' + actif, droits: { R: true, U: true, C: true, D: false }, note: 'gestionnaires' };
     var gestionCol = { condition: gestion.condition, droits: { R: true, U: true }, note: 'gestionnaires' };
@@ -5721,7 +5727,7 @@ function blocDroits() {
             { colonnes: 'Toutes', regles: [proprio, { condition: 'rec.CREE_PAR == user.Email and not rec.EMAIL', droits: tout(true), note: 'ligne provisoire' }, { condition: moi + ' or rec.CREE_PAR == user.Email', droits: { R: true, U: true, C: true, D: false } }, { droits: { R: true, U: false, C: true, D: false } }] }], 'aAclP') },
         { titre: 'Le catalogue', texte: 'Tout le monde lit le catalogue pour commander. Seuls les propriétaires et les gestionnaires le modifient, et le stock avec lui.', modele: modeleAcl(nomT('articles', 'du catalogue'), [
             { colonnes: 'Toutes', regles: [proprio, gestion, { droits: { R: true, U: false, C: false, D: false } }] }], 'aAclR') },
-        { titre: 'Les demandes', texte: 'Comme dans l\'outil d\'origine : le demandeur et le bénéficiaire voient leurs demandes, le chef de service celles de son service, les collègues du même service les lisent. Tant qu\'une demande n\'est pas traitée, le demandeur peut la modifier ou l\'annuler, et le chef de service valider ou refuser un achat hors catalogue ; avec la validation du chef de service, un agent ne peut pas envoyer lui-même un achat hors catalogue au SGA. Cette règle suit le réglage « validation du chef de service » : si vous le changez, reposez la ligne STATUT. Seuls les propriétaires traitent, servent et refusent ensuite. Une personne inactive ne voit plus rien.', modele: modeleAcl(nomT('lignes', 'des demandes'), [
+        { titre: 'Les demandes', texte: 'Comme dans l\'outil d\'origine : le demandeur et le bénéficiaire voient leurs demandes, la personne qui valide les demandes du service celles de son service, les collègues du même service les lisent. Tant qu\'une demande n\'est pas traitée, le demandeur peut la modifier ou l\'annuler, et la personne qui valide les demandes du service valider ou refuser un achat hors catalogue ; avec la validation par le service, un agent ne peut pas envoyer lui-même un achat hors catalogue au SGA. Cette règle suit le réglage « validation par le service » : si vous le changez, reposez la ligne STATUT. Seuls les propriétaires traitent, servent et refusent ensuite. Une personne inactive ne voit plus rien.', modele: modeleAcl(nomT('lignes', 'des demandes'), [
             { colonnes: 'QUANTITE_SERVIE, DEJA_DISPONIBLE, AGENT_RESPONSABLE', regles: [proprio, gestionCol, { droits: lu }] },
             { colonnes: 'STATUT', regles: [proprio, gestionCol, { condition: (circuitHC() ? '(newRec.STATUT in ["' + ST.chef + '", "' + ST.annulee + '"] or (newRec.STATUT == "' + ST.attente + '" and newRec.HORS_CATALOGUE != True))' : 'newRec.STATUT in ["' + ST.chef + '", "' + ST.attente + '", "' + ST.annulee + '"]') + ' and (' + demandeur + ')', droits: { R: true, U: true }, note: 'créer une demande ou l\'annuler' },
                 { condition: 'newRec.STATUT in ["' + ST.attente + '", "' + ST.refusee + '"] and rec.HORS_CATALOGUE == True and (' + chef + ')', droits: { R: true, U: true }, note: 'validation du chef' }, { droits: lu }] },
@@ -5745,13 +5751,13 @@ function etapeDroits() {
         },
         carte1: 'Les personnes acceptées : vous les ajoutez dans « Partager ».',
         roles: [['Propriétaire', 'Les admins du document', 'Tout : régler WuitAchats, gérer les personnes et leurs rôles, ouvrir le document, régler les droits ; et traiter, comme les gestionnaires.'],
-            ['Éditeur', 'Les agents, les chefs de service et les gestionnaires', 'Commander et suivre ses commandes ; les chefs de service voient celles de leur service et valident les achats hors catalogue ; les gestionnaires traitent les commandes sur « ' + NOM_PAGE_TRAITEMENT + ' ».'],
+            ['Éditeur', 'Les agents, ceux qui valident et ceux qui traitent les demandes', 'Commander et suivre ses commandes ; ceux qui valident les demandes de leur service voient celles de ce service et valident les achats hors catalogue ; les gestionnaires traitent les commandes sur « ' + NOM_PAGE_TRAITEMENT + ' ».'],
             ['Lecteur', 'Personne', 'Ce rôle ne permet pas de commander : ne le donnez pas.']],
         quiAdmin: 'Le rôle dans WuitAchats (Agent, Chef de service, Gestionnaire achats' + (cfg().gestionnairesHC ? ', Gestionnaire hors catalogue' : '') + ') se règle dans « Les personnes ». Le rôle dans le document (Propriétaire, Éditeur) se règle dans « Partager ». Un gestionnaire n\'a pas besoin d\'être propriétaire : il travaille sur « ' + NOM_PAGE_TRAITEMENT + ' ».',
         confirmerPlus: 'Envoyez-lui aussi le lien de la page « ' + NOM_PAGE_UTILISATEURS + ' ».',
         carte3: 'Qui voit quelles commandes, et qui peut les changer.',
         alerteBref: 'Sans les règles d\'accès, chaque agent voit les commandes de tous et peut changer leur statut.',
-        coches: ['Un agent ne voit que ses commandes et celles de son service.', 'Un agent ne peut pas valider sa propre commande.', 'Un chef de service valide les achats hors catalogue de son service, et rien d\'autre.', 'Personne d\'autre que vous ne voit la page de paramétrage ni les demandes d\'accès.'],
+        coches: ['Un agent ne voit que ses commandes et celles de son service.', 'Un agent ne peut pas valider sa propre commande.', 'Celui qui valide les demandes de son service valide les achats hors catalogue de ce service, et rien d\'autre.', 'Personne d\'autre que vous ne voit la page de paramétrage ni les demandes d\'accès.'],
         verifAvant: 'Testez avec un agent puis avec un chef de service. Le lien « Voir en tant que », dans la fiche de chaque personne (« Les personnes »), ouvre le document comme elle le voit.'
     });
 }
