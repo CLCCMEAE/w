@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitAdmin
-  Version : 1.4.0 - 01/12/2026
+  Version : 1.4.1 - 01/12/2026
   Description : page d'accueil des admins : mise en route et publication des services pour les agents.
 -->
 <head>
@@ -210,6 +210,9 @@
 #bandeauRole.fr-badge { background-color: var(--background-action-low-blue-france); color: var(--text-action-high-blue-france); }
     .w-titre-fluo { line-height: 2.25rem; padding: 0 .375rem; margin: 0; font-size: 1rem; font-weight: 700; }
     .w-titre-fluo { align-self: flex-start; margin: 0 0 1rem; padding: 0 .375rem; font-size: 1rem; font-weight: 700; line-height: 2.25rem; color: var(--text-label-yellow-tournesol); background: var(--background-contrast-yellow-tournesol); display: inline-block; }
+    .a-entete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; margin-bottom: 1rem; }
+    .a-entete .w-titre-fluo { margin: 0; }
+    .a-structure { display: flex; align-items: center; gap: .5rem; margin-left: auto; }
     .a-carte { border: 1px solid var(--border-default-grey); background: var(--background-default-grey); color: var(--text-default-grey); padding: 1rem 1.25rem; display: flex; flex-direction: column; gap: .625rem; }
     .a-carte__tete { display: flex; align-items: center; gap: .625rem; }
     .a-carte__ico { width: 2.5rem; height: 2.5rem; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--background-action-low-blue-france); color: var(--text-action-high-blue-france); flex: none; }
@@ -334,7 +337,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.4.0';
+var VERSION_WIDGET = '1.4.1';
 var HOMOLOGUE = false;
 /* Couleurs des choix définies dans Grist (fond, texte, gras, italique, souligné, barré) */
 var TAILLE_MAX_SVG = 200000;
@@ -1714,6 +1717,8 @@ async function lireReglesOwner() {
         var rul = await lireTable('_grist_ACLRules');
         etat.reglesLisibles = res.id.length > 0 || rul.id.length > 0;
         etat.attributPersonne = rul.id.some(function (x, i) { return /"name"\s*:\s*"Personne"/.test(String(colonneDe(rul, 'userAttributes', i) || '')); });
+        var sch = res.id.filter(function (x, i) { return colonneDe(res, 'tableId', i) === '*SPECIAL' && colonneDe(res, 'colIds', i) === 'SchemaEdit'; });
+        etat.verrouStructure = rul.id.some(function (x, i) { return sch.indexOf(colonneDe(rul, 'resource', i)) !== -1 && /MODE_STRUCTURE_VALIDE/.test(String(colonneDe(rul, 'aclFormula', i) || '')); });
         if (!etat.ownerTable) {
             return;
         }
@@ -1812,7 +1817,7 @@ async function publier(cle) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier les pages du document.' : 'La page n\'a pas été publiée. Réessayez.', e);
+        afficherErreur(estRefusDroits(e) ? ('Vos droits ne permettent pas de modifier les pages du document.' + conseilStructure()) : 'La page n\'a pas été publiée. Réessayez.', e);
     }
 }
 async function retirerPublication(cle) {
@@ -1882,7 +1887,7 @@ async function nePasProposer(cle) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de supprimer une page.' : 'Le service n\'a pas été supprimé. Réessayez.', e);
+        afficherErreur(estRefusDroits(e) ? ('Vos droits ne permettent pas de supprimer une page.' + conseilStructure()) : 'Le service n\'a pas été supprimé. Réessayez.', e);
     }
 }
 function nouveauBadge() {
@@ -2062,7 +2067,7 @@ async function creerPageAgents(cle) {
         if (vues.length) {
             await agir(vues.map(function (v) { return ['RemoveRecord', '_grist_Views', v]; })).catch(function (eA) { logSecurite('AVERTISSEMENT', 'Création de page non annulée', eA); });
         }
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de créer une page.' : 'La page n\'a pas été créée. Réessayez.', e);
+        afficherErreur(estRefusDroits(e) ? ('Vos droits ne permettent pas de créer une page.' + conseilStructure()) : 'La page n\'a pas été créée. Réessayez.', e);
     }
 }
 async function enregistrerAccueil(champs) {
@@ -2173,7 +2178,7 @@ function rendreAdmin(zone) {
     var publies = tous.filter(function (r) { return etatService(r) === 'publie'; }).length;
     var attente = tous.filter(function (r) { return etatService(r) === 'attente'; }).length;
     var caches = tous.filter(function (r) { return !r.consoles.length || r.consoles.every(function (s) { return protectionsDe(s.vue).length > 0; }); }).length;
-    zone.appendChild(creer('h2', { classe: 'w-titre-fluo', id: 'titreVue', texte: 'Mise en route', attrs: { tabindex: '-1' } }));
+    zone.appendChild(creer('div', { classe: 'a-entete' }, [creer('h2', { classe: 'w-titre-fluo', id: 'titreVue', texte: 'Mise en route', attrs: { tabindex: '-1' } }), typeof boutonStructure === 'function' ? boutonStructure() : null]));
     var etapes = creer('ol', { classe: 'a-etapes' });
     var tableau = creer('table', { classe: 'a-services' }, [creer('caption', { classe: 'fr-sr-only', texte: 'État des services' }),
         creer('thead', {}, [creer('tr', {}, ['Service', 'Réglages', 'Pour les agents', 'Actions'].map(function (t) { return creer('th', { attrs: { scope: 'col' }, texte: t }); }))]),
@@ -2185,8 +2190,10 @@ function rendreAdmin(zone) {
         tous.length ? pluriel(caches, 'page de paramétrage cachée', 'pages de paramétrage cachées') + ' sur ' + tous.length + '.' + (caches < tous.length ? ' Pour les autres : dans chaque page de paramétrage, étape « Les droits », « Cacher cette page ».' : '') : '']);
     var attr = typeof tablePersonnes === 'function' && tablePersonnes() ? creer('p', { classe: 'a-etape__texte' }, etat.attributPersonne ? ['Propriété « Personne » des règles d\'accès : en place. Les rôles de l\'étape 2 s\'appliquent.']
         : ['Propriété « Personne » des règles d\'accès : absente. Sans elle, les rôles de l\'étape 2 n\'ont pas d\'effet sur les droits.']) : null;
-    var droitsOk = etat.regleOwner && etat.pageProtegee && caches === tous.length && (!attr || etat.attributPersonne);
-    var eDroits = etapeAdmin(3, droitsOk, 'Poser les droits et cacher les pages de paramétrage', droitsOk ? [creer('p', { classe: 'a-etape__texte', texte: 'Les droits sont en place : les agents ne voient ni cette page ni les pages de paramétrage, et les rôles de l\'étape 2 s\'appliquent.' })] : [regle, attr, cetteP],
+    var verrou = typeof structureEnPlace === 'function' && structureEnPlace() && etat.attributPersonne ? (etat.verrouStructure ? creer('p', { classe: 'a-etape__texte', texte: 'Verrou de structure : en place. Pour modifier la structure, même un propriétaire clique d\'abord sur « Modifier la structure », en haut de cette page.' })
+        : creer('div', {}, [creer('p', { classe: 'a-etape__texte', texte: 'Verrou de structure, contre les modifications accidentelles : dans « Règles spéciales », développez « Autoriser les Éditeurs à modifier la structure » et ajoutez ces deux lignes. Un propriétaire ne modifie alors la structure (tables, colonnes, pages) qu\'après avoir cliqué sur « Modifier la structure », pour ' + DUREE_STRUCTURE_H + ' heures.' }), modeleVerrouStructure()])) : null;
+    var droitsOk = etat.regleOwner && etat.pageProtegee && caches === tous.length && (!attr || etat.attributPersonne) && (!verrou || etat.verrouStructure);
+    var eDroits = etapeAdmin(3, droitsOk, 'Poser les droits et cacher les pages de paramétrage', droitsOk ? [creer('p', { classe: 'a-etape__texte', texte: 'Les droits sont en place : les agents ne voient ni cette page ni les pages de paramétrage, et les rôles de l\'étape 2 s\'appliquent.' + (verrou ? ' La structure est verrouillée.' : '') })] : [regle, attr, verrou, cetteP],
         etat.pageProtegee ? null : bouton('Cacher cette page', 'secondaire', 'eye-off-line', cacherCettePage, { petit: true, id: 'aReserverPage' }));
     var eServices = etapeAdmin(1, tous.length > 0 && tous.every(function (r) { var e = etatService(r); return e === 'non' || (e === 'publie' && (etat.verifs[r.def.cle] || {}).niveau !== 'fini'); }), 'Régler chaque service, puis le publier',
         [creer('p', { classe: 'a-etape__texte', texte: tous.length ? 'Chaque service se règle dans sa page de paramétrage, puis se publie pour les agents.' : 'Aucun service de la série n\'est présent dans ce document.' }),
@@ -2305,6 +2312,7 @@ var AIDE = {
         { q: 'Où changer le rôle d\'une personne ?', r: 'À l\'étape 2, dans la ligne de la personne, ou dans sa fiche. C\'est la même liste que « Les personnes » des réglages de chaque service : un changement fait ici s\'y retrouve aussitôt.' },
         { q: 'Comment les agents demandent-ils un accès ?', r: 'À l\'étape 2, « Créer la liste des demandes d\'accès ». Puis ajoutez une page avec une vue Formulaire sur ' + TITRE_DA + ', retirez-en les questions STATUT, CRÉÉ LE, CRÉÉ PAR, MODIFIÉ LE et MODIFIÉ PAR, publiez le formulaire et diffusez son lien. Les demandes reçues s\'affichent à l\'étape 2.' },
         { q: 'Comment ajouter un admin ?', r: '« Ajouter une personne », cochez « Administratrice ou administrateur du document », puis donnez-lui le niveau Propriétaire dans « Partager ». Un admin peut aussi avoir des rôles dans les services.' },
+        { q: 'À quoi sert « Modifier la structure » ?', r: 'C\'est un verrou contre les modifications de structure accidentelles (tables, colonnes, formules, pages), même par un propriétaire. Une fois la règle spéciale posée (étape 3), cliquez sur « Modifier la structure » en haut de la page : la structure s\'ouvre pour vous seul pendant ' + DUREE_STRUCTURE_H + ' heures, puis se referme. Il faut être dans la liste des personnes de l\'étape 2. Publier une page, créer la liste des demandes ou supprimer un service sont des modifications de structure.' },
         { q: 'Une personne a quitté le poste.', r: 'Ouvrez sa fiche, puis « Rendre inactive » : elle ne peut plus rien demander, ses demandes passées restent. Retirez-la aussi de « Partager ».' },
         { q: 'Le bouton « Publier » est grisé.', r: 'La règle d\'accès sur ' + TITRE_OWNER + ' n\'est pas encore posée (étape 3). Sans elle, une page cachée resterait visible des agents.' }
     ]
@@ -2432,7 +2440,7 @@ async function cacherCettePage() {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier la structure du document.' : 'La page n\'a pas pu être cachée. Réessayez.', e);
+        afficherErreur(estRefusDroits(e) ? ('Vos droits ne permettent pas de modifier la structure du document.' + conseilStructure()) : 'La page n\'a pas pu être cachée. Réessayez.', e);
     }
 }
 var ROLES_PERSONNES = {
@@ -2445,10 +2453,19 @@ var ROLES_PERSONNES = {
     trajets: { col: 'ROLE_VEHICULES', titre: '🚙 Trajets', roles: ['Agent', 'Chef de service', 'Gestionnaire trajets'],
         aides: { 'Agent': 'pour soi ou pour un collègue', 'Chef de service': 'voit les trajets des personnes de son service', 'Gestionnaire trajets': 'affecte chauffeurs et véhicules' } }
 };
+var DUREE_STRUCTURE_H = 2;
 var COLONNES_PERSONNES = {
     ROLE_SALLES: { service: 'salles', type: 'Choice', choix: ['Agent', 'Valideur'], label: 'RÔLE SALLES', description: 'Rôle dans WuitSalles : Agent (réserver) ou Valideur (valider les réservations des salles qui le demandent).' },
-    ADMIN: { service: null, type: 'Bool', label: 'ADMIN', description: 'Coché : la personne administre le document. Donnez-lui aussi le niveau Propriétaire dans « Partager ».' }
+    ADMIN: { service: null, type: 'Bool', label: 'ADMIN', description: 'Coché : la personne administre le document. Donnez-lui aussi le niveau Propriétaire dans « Partager ».' },
+    MODE_STRUCTURE: { service: null, type: 'Bool', label: 'MODE STRUCTURE', description: 'Coché par le bouton « Modifier la structure » de WuitAdmin : ouvre la structure du document à ce propriétaire pendant ' + DUREE_STRUCTURE_H + ' heures, si la règle spéciale est posée.' }
 };
+var COLONNES_STRUCTURE = [
+    { id: 'MODE_STRUCTURE_FIN', type: 'DateTime:Europe/Paris', label: 'MODE STRUCTURE FIN', declenchement: true, formula: 'NOW() + datetime.timedelta(hours=' + DUREE_STRUCTURE_H + ') if $MODE_STRUCTURE else None',
+        description: 'Heure à laquelle la structure se referme, posée quand MODE STRUCTURE est coché, vidée quand il est décoché.' },
+    { id: 'MODE_STRUCTURE_VALIDE', type: 'Bool', label: 'MODE STRUCTURE VALIDE', formula: 'bool($MODE_STRUCTURE and $MODE_STRUCTURE_FIN and NOW() < $MODE_STRUCTURE_FIN)',
+        description: 'Vrai tant que le mode structure est ouvert et que son heure de fin n\'est pas passée. C\'est cette colonne que teste la règle spéciale de structure.' }
+];
+var CONDITION_STRUCTURE = 'user.Access == OWNER and user.Personne.MODE_STRUCTURE_VALIDE == True';
 var ID_DA = 'DEMANDES_D_ACCES_', TITRE_DA = '📝 DEMANDES D\'ACCÈS ⚡';
 var GESTION_DA = {
     achats: { col: 'GESTION_ACHATS', label: 'ACHATS', choix: { 'Valider les demandes de mon service': 'Chef de service', 'Traiter les demandes': 'Gestionnaire achats' } },
@@ -2496,6 +2513,7 @@ async function lirePersonnesPoste() {
             logSecurite('INFO', 'Colonnes des rôles non créées', e);
         }
     }
+    await assurerColonnesStructure(t);
     if (infoColonne(t, 'VALIDE_SALLES') && infoColonne(t, 'ROLE_SALLES')) {
         try {
             var d0 = enLignes(await lireTable(t)).filter(function (x) { return x.VALIDE_SALLES === true && !x.ROLE_SALLES; });
@@ -2509,6 +2527,185 @@ async function lirePersonnesPoste() {
     }
     _donnees[t] = null;
     etat.pp.lignes = enLignes(await lireTable(t)).sort(function (a, b) { return String(a.NOM || '').localeCompare(String(b.NOM || ''), 'fr') || String(a.PRENOM || '').localeCompare(String(b.PRENOM || ''), 'fr'); });
+    await refermerStructuresExpirees();
+}
+function surveillerStructure() {
+    if (etat.surveilleStructure) {
+        return;
+    }
+    etat.surveilleStructure = window.setInterval(function () {
+        if (document.getElementById('aStructFermer') && !structureOuverte(maFiche())) {
+            refermerStructuresExpirees().then(function () { afficherVue('admin', true); });
+        }
+    }, 60000);
+}
+async function assurerColonnesStructure(t) {
+    var base0 = infoColonne(t, 'MODE_STRUCTURE');
+    var manque = COLONNES_STRUCTURE.filter(function (c) { return !infoColonne(t, c.id); });
+    if (!base0 || !manque.length) {
+        return;
+    }
+    try {
+        await agir(manque.map(function (c) {
+            var o = { type: c.type, label: c.label, description: c.description, formula: c.formula, isFormula: !c.declenchement };
+            if (c.declenchement) {
+                o.recalcWhen = 0;
+                o.recalcDeps = ['L', base0.ref];
+            }
+            return ['AddColumn', t, c.id, o];
+        }));
+        await chargerMeta();
+    }
+    catch (e) {
+        logSecurite('INFO', 'Colonnes du mode structure non créées (structure verrouillée ou droits insuffisants)', e);
+    }
+}
+function structureEnPlace() { var t = tablePersonnes(); return !!(t && infoColonne(t, 'MODE_STRUCTURE') && infoColonne(t, 'MODE_STRUCTURE_VALIDE')); }
+function structureOuverte(p) { return !!(p && p.MODE_STRUCTURE && typeof p.MODE_STRUCTURE_FIN === 'number' && p.MODE_STRUCTURE_FIN * 1000 > Date.now()); }
+function finStructure(p) {
+    var d = new Date(p.MODE_STRUCTURE_FIN * 1000);
+    var h = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }).replace(':', ' h ');
+    return d.toDateString() === new Date().toDateString() ? 'jusqu\'à ' + h : 'jusqu\'au ' + d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }) + ', ' + h;
+}
+function moiMemorise() {
+    try {
+        return String(window.localStorage.getItem('wuitadmin.moi') || '');
+    }
+    catch (e) {
+        return '';
+    }
+}
+function memoriserMoi(email) {
+    try {
+        window.localStorage.setItem('wuitadmin.moi', email);
+    }
+    catch (e) {
+        logSecurite('INFO', 'Adresse non mémorisée dans ce navigateur', e);
+    }
+}
+function maFiche() {
+    var m = String(etat.moi || moiMemorise()).toLowerCase();
+    return m ? (etat.pp.lignes || []).filter(function (p) { return String(p.EMAIL || '').toLowerCase() === m; })[0] || null : null;
+}
+async function quiSuisJe() {
+    var b = etat.biblio;
+    var l = etat.lignes.filter(function (x) { return x.WIDGET === 'WuitAdmin' && x.CLE === 'STRUCTURE'; })[0];
+    var v = { VALEUR: JSON.stringify({ demande: Date.now() }) };
+    await agir([l ? ['UpdateRecord', b, l.id, v] : ['AddRecord', b, null, Object.assign({ WIDGET: 'WuitAdmin', CLE: 'STRUCTURE' }, v)]]);
+    _donnees[b] = null;
+    var lignes = enLignes(await lireTable(b));
+    var r = lignes.filter(function (x) { return x.WIDGET === 'WuitAdmin' && x.CLE === 'STRUCTURE'; })[0];
+    var email = r ? String(r.MODIFIE_PAR || r.CREE_PAR || '').trim().toLowerCase() : '';
+    if (email.indexOf('@') === -1) {
+        throw new Error('Adresse de la personne connectée introuvable');
+    }
+    etat.moi = email;
+    memoriserMoi(email);
+    return email;
+}
+async function ouvrirStructure() {
+    var t = tablePersonnes();
+    if (!t || !structureEnPlace()) {
+        afficherErreur('Le mode structure n\'est pas encore prêt : la liste des personnes et ses colonnes MODE STRUCTURE doivent d\'abord exister.');
+        return;
+    }
+    afficherLoader('Ouverture de la structure…');
+    try {
+        var email = await quiSuisJe();
+        await lirePersonnesPoste();
+        var p = maFiche();
+        if (!p) {
+            masquerLoader();
+            afficherErreur('Votre adresse (' + email + ') n\'est pas dans la liste des personnes : ajoutez-vous à l\'étape 2, avec la case « Administratrice ou administrateur du document ».');
+            return;
+        }
+        await agir([['UpdateRecord', t, p.id, { MODE_STRUCTURE: false }]]);
+        await agir([['UpdateRecord', t, p.id, { MODE_STRUCTURE: true }]]);
+        await lirePersonnesPoste();
+        masquerLoader();
+        afficherVue('admin', true);
+        toast('Structure ouverte ' + (maFiche() && structureOuverte(maFiche()) ? finStructure(maFiche()) : 'pour ' + DUREE_STRUCTURE_H + ' heures') + '. Elle se referme seule ensuite.', { type: 'succes' });
+    }
+    catch (e) {
+        masquerLoader();
+        afficherErreur('La structure n\'a pas pu être ouverte. Réessayez.', e);
+    }
+}
+async function refermerStructure(p) {
+    try {
+        await agir([['UpdateRecord', tablePersonnes(), p.id, { MODE_STRUCTURE: false }]]);
+        await lirePersonnesPoste();
+        afficherVue('admin', true);
+        toast('Structure refermée.', { type: 'succes' });
+    }
+    catch (e) {
+        afficherErreur('La structure n\'a pas pu être refermée. Réessayez.', e);
+    }
+}
+async function refermerStructuresExpirees() {
+    var t = tablePersonnes();
+    if (!t || !structureEnPlace()) {
+        return;
+    }
+    var ex = (etat.pp.lignes || []).filter(function (p) { return p.MODE_STRUCTURE && !structureOuverte(p); });
+    if (!ex.length) {
+        return;
+    }
+    try {
+        await agir([['BulkUpdateRecord', t, ex.map(function (p) { return p.id; }), { MODE_STRUCTURE: ex.map(function () { return false; }) }]]);
+        ex.forEach(function (p) { p.MODE_STRUCTURE = false; });
+    }
+    catch (e) {
+        logSecurite('INFO', 'Modes structure expirés non refermés', e);
+    }
+}
+function boutonStructure() {
+    if (!structureEnPlace()) {
+        return null;
+    }
+    surveillerStructure();
+    var p = maFiche();
+    if (p && structureOuverte(p)) {
+        return creer('div', { classe: 'a-structure' }, [creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon fr-badge--warning a-badge', texte: 'Structure ouverte ' + finStructure(p) }),
+            bouton('Refermer', 'tertiaire', 'lock-line', function () { return refermerStructure(p); }, { petit: true, id: 'aStructFermer' })]);
+    }
+    return creer('div', { classe: 'a-structure' }, [bouton('Modifier la structure', 'tertiaire', 'lock-unlock-line', ouvrirStructure, { petit: true, id: 'aStructOuvrir' })]);
+}
+function conseilStructure() {
+    var p = maFiche();
+    return etat.verrouStructure && !(p && structureOuverte(p)) ? ' Cliquez d\'abord sur « Modifier la structure », en haut de la page.' : '';
+}
+function modeleVerrouStructure() {
+    var lettre = function (v) { return creer('span', { classe: 's-acl__droits' }, [creer('span', { classe: 's-acl__droit ' + (v ? 's-acl__droit--oui' : 's-acl__droit--non'), texte: 'S', attrs: { title: 'Structure : ' + (v ? 'autorisée (vert)' : 'refusée (rouge, barrée)') } })]); };
+    return creer('div', { classe: 's-acl' }, [
+        creer('p', { classe: 's-acl__titre' }, [creer('strong', { texte: 'Règles spéciales' }), ' › Autoriser les Éditeurs à modifier la structure (développée)']),
+        creer('table', { classe: 's-acl__tableau' }, [
+            creer('thead', {}, [creer('tr', {}, [creer('th', { texte: 'Condition' }), creer('th', { texte: 'Droits' })])]),
+            creer('tbody', {}, [
+                creer('tr', { classe: 's-acl__debut' }, [creer('td', {}, [creer('span', { classe: 's-acl__cond' }, [creer('code', { texte: CONDITION_STRUCTURE }),
+                    bouton('Copier', 'discret', iconeDispo(['file-copy-line', 'clipboard-line', 'file-copy-2-line', 'file-text-line']), function () { return copierTexte(CONDITION_STRUCTURE, null, 'Condition copiée : collez-la dans la ligne de la règle.'); }, { petit: true, id: 'aStructC0', aria: 'Copier la condition ' + CONDITION_STRUCTURE })])]), creer('td', {}, [lettre(true)])]),
+                creer('tr', {}, [creer('td', {}, [creer('span', { classe: 's-acl__autres', texte: 'Tous les autres' }), creer('span', { classe: 's-acl__note', texte: 'message : Cliquez d\'abord sur « Modifier la structure » dans WuitAdmin.' })]), creer('td', {}, [lettre(false)])])
+            ])
+        ])
+    ]);
+}
+var ROLES_VALIDATION = { achats: ['Chef de service'], billets: ['Valideur'], salles: [], trajets: ['Chef de service'] };
+function signalementsServices() {
+    var actifs = (etat.pp.lignes || []).filter(function (p) { return !p.INACTIF; });
+    var ks = servicesRoles();
+    var sans = actifs.filter(function (p) { return !p.SERVICE; });
+    var valSans = sans.filter(function (p) { return ks.some(function (k) { return ROLES_VALIDATION[k].indexOf(roleDe(p, k)) !== -1; }); });
+    var out = [];
+    var noms = function (l) { return l.map(nomP).join(', '); };
+    if (valSans.length) {
+        var plus = valSans.length > 1;
+        out.push(alerte('warning', null, 'Valide ou suit les demandes de son service, mais n\'a pas de service : ' + noms(valSans) + '. Sans service, ' + (plus ? 'elles ne valident' : 'elle ne valide') + ' rien : ' + (plus ? 'choisissez-leur' : 'choisissez-lui') + ' un service.'));
+    }
+    var autres = sans.filter(function (p) { return valSans.indexOf(p) === -1; });
+    if (autres.length) {
+        out.push(alerte('info', null, 'Sans service : ' + noms(autres) + '. Leurs demandes seront validées par celui qui traite les demandes.'));
+    }
+    return out;
 }
 function tableDemandes() {
     return Object.keys(etat.meta.tables).filter(function (t) { return /^DEMANDES_D_ACCES/i.test(t); }).sort(function (a, b) { return a.length - b.length; })[0] || null;
@@ -2587,7 +2784,7 @@ async function creerTableDemandes() {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier la structure du document.' : 'La liste des demandes n\'a pas pu être créée. Réessayez.', e);
+        afficherErreur(estRefusDroits(e) ? ('Vos droits ne permettent pas de modifier la structure du document.' + conseilStructure()) : 'La liste des demandes n\'a pas pu être créée. Réessayez.', e);
     }
 }
 function servicesRoles() { return Object.keys(ROLES_PERSONNES).filter(function (k) { return service(k) && infoColonne(etat.pp.table, ROLES_PERSONNES[k].col); }); }
@@ -2669,6 +2866,7 @@ function etapePersonnes(publies, attente) {
         corps.push(creer('p', { classe: 'a-etape__texte', texte: 'La liste des personnes du poste est créée par WuitAchats, WuitBillets ou WuitVéhicules à leur installation.' }));
     }
     else {
+        signalementsServices().forEach(function (x) { corps.push(x); });
         etat.ppFiltre = etat.ppFiltre || { q: '', service: '' };
         var rech = saisie('aPersRech', etat.ppFiltre.q, { type: 'search', indice: 'Nom, adresse' });
         rech.addEventListener('input', function () { etat.ppFiltre.q = rech.value; remplirPersonnes(); });
