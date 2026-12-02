@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitAdmin
-  Version : 1.4.1 - 01/12/2026
+  Version : 1.4.2 - 02/12/2026
   Description : page d'accueil des admins : mise en route et publication des services pour les agents.
 -->
 <head>
@@ -337,7 +337,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.4.1';
+var VERSION_WIDGET = '1.4.2';
 var HOMOLOGUE = false;
 /* Couleurs des choix définies dans Grist (fond, texte, gras, italique, souligné, barré) */
 var TAILLE_MAX_SVG = 200000;
@@ -2287,6 +2287,110 @@ function texteDate(sec, heure) {
     var t = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
     return heure ? t + ', ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }).replace(':', ' h ') : t;
 }
+var MOTIF_COL_EMAIL = /^EMAIL(_[A-Z0-9]+)*$/;
+var MOTIF_CALCUL_EMAIL = /^\$([A-Za-z_][A-Za-z0-9_]*)\.(EMAIL(?:_[A-Z0-9]+)*)$/;
+var FORMULE_NETTOYAGE_EMAIL = 'v = (value or "").strip()\nreturn v.lower() if "@" in v else v';
+function emailNettoye(v) {
+    if (typeof v !== 'string') {
+        return v;
+    }
+    var t = v.trim();
+    return t.indexOf('@') !== -1 ? t.toLowerCase() : t;
+}
+/* Calcul d'adresse nettoyé. Les deux noms viennent d'une formule déjà dans
+   le document, relue avec MOTIF_CALCUL_EMAIL ; ils sont revérifiés ici : un
+   identifiant qui ne serait pas un nom de colonne n'entre jamais dans une
+   formule. */
+function formuleEmailCalculee(ref, col) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(ref) || !/^EMAIL(_[A-Z0-9]+)*$/.test(col)) {
+        throw new Error('Nom de colonne inattendu dans un calcul d\'adresse');
+    }
+    return '($' + ref + '.' + col + ' or "").strip().lower()';
+}
+async function nettoyerEmailsDocument(tablesEnPlus) {
+    if (etat.nettoyageEmailsEnCours) {
+        return;
+    }
+    etat.nettoyageEmailsEnCours = true;
+    try {
+        var tb = await lireTable('_grist_Tables');
+        var cl = await lireTable('_grist_Tables_column');
+        var tables = {};
+        for (var i = 0; i < tb.id.length; i++) {
+            if ((/_$/.test(String(tb.tableId[i])) || (tablesEnPlus || []).indexOf(tb.tableId[i]) !== -1) && !(tb.summarySourceTable && tb.summarySourceTable[i])) {
+                tables[tb.id[i]] = tb.tableId[i];
+            }
+        }
+        var structure = [];
+        var aCorriger = [];
+        for (var j = 0; j < cl.id.length; j++) {
+            var t = tables[cl.parentId[j]];
+            var col = String(cl.colId[j] || '');
+            if (!t || !MOTIF_COL_EMAIL.test(col)) {
+                continue;
+            }
+            var f = String(cl.formula[j] || '').trim();
+            if (cl.isFormula[j]) {
+                var m = MOTIF_CALCUL_EMAIL.exec(f);
+                if (m) {
+                    structure.push(['ModifyColumn', t, col, { formula: formuleEmailCalculee(m[1], m[2]) }]);
+                }
+                continue;
+            }
+            if (String(cl.type[j]) !== 'Text') {
+                continue;
+            }
+            if (!f) {
+                structure.push(['ModifyColumn', t, col, { formula: FORMULE_NETTOYAGE_EMAIL, recalcWhen: 0, recalcDeps: ['L', cl.id[j]] }]);
+            }
+            if (!f || f === FORMULE_NETTOYAGE_EMAIL) {
+                aCorriger.push({ t: t, col: col });
+            }
+        }
+        for (var k = 0; k < structure.length; k++) {
+            try {
+                await agir([structure[k]]);
+            }
+            catch (e) {
+                logSecurite('INFO', 'Nettoyage des adresses non posé sur ' + structure[k][1] + '.' + structure[k][2] + ' (structure verrouillée ou droits insuffisants)', e);
+            }
+        }
+        for (var n = 0; n < aCorriger.length; n++) {
+            var c = aCorriger[n];
+            try {
+                var d = await lireTable(c.t);
+                var ids = [];
+                var vals = [];
+                (d.id || []).forEach(function (id, x) {
+                    var v = d[c.col] ? d[c.col][x] : null;
+                    var p = emailNettoye(v);
+                    if (typeof v === 'string' && p !== v) {
+                        ids.push(id);
+                        vals.push(p);
+                    }
+                });
+                if (ids.length) {
+                    var maj = {};
+                    maj[c.col] = vals;
+                    await agir([['BulkUpdateRecord', c.t, ids, maj]]);
+                    logSecurite('INFO', 'Adresses remises en minuscules : ' + ids.length + ' dans ' + c.t + '.' + c.col);
+                }
+            }
+            catch (e2) {
+                logSecurite('INFO', 'Adresses non corrigées dans ' + c.t + '.' + c.col, e2);
+            }
+        }
+        return structure.length > 0;
+    }
+    catch (e3) {
+        logSecurite('INFO', 'Nettoyage des adresses non fait', e3);
+        return false;
+    }
+    finally {
+        etat.nettoyageEmailsEnCours = false;
+    }
+}
+
 var NOM_WIDGET = 'WuitAdmin';
 var CLE_AIDE = 'wuitadmin:aide';
 var AIDE = {
@@ -2376,6 +2480,10 @@ async function initialiser() {
             masquerLoader();
             afficherVue('reserve');
             return;
+        }
+        if (await nettoyerEmailsDocument()) {
+            await chargerMeta();
+            analyserTout();
         }
         await cacherPagesNonPubliees();
         await majPages();
