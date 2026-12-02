@@ -574,7 +574,123 @@ table.utable {border-collapse:collapse;font-size:.875rem;width:max-content;min-w
 </div>
 <div class="w-toast fr-alert fr-alert--sm fr-alert--info" id="wToast" role="status" aria-live="polite" hidden><p class="w-toast__message" id="wToastMsg"></p><span class="w-toast__action" id="wToastAction"></span><button type="button" class="fr-btn fr-btn--tertiary-no-outline fr-btn--sm fr-icon-close-line w-infobulle" id="wToastFermer" aria-label="Fermer le message" data-infobulle="Fermer"><span class="fr-sr-only">Fermer le message</span></button></div>
 <script>'use strict';
-var VERSION_WIDGET = '1.0.10';
+/* Adresses électroniques. Les règles d'accès comparent une colonne à
+   l'adresse de connexion, que le document tient en minuscules, au caractère
+   près : « Jean.Dupont@… » saisi à la main ne correspond à personne et la
+   personne perd ses droits. Les colonnes d'adresse des tables Wuit
+   (identifiant terminé par « _ », nom EMAIL ou EMAIL_…) sont donc tenues
+   en minuscules et sans espaces, sans rien demander :
+   - colonne saisie : formule de nettoyage appliquée à chaque saisie
+     (collage et import compris), et correction des adresses déjà saisies ;
+   - colonne calculée « $X.EMAIL… » : le calcul renvoie l'adresse nettoyée.
+   Seules les valeurs qui contiennent « @ » sont touchées (les lignes
+   techniques comme « __PARAM__ » restent intactes). Réservé aux
+   propriétaires ; si la structure est verrouillée, seule la correction des
+   valeurs est faite. */
+var MOTIF_COL_EMAIL = /^EMAIL(_[A-Z0-9]+)*$/;
+var MOTIF_CALCUL_EMAIL = /^\$([A-Za-z_][A-Za-z0-9_]*)\.(EMAIL(?:_[A-Z0-9]+)*)$/;
+var FORMULE_NETTOYAGE_EMAIL = 'v = (value or "").strip()\nreturn v.lower() if "@" in v else v';
+function emailNettoye(v) {
+    if (typeof v !== 'string') {
+        return v;
+    }
+    var t = v.trim();
+    return t.indexOf('@') !== -1 ? t.toLowerCase() : t;
+}
+/* Calcul d'adresse nettoyé. Les deux noms viennent d'une formule déjà dans
+   le document, relue avec MOTIF_CALCUL_EMAIL ; ils sont revérifiés ici : un
+   identifiant qui ne serait pas un nom de colonne n'entre jamais dans une
+   formule. */
+function formuleEmailCalculee(ref, col) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(ref) || !/^EMAIL(_[A-Z0-9]+)*$/.test(col)) {
+        throw new Error('Nom de colonne inattendu dans un calcul d\'adresse');
+    }
+    return '($' + ref + '.' + col + ' or "").strip().lower()';
+}
+async function nettoyerEmailsDocument(tablesEnPlus) {
+    if (etat.nettoyageEmailsEnCours) {
+        return;
+    }
+    etat.nettoyageEmailsEnCours = true;
+    try {
+        var tb = await lireTable('_grist_Tables');
+        var cl = await lireTable('_grist_Tables_column');
+        var tables = {};
+        for (var i = 0; i < tb.id.length; i++) {
+            if ((/_$/.test(String(tb.tableId[i])) || (tablesEnPlus || []).indexOf(tb.tableId[i]) !== -1) && !(tb.summarySourceTable && tb.summarySourceTable[i])) {
+                tables[tb.id[i]] = tb.tableId[i];
+            }
+        }
+        var structure = [];
+        var aCorriger = [];
+        for (var j = 0; j < cl.id.length; j++) {
+            var t = tables[cl.parentId[j]];
+            var col = String(cl.colId[j] || '');
+            if (!t || !MOTIF_COL_EMAIL.test(col)) {
+                continue;
+            }
+            var f = String(cl.formula[j] || '').trim();
+            if (cl.isFormula[j]) {
+                var m = MOTIF_CALCUL_EMAIL.exec(f);
+                if (m) {
+                    structure.push(['ModifyColumn', t, col, { formula: formuleEmailCalculee(m[1], m[2]) }]);
+                }
+                continue;
+            }
+            if (String(cl.type[j]) !== 'Text') {
+                continue;
+            }
+            if (!f) {
+                structure.push(['ModifyColumn', t, col, { formula: FORMULE_NETTOYAGE_EMAIL, recalcWhen: 0, recalcDeps: ['L', cl.id[j]] }]);
+            }
+            if (!f || f === FORMULE_NETTOYAGE_EMAIL) {
+                aCorriger.push({ t: t, col: col });
+            }
+        }
+        for (var k = 0; k < structure.length; k++) {
+            try {
+                await agir([structure[k]]);
+            }
+            catch (e) {
+                logSecurite('INFO', 'Nettoyage des adresses non posé sur ' + structure[k][1] + '.' + structure[k][2] + ' (structure verrouillée ou droits insuffisants)', e);
+            }
+        }
+        for (var n = 0; n < aCorriger.length; n++) {
+            var c = aCorriger[n];
+            try {
+                var d = await lireTable(c.t);
+                var ids = [];
+                var vals = [];
+                (d.id || []).forEach(function (id, x) {
+                    var v = d[c.col] ? d[c.col][x] : null;
+                    var p = emailNettoye(v);
+                    if (typeof v === 'string' && p !== v) {
+                        ids.push(id);
+                        vals.push(p);
+                    }
+                });
+                if (ids.length) {
+                    var maj = {};
+                    maj[c.col] = vals;
+                    await agir([['BulkUpdateRecord', c.t, ids, maj]]);
+                    logSecurite('INFO', 'Adresses remises en minuscules : ' + ids.length + ' dans ' + c.t + '.' + c.col);
+                }
+            }
+            catch (e2) {
+                logSecurite('INFO', 'Adresses non corrigées dans ' + c.t + '.' + c.col, e2);
+            }
+        }
+        return structure.length > 0;
+    }
+    catch (e3) {
+        logSecurite('INFO', 'Nettoyage des adresses non fait', e3);
+        return false;
+    }
+    finally {
+        etat.nettoyageEmailsEnCours = false;
+    }
+}
+var VERSION_WIDGET = '1.0.11';
 var HOMOLOGUE = false;
 function validerNombre(valeur, min, max, defaut) {
     var n = parseFloat(valeur);
@@ -2873,6 +2989,11 @@ async function refreshUsers(silent) {
                 await rechargerRecords();
                 await loadColumnMeta();
             }
+        }
+        if (accesComplet() && !etat.emailsVerifies) {
+            etat.emailsVerifies = true;
+            await nettoyerEmailsDocument([NOM_TABLE_CENTRALE]);
+            await rechargerRecords();
         }
         await migrerStatutAutorise();
         majAlerteModeAdmin();
