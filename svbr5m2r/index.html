@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitAdmin
-  Version : 1.4.4 - 03/12/2026
+  Version : 1.4.5 - 03/12/2026
   Description : page d'accueil des admins : mise en route et publication des services pour les agents.
 -->
 <head>
@@ -346,7 +346,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.4.4';
+var VERSION_WIDGET = '1.4.5';
 var HOMOLOGUE = false;
 /* Couleurs des choix définies dans Grist (fond, texte, gras, italique, souligné, barré) */
 var TAILLE_MAX_SVG = 200000;
@@ -2846,10 +2846,39 @@ function surveillerStructure() {
         }
     }, 60000);
 }
+/* MODE STRUCTURE FIN doit se recalculer quand MODE STRUCTURE change. Si sa
+   liste déclenchante a été vidée (réparation d'un réglage illisible, par
+   exemple), le bouton ne fermerait plus jamais à l'heure : elle est reposée
+   sur la fiche de la colonne. */
+async function reparerDeclenchementStructure(t, base0) {
+    try {
+        var cl = await lireTable('_grist_Tables_column');
+        var actions = [];
+        COLONNES_STRUCTURE.filter(function (c) { return c.declenchement; }).forEach(function (c) {
+            var info = infoColonne(t, c.id);
+            var i = info ? cl.id.indexOf(info.ref) : -1;
+            var deps = i >= 0 && cl.recalcDeps ? cl.recalcDeps[i] : null;
+            if (info && info.declencheur && !(Array.isArray(deps) && deps.indexOf(base0.ref) > 0)) {
+                actions.push(['UpdateRecord', '_grist_Tables_column', info.ref, { recalcWhen: 0, recalcDeps: ['L', base0.ref] }]);
+            }
+        });
+        if (actions.length) {
+            await agir(actions);
+            await chargerMeta();
+        }
+    }
+    catch (e) {
+        logSecurite('INFO', 'Déclenchement du mode structure non reposé', e);
+    }
+}
 async function assurerColonnesStructure(t) {
     var base0 = infoColonne(t, 'MODE_STRUCTURE');
     var manque = COLONNES_STRUCTURE.filter(function (c) { return !infoColonne(t, c.id); });
-    if (!base0 || !manque.length) {
+    if (!base0) {
+        return;
+    }
+    if (!manque.length) {
+        await reparerDeclenchementStructure(t, base0);
         return;
     }
     /* La liste des colonnes déclenchantes n'est pas décodée dans AddColumn :
