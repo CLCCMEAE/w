@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitAdmin
-  Version : 1.4.3 - 03/12/2026
+  Version : 1.4.4 - 03/12/2026
   Description : page d'accueil des admins : mise en route et publication des services pour les agents.
 -->
 <head>
@@ -226,7 +226,16 @@
     .a-rond { flex: none; width: 1.375rem; height: 1.375rem; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: .75rem; font-weight: 700; background: var(--background-action-high-blue-france); color: var(--text-inverted-blue-france); }
     .a-rond--grand { width: 2rem; height: 2rem; font-size: .875rem; }
     .a-rond--fait { background: var(--background-flat-success); color: var(--text-inverted-success); }
-    .a-etapes > li.a-etape { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) auto; gap: .75rem; align-items: start; padding: .875rem 0; border-bottom: 1px solid var(--border-default-grey); }
+    .a-etapes > li.a-etape { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) auto; gap: .75rem; align-items: start; padding: .75rem 1rem; margin-bottom: .75rem; border: 1px solid var(--border-default-grey); background: var(--background-default-grey); color: var(--text-default-grey); }
+    .a-etapes > li.a-etape--faite { background: var(--background-alt-grey); color: var(--text-default-grey); }
+    .a-etape__entete { margin: 0; font-size: 1rem; }
+    .a-etape__bascule { display: flex; align-items: center; gap: .75rem; width: 100%; min-height: 2rem; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; color: var(--text-title-grey); font: inherit; }
+    .a-etape__bascule .a-etape__titre { flex: 1; }
+    .a-etape__etat { font-size: .75rem; font-weight: 400; color: var(--text-mention-grey); }
+    .a-etape__fleche { color: var(--text-action-high-blue-france); transition: transform .2s; }
+    .a-etape__bascule[aria-expanded="true"] .a-etape__fleche { transform: rotate(180deg); }
+    .a-etape__contenu { margin-top: .5rem; }
+    @media (prefers-reduced-motion: reduce) { .a-etape__fleche { transition: none; } }
     .a-etape__titre { margin: 0; font-size: 1rem; font-weight: 700; color: var(--text-title-grey); }
     .a-etape__texte { margin: .125rem 0 .5rem; font-size: .875rem; overflow-wrap: break-word; }
     .a-services { width: 100%; border-collapse: collapse; margin-top: .5rem; font-size: .875rem; }
@@ -337,7 +346,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.4.3';
+var VERSION_WIDGET = '1.4.4';
 var HOMOLOGUE = false;
 /* Couleurs des choix définies dans Grist (fond, texte, gras, italique, souligné, barré) */
 var TAILLE_MAX_SVG = 200000;
@@ -2134,10 +2143,54 @@ function carteUnifiee(o) {
     ]);
 }
 function badgeDsfr(texte, type) { return creer('p', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon' + (type ? ' fr-badge--' + type : ''), texte: texte }); }
+/* Étapes en accordéon : chaque étape est un bloc distinct, ouvert ou fermé
+   par son titre, une seule à la fois. Par défaut, la première étape à
+   faire est ouverte ; le choix de la personne est gardé jusqu'au
+   rechargement de la page. */
+function accordeonParDefaut(liste) {
+    if (etat.etapesOuvertes) {
+        return;
+    }
+    var premiere = liste.querySelector('.a-etape:not(.a-etape--faite) .a-etape__bascule') || liste.querySelector('.a-etape__bascule');
+    Array.prototype.forEach.call(liste.querySelectorAll('.a-etape__bascule'), function (b) {
+        var c = document.getElementById(b.getAttribute('aria-controls')) || liste.querySelector('#' + b.getAttribute('aria-controls'));
+        var ici = b === premiere;
+        if (c) {
+            c.hidden = !ici;
+        }
+        b.setAttribute('aria-expanded', ici ? 'true' : 'false');
+    });
+}
+function etapeOuverte(num, fait) {
+    var o = (etat.etapesOuvertes || {})[num];
+    return o === undefined ? !fait : o;
+}
 function etapeAdmin(num, fait, titre, corps, action) {
-    return creer('li', { classe: 'a-etape' }, [
+    var ouverte = etapeOuverte(num, fait);
+    var idCorps = 'aEtapeCorps' + num;
+    var contenu = creer('div', { classe: 'a-etape__contenu', id: idCorps, attrs: { hidden: ouverte ? null : true } }, corps);
+    var bouton = creer('button', { classe: 'a-etape__bascule', id: 'aEtapeBascule' + num, attrs: { type: 'button', 'aria-expanded': ouverte ? 'true' : 'false', 'aria-controls': idCorps } }, [
+        creer('span', { classe: 'a-etape__titre' }, [titre]),
+        creer('span', { classe: 'a-etape__etat' }, [fait ? 'Fait' : 'À faire']),
+        creer('span', { classe: 'a-etape__fleche fr-icon-arrow-down-s-line', attrs: { 'aria-hidden': 'true' } })
+    ]);
+    bouton.addEventListener('click', function () {
+        var ouvrir = contenu.hidden;
+        var liste = bouton.closest('.a-etapes');
+        etat.etapesOuvertes = {};
+        Array.prototype.forEach.call(liste ? liste.querySelectorAll('.a-etape__bascule') : [bouton], function (b) {
+            var c = document.getElementById(b.getAttribute('aria-controls'));
+            var ici = b === bouton ? ouvrir : false;
+            if (c) {
+                c.hidden = !ici;
+            }
+            b.setAttribute('aria-expanded', ici ? 'true' : 'false');
+            etat.etapesOuvertes[b.id.replace('aEtapeBascule', '')] = ici;
+        });
+    });
+    return creer('li', { classe: 'a-etape' + (fait ? ' a-etape--faite' : '') }, [
         creer('span', { classe: 'a-rond a-rond--grand' + (fait ? ' a-rond--fait' : ''), texte: String(num), attrs: { 'aria-hidden': 'true' } }),
-        creer('div', { classe: 'a-etape__corps' }, [creer('h3', { classe: 'a-etape__titre' }, [titre, fait ? creer('span', { classe: 'fr-sr-only', texte: ' : fait' }) : null])].concat(corps)),
+        creer('div', { classe: 'a-etape__corps' }, [creer('h3', { classe: 'a-etape__entete' }, [bouton]), contenu]),
         action || creer('span')
     ]);
 }
@@ -2209,6 +2262,7 @@ function rendreAdmin(zone) {
             etapes.appendChild(x);
         }
     });
+    accordeonParDefaut(etapes);
     zone.appendChild(etapes);
 }
 var _panneau = null;
@@ -2350,7 +2404,7 @@ async function nettoyerEmailsDocument(tablesEnPlus) {
             if (cl.isFormula[j]) {
                 var m = MOTIF_CALCUL_EMAIL.exec(f);
                 if (m) {
-                    structure.push(['ModifyColumn', t, col, { formula: formuleEmailCalculee(m[1], m[2]) }]);
+                    structure.push([['ModifyColumn', t, col, { formula: formuleEmailCalculee(m[1], m[2]) }]]);
                 }
                 continue;
             }
@@ -2358,7 +2412,8 @@ async function nettoyerEmailsDocument(tablesEnPlus) {
                 continue;
             }
             if (!f) {
-                structure.push(['ModifyColumn', t, col, { formula: FORMULE_NETTOYAGE_EMAIL, recalcWhen: 0, recalcDeps: ['L', cl.id[j]] }]);
+                structure.push([['ModifyColumn', t, col, { isFormula: false, formula: FORMULE_NETTOYAGE_EMAIL, recalcWhen: 0, recalcDeps: null }],
+                    ['UpdateRecord', '_grist_Tables_column', cl.id[j], { recalcDeps: ['L', cl.id[j]] }]]);
             }
             if (!f || f === FORMULE_NETTOYAGE_EMAIL) {
                 aCorriger.push({ t: t, col: col });
@@ -2366,10 +2421,10 @@ async function nettoyerEmailsDocument(tablesEnPlus) {
         }
         for (var k = 0; k < structure.length; k++) {
             try {
-                await agir([structure[k]]);
+                await agir(structure[k]);
             }
             catch (e) {
-                logSecurite('INFO', 'Nettoyage des adresses non posé sur ' + structure[k][1] + '.' + structure[k][2] + ' (structure verrouillée ou droits insuffisants)', e);
+                logSecurite('INFO', 'Nettoyage des adresses non posé sur ' + structure[k][0][1] + '.' + structure[k][0][2] + ' (structure verrouillée ou droits insuffisants)', e);
             }
         }
         for (var n = 0; n < aCorriger.length; n++) {
@@ -2797,18 +2852,29 @@ async function assurerColonnesStructure(t) {
     if (!base0 || !manque.length) {
         return;
     }
+    /* La liste des colonnes déclenchantes n'est pas décodée dans AddColumn :
+       la colonne est créée sans elle, puis la liste est posée sur la fiche
+       de la colonne, comme le fait l'interface du document. */
     try {
         await agir(manque.map(function (c) {
             var o = { type: c.type, label: c.label, description: c.description, formula: c.formula, isFormula: !c.declenchement };
             if (c.declenchement) {
                 o.recalcWhen = 0;
-                o.recalcDeps = ['L', base0.ref];
             }
             return ['AddColumn', t, c.id, o];
         }));
         await chargerMeta();
+        var dep = manque.filter(function (c) { return c.declenchement && infoColonne(t, c.id); }).map(function (c) {
+            return ['UpdateRecord', '_grist_Tables_column', infoColonne(t, c.id).ref, { recalcDeps: ['L', base0.ref] }];
+        });
+        if (dep.length) {
+            await agir(dep);
+            await chargerMeta();
+        }
+        etat.erreurStructure = '';
     }
     catch (e) {
+        etat.erreurStructure = 'Les colonnes du mode structure n\'ont pas pu être créées dans la liste des personnes : ouvrez la structure (règle spéciale décochée), puis rechargez cette page.';
         logSecurite('INFO', 'Colonnes du mode structure non créées (structure verrouillée ou droits insuffisants)', e);
     }
 }
@@ -2913,7 +2979,8 @@ async function refermerStructuresExpirees() {
 }
 function boutonStructure() {
     if (!structureEnPlace()) {
-        return null;
+        return etat.erreurStructure ? creer('div', { classe: 'a-structure' }, [creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon fr-badge--warning a-badge', texte: 'Mode structure indisponible' }),
+            creer('span', { classe: 'w-mention', texte: etat.erreurStructure })]) : null;
     }
     surveillerStructure();
     var p = maFiche();
