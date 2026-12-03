@@ -275,6 +275,15 @@
     @media (max-width: 36em) { .w-fil__item { grid-template-columns: 3.25rem 1.25rem minmax(0, 1fr); } }
     @media print { .w-fil__lien { color: var(--text-default-grey); text-decoration: none; } }
     .w-fil__neuf { margin-right: .375rem; vertical-align: middle; }
+    .w-fil__constate { display: block; font-size: .75rem; color: var(--text-mention-grey); }
+    .w-fil__regle { margin: 0; font-size: .8125rem; display: grid; gap: .125rem; }
+    .w-fil__regle .w-fil__etiq { font-weight: 700; margin-right: .375rem; }
+    .w-fil__code { font-size: .75rem; color: var(--text-mention-grey); }
+    .w-fil__code > summary { cursor: pointer; color: var(--text-action-high-blue-france); }
+    .w-fil__code code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: .25rem; }
+    .w-fil__groupe { margin: .25rem 0 0; padding-left: 0; list-style: none; border-left: 2px solid var(--border-default-grey); }
+    .w-fil__groupe .w-fil__item { padding-left: .5rem; }
+    .w-fil__explication { margin: 0 0 .75rem; font-size: .8125rem; color: var(--text-mention-grey); }
     .w-fil__actions { margin: .125rem 0 0; }
     .w-nouv { display: flex; align-items: center; gap: .25rem; flex-wrap: wrap; }
     .w-nouv[hidden] { display: none; }
@@ -532,7 +541,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.0.9';
+var VERSION_WIDGET = '1.0.10';
 var HOMOLOGUE = false;
 /* Couleurs des choix définies dans Grist (fond, texte, gras, italique, souligné, barré) */
 function couleurChoixSure(v) {
@@ -2580,7 +2589,7 @@ function resumeEtapeParam(cle) {
     }
     if (cle === 'tables') {
         var t = etat.config ? etat.config.tables.filter(function (x) { return !!etat.meta.tables[x]; }) : tablesDepart();
-        return { texte: t.length ? t.map(libelleTable).join(', ') : 'Aucune table suivie', picto: t.length ? 'table' : null };
+        return { texte: t.length ? nbre(t.length, 'table suivie', 'tables suivies') + ' (liste dans cette étape)' : 'Aucune table suivie', picto: t.length ? 'table' : null };
     }
     if (cle === 'lecteurs') {
         return { texte: 'Les propriétaires' + (etat.config.lecteurs.length ? ', ' + etat.config.lecteurs.join(', ') : '') };
@@ -2981,9 +2990,13 @@ function redessinerFil() {
         fil.appendChild(creer('p', { classe: 'w-texte w-vide', texte: 'Aucun mouvement ne correspond à vos filtres.' }));
         return;
     }
+    if (l.some(heureInconnue)) {
+        fil.appendChild(creer('p', { classe: 'w-fil__explication', texte: 'Heures : un changement de donnée porte l\'heure exacte et le nom de la personne. Un changement de structure, de règle d\'accès ou de partage n\'est pas daté par le document : le journal le constate à son ouverture, le range au jour où il l\'a constaté et indique la période pendant laquelle il a eu lieu.' }));
+    }
     var jour = null;
     var ul = null;
-    l.forEach(function (e) {
+    regrouperMouvements(l).forEach(function (g) {
+        var e = g[0];
         var k = cleJour(e.quand);
         if (k !== jour) {
             jour = k;
@@ -2992,10 +3005,203 @@ function redessinerFil() {
             var dl = dateLongue(e.quand);
             fil.appendChild(creer('section', { classe: 'w-fil__jour' }, [creer('h3', { classe: 'w-fil__date', id: idj, texte: dl.charAt(0).toUpperCase() + dl.slice(1) }), ul]));
         }
-        ul.appendChild(rendreEvenement(e));
+        ul.appendChild(g.length > 1 ? rendreGroupe(g) : rendreEvenement(e));
     });
 }
-function rendreEvenement(e, sansLien) {
+/* Un même relevé qui constate beaucoup de changements de règles ou de
+   structure (une copie du document, des règles reposées) donne une seule
+   ligne, qu'on déplie pour voir le détail. */
+var SEUIL_GROUPE = 4;
+function regrouperMouvements(l) {
+    var res = [];
+    l.forEach(function (e) {
+        var g = res[res.length - 1];
+        if (g && (e.type === 'droits' || e.type === 'structure') && g[0].type === e.type && g[0].quand === e.quand && heureInconnue(e)) {
+            g.push(e);
+        }
+        else {
+            res.push([e]);
+        }
+    });
+    return res.reduce(function (acc, g) { return g.length >= SEUIL_GROUPE ? acc.concat([g]) : acc.concat(g.map(function (e) { return [e]; })); }, []);
+}
+function resumeGroupe(g) {
+    var tables = {};
+    g.forEach(function (e) { if (e.table) {
+        tables[e.table] = true;
+    } });
+    var nt = Object.keys(tables).length;
+    if (g[0].type === 'droits') {
+        var n = { ajoutée: 0, modifiée: 0, retirée: 0 };
+        g.forEach(function (e) { var m = /^Règle (ajoutée|modifiée|retirée)/.exec(String(e.objet || phrase(e))); if (m) {
+            n[m[1]]++;
+        } });
+        var d = Object.keys(n).filter(function (k) { return n[k]; }).map(function (k) { return n[k] + ' ' + k + (n[k] > 1 ? 's' : ''); });
+        return 'Règles d\'accès changées : ' + (d.length === 1 ? nbre(g.length, 'règle', 'règles') + ' ' + Object.keys(n).filter(function (k) { return n[k]; })[0] + (g.length > 1 ? 's' : '') : nbre(g.length, 'règle', 'règles') + (d.length ? ' (' + d.join(', ') + ')' : '')) + (nt ? ', sur ' + nbre(nt, 'table', 'tables') : '');
+    }
+    return 'Structure du document changée : ' + nbre(g.length, 'changement', 'changements') + (nt ? ', sur ' + nbre(nt, 'table', 'tables') : '');
+}
+function rendreGroupe(g) {
+    var e = g[0];
+    var sy = symboleEvenement(e);
+    var id = 'tGr' + e.type + e.quand;
+    var detail = creer('ul', { classe: 'w-fil__groupe', id: id, attrs: { hidden: true } }, g.map(function (x) { return rendreEvenement(x, false, true); }));
+    var neuf = g.some(estNouveau);
+    var btn = bouton('Voir le détail', 'discret', 'arrow-down-s-line', function () {
+        var ouvert = detail.hidden;
+        detail.hidden = !ouvert;
+        btn.setAttribute('aria-expanded', ouvert ? 'true' : 'false');
+        btn.textContent = ouvert ? 'Masquer le détail' : 'Voir le détail';
+    }, { petit: true, attrs: { 'aria-expanded': 'false', 'aria-controls': id } });
+    return creer('li', { classe: 'w-fil__item w-fil__item--' + e.type }, [
+        creer('span', { classe: 'w-fil__heure' }, [heure(e.quand), creer('span', { classe: 'w-fil__constate', texte: 'constaté' })]),
+        creer('span', { classe: 'w-fil__ico w-fil__ico--' + sy.action + ' fr-icon-' + sy.icone + ' fr-icon--sm', attrs: { 'aria-hidden': 'true' } }),
+        creer('div', { classe: 'w-fil__corps' }, [
+            creer('p', { classe: 'w-fil__titre' }, [neuf ? creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon fr-badge--new w-fil__neuf', texte: 'Non vu' }) : null, creer('span', { classe: 'w-fil__phrase', texte: resumeGroupe(g) })]),
+            creer('p', { classe: 'w-fil__meta' }, [periodeInconnue(e)]),
+            btn, detail])
+    ]);
+}
+/* Heure d'un mouvement. Les lignes de données portent leur heure et leur
+   auteur, notés par le document. La structure, les règles d'accès et les
+   partages ne sont pas datés : le widget les constate quand il est ouvert,
+   en comparant avec son relevé précédent. Il donne alors la période où le
+   changement a eu lieu, jamais une heure qu'il ne connaît pas. */
+function heureInconnue(e) { return !!e.depuis && e.type !== 'suivi' && !nomPersonne(e); }
+function periodeInconnue(e) {
+    var memeJour = new Date(e.depuis).toDateString() === new Date(e.quand).toDateString();
+    var p = memeJour ? (heure(e.depuis) === heure(e.quand) ? 'vers ' + heure(e.quand) : 'entre ' + heure(e.depuis) + ' et ' + heure(e.quand)) : 'entre le ' + dateHeure(e.depuis) + ' et le ' + dateHeure(e.quand);
+    return 'Fait ' + p + ' : heure exacte inconnue, le journal était fermé';
+}
+/* Règles d'accès en clair. Une règle notée « Si condition : droits » est
+   traduite en phrase ; une condition que la traduction ne reconnaît pas est
+   annoncée comme particulière. La règle telle qu'écrite reste lisible dans
+   « Voir la règle telle qu'écrite ». */
+var VERBES_DROITS = { R: 'lire', U: 'modifier', C: 'ajouter des lignes', D: 'supprimer des lignes', S: 'modifier la structure' };
+function droitsLisibles(p) {
+    var t = String(p || '').trim();
+    if (t === 'all') {
+        t = '+CRUD';
+    }
+    if (t === 'none') {
+        t = '-CRUD';
+    }
+    var oui = [], non = [], signe = '';
+    for (var i = 0; i < t.length; i++) {
+        var ch = t.charAt(i);
+        if (ch === '+' || ch === '-') {
+            signe = ch;
+        }
+        else if (VERBES_DROITS[ch] && signe) {
+            (signe === '+' ? oui : non).push(ch);
+        }
+    }
+    var tous = function (l) { return ['C', 'R', 'U', 'D'].every(function (k) { return l.indexOf(k) !== -1; }); };
+    var ordre = function (l) { return l.sort(function (a, b) { return 'RUCDS'.indexOf(a) - 'RUCDS'.indexOf(b); }); };
+    oui = ordre(oui);
+    non = ordre(non);
+    var liste = function (l, mot) { var v = l.map(function (k) { return VERBES_DROITS[k]; }); return v.length > 1 ? v.slice(0, -1).join(', ') + ' ' + mot + ' ' + v[v.length - 1] : v[0]; };
+    var parts = [];
+    if (tous(oui)) {
+        parts.push('peut tout faire');
+    }
+    else if (oui.length) {
+        parts.push('peut ' + liste(oui, 'et'));
+    }
+    if (tous(non)) {
+        parts.push('n\'a aucun droit');
+    }
+    else if (non.length) {
+        parts.push('ne peut pas ' + liste(non, 'ni'));
+    }
+    return parts.length ? parts.join(', ') : 'droits inchangés';
+}
+function nomLisible(col) { return '« ' + String(col).toLowerCase().replace(/_/g, ' ') + ' »'; }
+function valeursLisibles(v) {
+    var l = String(v).replace(/^\[|\]$/g, '').split(',').map(function (x) { return x.trim().replace(/^["']|["']$/g, ''); }).filter(Boolean);
+    return l.map(function (x) { return '« ' + x + ' »'; }).join(' ou ');
+}
+var ROLES_LISIBLES = { OWNER: 'propriétaire', EDITOR: 'éditeur', VIEWER: 'lecteur' };
+function atomeLisible(a) {
+    var m;
+    a = a.trim();
+    if ((m = /^user\.Access\s*(==|!=|in|not in)\s*\[?([A-Z, ]+)\]?$/.exec(a))) {
+        var roles = m[2].split(',').map(function (x) { return ROLES_LISIBLES[x.trim()] || x.trim(); }).join(' ou ');
+        return (m[1] === '!=' || m[1] === 'not in' ? 'la personne n\'est pas ' : 'la personne est ') + roles + ' du document';
+    }
+    if ((m = /^user\.\w+\.(\w+)\s*(==|!=)\s*(True|False)$/.exec(a))) {
+        var coche = (m[2] === '==') === (m[3] === 'True');
+        return nomLisible(m[1]) + (coche ? ' est coché' : ' n\'est pas coché') + ' pour la personne';
+    }
+    if ((m = /^user\.\w+\.(\w+)\s*==\s*"([^"]*)"$/.exec(a))) {
+        return 'son ' + nomLisible(m[1]) + ' est « ' + m[2] + ' »';
+    }
+    if ((m = /^user\.\w+\.(\w+)\s+in\s+(\[[^\]]*\])$/.exec(a))) {
+        return 'son ' + nomLisible(m[1]) + ' est ' + valeursLisibles(m[2]);
+    }
+    if ((m = /^(?:rec|newRec)\.(\w+)\s*==\s*user\.Email$/.exec(a))) {
+        return 'la ligne porte son adresse dans ' + nomLisible(m[1]);
+    }
+    if ((m = /^(?:rec|newRec)\.(\w+)\s*==\s*"([^"]*)"$/.exec(a))) {
+        return 'la ligne a ' + nomLisible(m[1]) + ' à « ' + m[2] + ' »';
+    }
+    if ((m = /^(?:rec|newRec)\.(\w+)\s+in\s+([\[(][^\])]*[\])])$/.exec(a))) {
+        return 'la ligne a ' + nomLisible(m[1]) + ' à ' + valeursLisibles(m[2].replace(/^\(|\)$/g, ''));
+    }
+    if ((m = /^(?:rec|newRec)\.(\w+)\s*==\s*True$/.exec(a))) {
+        return 'la ligne a ' + nomLisible(m[1]) + ' coché';
+    }
+    if (/^user\.ShareRef\s+is\s+not\s+None$/.test(a)) {
+        return 'la personne passe par un formulaire publié';
+    }
+    return null;
+}
+function conditionLisible(f) {
+    var t = String(f || '').trim();
+    if (!t || /[()]/.test(t.replace(/\s+in\s+\([^()]*\)/g, ' in []'))) {
+        return null;
+    }
+    var ou = t.split(/\s+or\s+/).map(function (b) {
+        var et = b.split(/\s+and\s+/).map(atomeLisible);
+        return et.every(Boolean) ? et.join(' et ') : null;
+    });
+    return ou.every(Boolean) ? ou.join(', ou ') : null;
+}
+function regleLisible(texte) {
+    var t = String(texte || '');
+    if (!t) {
+        return 'Plus de règle';
+    }
+    if (t === 'Attribut utilisateur') {
+        return 'Propriété d\'utilisateur, qui sert à reconnaître la personne dans les règles';
+    }
+    var i = t.lastIndexOf(' : ');
+    var f = '', p = t;
+    if (t.indexOf('Sinon : ') === 0) {
+        p = t.slice(8);
+    }
+    else if (t.indexOf('Si ') === 0 && i > 3) {
+        f = t.slice(3, i);
+        p = t.slice(i + 3);
+    }
+    var d = droitsLisibles(p);
+    if (!f) {
+        return 'Pour tous les autres : ' + d;
+    }
+    var c = conditionLisible(f);
+    return c ? 'Quand ' + c + ' : ' + d : 'Selon une condition particulière (voir la règle telle qu\'écrite) : ' + d;
+}
+function blocRegle(aa) {
+    var lignes = [];
+    if (aa.avant) {
+        lignes.push(creer('span', {}, [creer('span', { classe: 'w-fil__etiq', texte: 'Avant' }), regleLisible(aa.avant)]));
+    }
+    lignes.push(creer('span', {}, [creer('span', { classe: 'w-fil__etiq', texte: aa.avant ? 'Après' : 'Nouvelle règle' }), regleLisible(aa.apres)]));
+    var code = creer('details', { classe: 'w-fil__code' }, [creer('summary', { texte: 'Voir la règle telle qu\'écrite' }),
+        aa.avant ? creer('code', { texte: 'Avant : ' + aa.avant }) : null, creer('code', { texte: 'Après : ' + (aa.apres || '(plus de règle)') })]);
+    return creer('div', { classe: 'w-fil__regle' }, lignes.concat([code]));
+}
+function rendreEvenement(e, sansLien, dansGroupe) {
     var t = TYPES_EVT[e.type];
     var aa = avantApres(e);
     var donnees = (e.type === 'creation' || e.type === 'modification' || e.type === 'commentaire' || e.type === 'suppression') && e.ligne && e.table;
@@ -3006,21 +3212,20 @@ function rendreEvenement(e, sansLien) {
     if (nomPersonne(e)) {
         meta.push(creer('span', { texte: nomPersonne(e) }));
     }
-    else if (e.depuis && e.type !== 'suivi') {
-        var memeJour = new Date(e.depuis).toDateString() === new Date(e.quand).toDateString();
-        meta.push(creer('span', { texte: memeJour ? (heure(e.depuis) === heure(e.quand) ? 'vers ' + heure(e.quand) : 'entre ' + heure(e.depuis) + ' et ' + heure(e.quand)) : 'entre le ' + dateHeure(e.depuis) + ' et le ' + dateHeure(e.quand) }));
+    else if (heureInconnue(e) && !dansGroupe) {
+        meta.push(creer('span', { texte: periodeInconnue(e) }));
     }
     if (e.supprimee) {
         meta.push(creer('span', { texte: 'ligne supprimée depuis' }));
     }
-    var neuf = !sansLien && estNouveau(e);
+    var neuf = !sansLien && !dansGroupe && estNouveau(e);
     var li = creer('li', { classe: 'w-fil__item w-fil__item--' + e.type }, [
-        creer('span', { classe: 'w-fil__heure', texte: heure(e.quand) }),
+        dansGroupe ? creer('span', { classe: 'w-fil__heure' }) : heureInconnue(e) ? creer('span', { classe: 'w-fil__heure' }, [heure(e.quand), creer('span', { classe: 'w-fil__constate', texte: 'constaté' })]) : creer('span', { classe: 'w-fil__heure', texte: heure(e.quand) }),
         (function () { var sy = symboleEvenement(e); return creer('span', { classe: 'w-fil__ico w-fil__ico--' + sy.action + ' fr-icon-' + sy.icone + ' fr-icon--sm', attrs: { 'aria-hidden': 'true' } }); })(),
         creer('div', { classe: 'w-fil__corps' }, [
-            creer('p', { classe: 'w-fil__titre' }, [neuf ? creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon fr-badge--new w-fil__neuf', texte: 'Nouveau' }) : null,
+            creer('p', { classe: 'w-fil__titre' }, [neuf ? creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon fr-badge--new w-fil__neuf', texte: 'Non vu' }) : null,
                 creer('span', { classe: 'fr-sr-only', texte: t.libelle + ' : ' }), titre]),
-            aa && (aa.avant || aa.apres) && !(e.type === 'structure' && !aa.apres && String(phrase(e)).indexOf(aa.avant) !== -1) ? creer('p', { classe: 'w-fil__valeurs' }, e.type !== 'modification' && !aa.avant ? [creer('span', { texte: aa.apres })] : [
+            e.type === 'droits' && aa && (aa.avant || aa.apres) ? blocRegle(aa) : aa && (aa.avant || aa.apres) && !(e.type === 'structure' && !aa.apres && String(phrase(e)).indexOf(aa.avant) !== -1) ? creer('p', { classe: 'w-fil__valeurs' }, e.type !== 'modification' && !aa.avant ? [creer('span', { texte: aa.apres })] : [
                 creer('span', { classe: 'w-fil__avant' }, [creer('span', { classe: 'w-fil__etiq', texte: 'Avant' }), valeurFil(e, e.de, aa.avant)]),
                 creer('span', { classe: 'w-fil__apres' }, [creer('span', { classe: 'w-fil__etiq', texte: 'Après' }), valeurFil(e, e.a, aa.apres)])
             ]) : null,
@@ -3211,7 +3416,7 @@ function majNouveautes() {
         return;
     }
     var depuis = 'depuis le ' + dateHeure(etat.vuDepuis);
-    var texte = nbre(n, 'nouveauté', 'nouveautés');
+    var texte = nbre(n, 'mouvement non vu', 'mouvements non vus');
     z.appendChild(bouton(texte, etat.nouveautesSeules ? null : 'secondaire', 'notification-3-line', function () {
         etat.nouveautesSeules = !etat.nouveautesSeules;
         afficherVue(vueJournal(), true);
@@ -3219,9 +3424,9 @@ function majNouveautes() {
         if (b) {
             b.focus();
         }
-        annoncer(etat.nouveautesSeules ? 'Seuls les nouveaux mouvements sont affichés.' : 'Tous les mouvements sont affichés.');
+        annoncer(etat.nouveautesSeules ? 'Seuls les mouvements non vus sont affichés.' : 'Tous les mouvements sont affichés.');
     }, { petit: true, id: 'tNouvBtn', classe: 'w-infobulle', aria: texte + ' ' + depuis + (etat.nouveautesSeules ? ' : seuls ces mouvements sont affichés. Revoir tout' : '. N\'afficher qu\'eux'),
-        attrs: { 'aria-pressed': etat.nouveautesSeules ? 'true' : 'false', 'data-infobulle': 'Nouveaux ' + depuis } }));
+        attrs: { 'aria-pressed': etat.nouveautesSeules ? 'true' : 'false', 'data-infobulle': 'Non vus, arrivés ' + depuis } }));
     z.appendChild(bouton('Tout marquer comme vu', 'discret', 'check-line', function () {
         etat.vuDepuis = Date.now();
         etat.nouveautesSeules = false;
