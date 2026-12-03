@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitVéhicules
-  Version : 1.4.4 - 02/12/2026
+  Version : 1.4.5 - 03/12/2026
   Description : trajets en voiture de service du poste : demande, affectation d'un chauffeur et d'un véhicule, suivi de course, planning et parc.
 -->
 <head>
@@ -765,7 +765,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.4.4';
+var VERSION_WIDGET = '1.4.5';
 var ID_TRAITEMENT = 'TRAITEMENT_WUITVEHICULES', TITRE_TRAITEMENT = '🔑 TRAITEMENT WUITVÉHICULES ⚡', NOM_PAGE_TRAITEMENT = '📥 🚙 Traiter les trajets';
 var SCENES_GESTION_SEULES = ['traiter', 'planning', 'trajets', 'echeances', 'stats'];
 var SCENES_TRAITEMENT = ["traiter", "planning", "trajets", "echeances", "stats", "vehicules", "chauffeurs"];
@@ -783,13 +783,14 @@ var FUSEAU_DEFAUT = 'Europe/Paris';
 var ID_OWNER = 'ADMIN_ONLY', ID_OWNER_ANCIEN = 'OWNER_ONLY', TITRE_OWNER = '❌ ADMIN ONLY ⚡';
 var CLE_AIDE = 'wuitvehicules:aide';
 var ROLES_BILLETS = ['Agent', 'Valideur', 'Gestionnaire billets'];
-var ROLES = ['Agent', 'Chef de service', 'Gestionnaire trajets'];
+var ROLES = ['Agent', 'Suivi du service', 'Gestionnaire trajets'];
 var ROLE_GESTION = 'Gestionnaire trajets';
-var ROLE_CHEF = 'Chef de service';
-var LIBELLES_ROLES = { 'Agent': 'Demander', 'Chef de service': 'Suivre les demandes de mon service', 'Gestionnaire trajets': 'Traiter les demandes' };
-var AIDES_ROLES = { 'Agent': 'pour soi ou pour un collègue', 'Chef de service': 'voit les trajets des personnes de son service', 'Gestionnaire trajets': 'affecte chauffeurs et véhicules' };
+var ROLE_CHEF = 'Suivi du service';
+var LIBELLES_ROLES = { 'Agent': 'Demander', 'Suivi du service': 'Suivre les demandes de mon service', 'Gestionnaire trajets': 'Traiter les demandes' };
+var AIDES_ROLES = { 'Agent': 'pour soi ou pour un collègue', 'Suivi du service': 'voit les trajets des personnes de son service', 'Gestionnaire trajets': 'affecte chauffeurs et véhicules' };
 function libelleRole(r) { return LIBELLES_ROLES[r] || r; }
 function codeRole(v) {
+    v = valeurRenommee('ROLE_VEHICULES', v);
     if (ROLES.indexOf(v) !== -1) {
         return v;
     }
@@ -862,7 +863,7 @@ function colonnesTables(ids) {
             { id: 'EMAIL', type: 'Text', label: 'ADRESSE E-MAIL PROFESSIONNELLE', description: 'Adresse avec laquelle la personne se connecte au document.' },
             { id: 'SERVICE', type: 'Choice', label: 'SERVICE', widgetOptions: { choices: [] }, description: 'Service de la personne.' },
             { id: 'ROLE', type: 'Choice', label: 'RÔLE', widgetOptions: { choices: ROLES_BILLETS }, description: 'Rôle dans les demandes de déplacement.' },
-            { id: 'ROLE_VEHICULES', type: 'Choice', label: 'RÔLE VÉHICULES', widgetOptions: { choices: ROLES }, description: 'Agent (demander), Chef de service (suivre les demandes de son service) ou Gestionnaire trajets (traiter les demandes), dans WuitVéhicules.' },
+            { id: 'ROLE_VEHICULES', type: 'Choice', label: 'RÔLE VÉHICULES', widgetOptions: { choices: ROLES }, description: 'Agent (demander), Suivi du service (suivre les demandes de son service) ou Gestionnaire trajets (traiter les demandes), dans WuitVéhicules.' },
             { id: 'FONCTION', type: 'Text', label: 'FONCTION', description: 'Fonction, pour information.' },
             { id: 'TELEPHONE', type: 'Text', label: 'TÉLÉPHONE', description: 'Téléphone professionnel.' },
             { id: 'INACTIF', type: 'Bool', label: 'INACTIF', description: 'Coché : la personne ne peut plus rien demander.' },
@@ -3153,6 +3154,129 @@ async function nettoyerEmailsDocument(tablesEnPlus) {
         etat.nettoyageEmailsEnCours = false;
     }
 }
+/* Valeurs renommées. Un rôle se nomme par ce que la personne fait, jamais
+   par un titre de poste : dans un poste, ce n'est pas forcément le chef de
+   service qui valide. Les anciennes valeurs déjà enregistrées dans les
+   tables Wuit (identifiant terminé par « _ ») sont remplacées à l'ouverture
+   par un propriétaire, sans rien demander : valeurs des cellules, et liste
+   des choix de la colonne quand la structure n'est pas verrouillée. Seule
+   une valeur identique à l'ancienne est touchée. */
+var VALEURS_RENOMMEES = {
+    ROLE_ACHATS: { 'Chef de service': 'Valideur' },
+    ROLE_VEHICULES: { 'Chef de service': 'Suivi du service' },
+    JE_SUIS: { 'Chef de service ou adjoint': 'Valideur de mon service' },
+    STATUT: { 'À valider par le chef de service': 'À valider par le service' }
+};
+function valeurRenommee(col, v) {
+    var m = VALEURS_RENOMMEES[col];
+    return m && typeof v === 'string' && Object.prototype.hasOwnProperty.call(m, v) ? m[v] : v;
+}
+function choixRenommes(opts, m) {
+    var o = Object.assign({}, opts);
+    var change = false;
+    if (Array.isArray(o.choices)) {
+        var vus = [];
+        o.choices = o.choices.map(function (c) {
+            if (Object.prototype.hasOwnProperty.call(m, c)) {
+                change = true;
+                return m[c];
+            }
+            return c;
+        }).filter(function (c) {
+            if (vus.indexOf(c) !== -1) {
+                return false;
+            }
+            vus.push(c);
+            return true;
+        });
+    }
+    if (o.choiceOptions && typeof o.choiceOptions === 'object') {
+        var co = Object.assign({}, o.choiceOptions);
+        Object.keys(m).forEach(function (a) {
+            if (Object.prototype.hasOwnProperty.call(co, a)) {
+                if (!co[m[a]]) {
+                    co[m[a]] = co[a];
+                }
+                delete co[a];
+                change = true;
+            }
+        });
+        o.choiceOptions = co;
+    }
+    return change ? o : null;
+}
+async function renommerValeursDocument() {
+    if (etat.renommageValeursEnCours) {
+        return false;
+    }
+    etat.renommageValeursEnCours = true;
+    var touche = false;
+    try {
+        var tb = await lireTable('_grist_Tables');
+        var cl = await lireTable('_grist_Tables_column');
+        var tables = {};
+        for (var i = 0; i < tb.id.length; i++) {
+            if (/_$/.test(String(tb.tableId[i])) && !(tb.summarySourceTable && tb.summarySourceTable[i])) {
+                tables[tb.id[i]] = tb.tableId[i];
+            }
+        }
+        for (var j = 0; j < cl.id.length; j++) {
+            var t = tables[cl.parentId[j]];
+            var col = String(cl.colId[j] || '');
+            var m = VALEURS_RENOMMEES[col];
+            if (!t || !m || cl.isFormula[j]) {
+                continue;
+            }
+            var opts = null;
+            try {
+                opts = choixRenommes(JSON.parse(cl.widgetOptions[j] || '{}'), m);
+            }
+            catch (eO) {
+                opts = null;
+            }
+            if (opts) {
+                try {
+                    await agir([['ModifyColumn', t, col, { widgetOptions: JSON.stringify(opts) }]]);
+                    touche = true;
+                }
+                catch (eS) {
+                    logSecurite('INFO', 'Choix non renommés sur ' + t + '.' + col + ' (structure verrouillée ou droits insuffisants)', eS);
+                }
+            }
+            try {
+                var d = await lireTable(t);
+                var ids = [];
+                var vals = [];
+                (d.id || []).forEach(function (id, x) {
+                    var v = d[col] ? d[col][x] : null;
+                    var n = valeurRenommee(col, v);
+                    if (n !== v) {
+                        ids.push(id);
+                        vals.push(n);
+                    }
+                });
+                if (ids.length) {
+                    var maj = {};
+                    maj[col] = vals;
+                    await agir([['BulkUpdateRecord', t, ids, maj]]);
+                    touche = true;
+                    logSecurite('INFO', 'Valeurs renommées : ' + ids.length + ' dans ' + t + '.' + col);
+                }
+            }
+            catch (eV) {
+                logSecurite('INFO', 'Valeurs non renommées dans ' + t + '.' + col, eV);
+            }
+        }
+        return touche;
+    }
+    catch (e) {
+        logSecurite('INFO', 'Renommage des valeurs non fait', e);
+        return false;
+    }
+    finally {
+        etat.renommageValeursEnCours = false;
+    }
+}
 
 var _panneau = { retour: null, surFermeture: null, echap: null };
 function ouvrirPanneau(o) {
@@ -5113,7 +5237,7 @@ function vueChauffeurs(main) {
     })));
 }
 function rappelPartage(adresses, quoi) {
-    toast(quoi + ' Pour ' + (adresses.length > 1 ? 'leur' : 'lui') + ' ouvrir le document, ajoutez ' + (adresses.length > 1 ? 'ces adresses' : 'son adresse') + ' dans « Partager », « Gérer les utilisateurs », avec le rôle Éditeur, puis prévenez ' + (adresses.length > 1 ? 'ces personnes' : 'la personne') + ' vous-même : Diplotable n\'envoie aucun message.',
+    toast(quoi + ' Pour ' + (adresses.length > 1 ? 'leur' : 'lui') + ' ouvrir le document, ajoutez ' + (adresses.length > 1 ? 'ces adresses' : 'son adresse') + ' dans « Partager », « Gérer les utilisateurs », avec le rôle Éditeur, puis prévenez ' + (adresses.length > 1 ? 'ces personnes' : 'la personne') + ' vous-même : aucun message n\'est envoyé automatiquement.',
         { type: 'info', duree: 20000, action: { libelle: adresses.length > 1 ? 'Copier les adresses' : 'Copier l\'adresse', icone: 'file-copy-line', id: 'wCopierAdr', fn: function () { return copierTexte(adresses.join(', '), null, adresses.length > 1 ? 'Adresses copiées.' : 'Adresse copiée.'); } } });
 }
 function champLangues(id, choisies) {
@@ -6162,8 +6286,17 @@ async function lirePages() {
     var admin = vueDeCetteConsole(d);
     return { utilisateurs: u, traitement: t, formulaires: f, admin: admin, nomAdmin: admin ? noms[admin] || '' : '', adminCachee: admin ? vueProtegee(d, admin) : false };
 }
+/* Formulaire commun. Un document qui réunit plusieurs services a un seul
+   formulaire de demande d'accès, tenu par sa page de paramétrage générale
+   (table DEMANDES_D_ACCES_) : le service n'en crée pas un de plus. */
+function formulaireCommun() { return !!(etat.meta && etat.meta.tables && etat.meta.tables['DEMANDES_D_ACCES_']); }
+function sectionFormulaireCommun() {
+    return creer('section', { classe: 'w-section', attrs: { 'aria-labelledby': 'aSecForm' } }, [
+        creer('h3', { classe: 'w-c3__titre', id: 'aSecForm', texte: '1. Les demandes d\'accès', attrs: { tabindex: '-1' } }),
+        alerte('info', null, 'Ce document a un formulaire de demande d\'accès commun à tous les services. Les demandes arrivent dans la page de paramétrage générale du document, où chaque personne reçoit aussi son rôle dans ce service. Pas de formulaire à créer ici.')]);
+}
 function vuePublier(main) {
-    main.appendChild(creer('p', { classe: 'w-texte wb-hors-section', texte: 'Trois pages à créer dans le document : le formulaire de demande d\'accès, dont vous donnez le lien aux agents, la page des gestionnaires trajets, et la page où chacun demande ses trajets et où les chauffeurs suivent leurs courses.' }));
+    main.appendChild(creer('p', { classe: 'w-texte wb-hors-section', texte: (formulaireCommun() ? 'Deux pages à créer dans le document : ' : 'Trois pages à créer dans le document : le formulaire de demande d\'accès, dont vous donnez le lien aux agents, ') + 'la page des gestionnaires trajets, et la page où chacun demande ses trajets et où les chauffeurs suivent leurs courses.' }));
     var zone = creer('div', { classe: 'wb-hors-section', id: 'gPagesZone', attrs: { 'aria-live': 'polite' } }, [creer('p', { classe: 'w-mention', texte: 'Lecture des pages…' })]);
     main.appendChild(zone);
     relayer(remplirPublier(zone), 'Lecture des pages');
@@ -6201,7 +6334,7 @@ async function remplirPublier(zone) {
         }, desactive: !accesComplet() })]);
     if (info.formulaires.length) {
         s1.appendChild(creer('ul', { classe: 'w-pages-liste' }, info.formulaires.map(function (x, k) {
-            return lignePage(x, k, 'Formulaire Grist', 'aFormSuppr', zone, [creer('span', { classe: 'fr-badge fr-badge--sm ' + (x.publie ? 'fr-badge--success' : 'fr-badge--warning'), texte: x.publie ? 'Publié' : 'À publier' })]);
+            return lignePage(x, k, 'Formulaire', 'aFormSuppr', zone, [creer('span', { classe: 'fr-badge fr-badge--sm ' + (x.publie ? 'fr-badge--success' : 'fr-badge--warning'), texte: x.publie ? 'Publié' : 'À publier' })]);
         })));
         s1.appendChild(creer('ol', { classe: 'bi-pas' }, [
             'Ouvrez la page « ' + (info.formulaires[0].nom || NOM_PAGE_FORMULAIRE) + ' » dans la liste des pages.',
@@ -6213,6 +6346,9 @@ async function remplirPublier(zone) {
     }
     else if (accesComplet()) {
         s1.appendChild(bouton('Créer le formulaire « ' + NOM_PAGE_FORMULAIRE + ' »', null, 'file-add-line', function () { return creerFormulaire(zone); }, { petit: true, id: 'aCreerForm' }));
+    }
+    if (formulaireCommun() && !info.formulaires.length) {
+        s1 = sectionFormulaireCommun();
     }
     zone.appendChild(s1);
     var s2 = creer('section', { classe: 'w-section', attrs: { 'aria-labelledby': 'aSecConsult' } }, [creer('h3', { classe: 'w-c3__titre', id: 'aSecConsult', texte: '2. La page des demandeurs', attrs: { tabindex: '-1' } }),
@@ -6550,7 +6686,7 @@ var AIDE = {
     avant: [
         'Le widget a besoin de l\'accès complet au document.',
         'Vous êtes reconnu par l\'adresse avec laquelle vous vous connectez.',
-        'Les agents demandent leur accès par le formulaire ; le gestionnaire l\'accepte, leur ouvre le document dans « Partager » et les prévient lui-même.'
+        'Les agents demandent leur accès par le formulaire ; un administrateur du document l\'accepte, leur ouvre le document dans « Partager » et les prévient lui-même.'
     ],
     etapes: {
         'Demander un trajet': { titre: 'cinq étapes', points: ['Destination d\'abord : lieux du poste et adresses récentes en un clic.', '« Dès que possible » ou « Planifier » ; un retour en une case.'] },
@@ -6559,7 +6695,7 @@ var AIDE = {
         'Installer': { titre: 'les listes et les réglages', points: ['Le widget crée ses listes dans le document et reprend la liste des personnes du poste.'] },
         'La demande': { titre: 'ce que l\'agent peut demander', points: ['Délai minimum, sans chauffeur, étapes, motif obligatoire.', 'Les lieux du poste proposés en un clic.'] },
         'Le parc et le suivi': { titre: 'les options du poste', points: ['Suivi de course, kilométrage, avis, regroupements.', 'Échéances et motifs d\'indisponibilité.'] },
-        'Publier': { titre: 'le formulaire et la page', points: ['Créez le formulaire de demande d\'accès, publiez-le et donnez son lien.', 'Publiez la page des agents, puis réglez les droits.'] }
+        'Publier': { titre: 'le formulaire et la page', points: ['Le formulaire de demande d\'accès, sauf si le document en a un commun à tous les services : publiez-le et donnez son lien.', 'Publiez la page des agents, puis réglez les droits.'] }
     },
     questions: [
         { q: 'Qui voit mes trajets ?', r: 'Vous, la personne pour qui vous demandez, le chauffeur affecté, les gestionnaires et, une fois les droits du document réglés, la personne qui suit les demandes de votre service et les collègues de votre service. Si votre chauffeur est absent, les autres chauffeurs voient le trajet pour le reprendre.' },
@@ -6567,7 +6703,7 @@ var AIDE = {
         { q: 'Puis-je modifier ma demande ?', r: 'Oui, tant qu\'elle n\'est pas prise en charge. Ensuite, annulez-la et refaites-en une, ou appelez le gestionnaire.' },
         { q: 'Mon trajet est dans moins de deux heures', r: 'Le délai minimum est fixé par le poste. Pour un trajet plus proche, appelez directement le gestionnaire des trajets.' },
         { q: 'Que veut dire « Regroupement » ?', r: 'Deux demandes vers la même destination à quelques minutes d\'écart peuvent partager le même chauffeur et le même véhicule.' },
-        { q: 'Je ne trouve pas la page des trajets', r: 'Demandez votre accès avec le formulaire que vous a transmis le gestionnaire. Une fois votre demande acceptée, le gestionnaire vous ouvre le document et vous prévient lui-même.' }
+        { q: 'Je ne trouve pas la page des trajets', r: 'Demandez votre accès avec le formulaire de demande d\'accès qui vous a été transmis. Une fois votre demande acceptée, un administrateur vous ouvre le document et vous prévient lui-même.' }
     ]
 };
 var ETAPES_ADMIN = ['Installer', 'La demande', 'Le parc et le suivi', 'Publier'];
@@ -6611,7 +6747,7 @@ function dessiner(focusId) {
     var defil = [racine, racine.querySelector('.w-acc__scene'), racine.querySelector('.w-acc__menu')].map(function (n) { return n ? n.scrollTop : 0; });
     vider(racine);
     if (etat.vue === 'acces') {
-        racine.appendChild(alerte('warning', 'Le widget n\'a pas accès au document', 'Dans le panneau de droite de Grist, donnez au widget l\'accès complet au document.', { role: 'status' }));
+        racine.appendChild(alerte('warning', 'Le widget n\'a pas accès au document', 'Dans le panneau de droite, donnez au widget l\'accès complet au document.', { role: 'status' }));
     }
     else if (etat.vue === 'echec') {
         racine.appendChild(alerte('error', 'Le chargement n\'a pas abouti', 'Rechargez la page. Si le problème continue, prévenez la personne qui gère ce document.', { role: 'alert', enfants: [bouton('Réessayer', 'secondaire', 'refresh-line', function () { return initialiser(); }, { id: 'eReessayer', petit: true })] }));
@@ -6659,6 +6795,10 @@ async function chargerTout() {
     }
     await determinerDroits();
     if (etat.peutParametrer && await nettoyerEmailsDocument()) {
+        await chargerMeta();
+        resoudreTables();
+    }
+    if (etat.peutParametrer && await renommerValeursDocument()) {
         await chargerMeta();
         resoudreTables();
     }
@@ -6957,7 +7097,7 @@ function guideDroitsDg(o) {
         { titre: 'Ouvrir le partage', texte: 'Bouton « Partager », en haut à droite du document, puis « Gérer les utilisateurs ».' },
         { titre: 'Ajouter les personnes', texte: 'Saisissez l\'adresse e-mail professionnelle de chaque personne, une par une ou plusieurs à la suite.' },
         { titre: 'Choisir le rôle', texte: 'À côté de chaque personne, choisissez Propriétaire, Éditeur ou Lecteur (voir la partie ' + nRol + ').' },
-        { titre: 'Confirmer', texte: 'Cliquez sur « Confirmer ». Diplotable n\'envoie aucun message : prévenez vous-même chaque personne et donnez-lui le lien du document.' + (o.confirmerPlus ? ' ' + o.confirmerPlus : '') },
+        { titre: 'Confirmer', texte: 'Cliquez sur « Confirmer ». Aucun message n\'est envoyé automatiquement : prévenez vous-même chaque personne et donnez-lui le lien du document.' + (o.confirmerPlus ? ' ' + o.confirmerPlus : '') },
         { titre: 'Garder l\'accès public désactivé', texte: 'Dans la même fenêtre, l\'accès public doit rester désactivé : seules les personnes invitées entrent dans le document.' }
     ].map(function (x, k) { return sousEtape(x, k); }));
     var roles = creer('table', { classe: 's-roles' }, [
@@ -6996,7 +7136,7 @@ function guideDroitsDg(o) {
         ['Un éditeur voit encore la page Admin', 'Vérifiez que vous avez cliqué sur « Enregistrer » (étape « Enregistrer » de la partie ' + nReg + '), puis que la ligne « Tous les autres » de la table ' + owner + ' est entièrement en rouge barré.'],
         ['Un éditeur ne peut plus saisir', 'Une ligne « Tous les autres » refuse trop. Sur les tables de données, laissez « Tous les autres » sans réglage, sauf si vous voulez la lecture seule.'],
         ['J\'ai quitté les Permissions avancées sans enregistrer', 'Les règles posées sont perdues. Reprenez la partie ' + nReg + ', puis cliquez sur « Enregistrer » avant de quitter la page.'],
-        o.sansInviter ? null : ['Une personne ajoutée n\'arrive pas à ouvrir le document', 'Vérifiez son adresse dans « Partager », « Gérer les utilisateurs ». Diplotable ne la prévient pas : envoyez-lui vous-même le lien du document.']
+        o.sansInviter ? null : ['Une personne ajoutée n\'arrive pas à ouvrir le document', 'Vérifiez son adresse dans « Partager », « Gérer les utilisateurs ». Elle n\'est pas prévenue automatiquement : envoyez-lui vous-même le lien du document.']
     ]).filter(Boolean).map(function (q) { return creer('details', { classe: 's-dg__q' }, [creer('summary', { texte: q[0] }), creer('p', { classe: 's-droits__texte', texte: q[1] })]); }));
     return creer('div', { classe: 'w-general s-droits-page s-dg' + (o.classe ? ' ' + o.classe : '') }, [
         creer('div', { classe: 's-droits__entete s-dg__entete' }, [creer('p', { classe: 's-dg__intro', texte: 'Marche à suivre pour ouvrir le document aux bonnes personnes, avec les bons droits.' }),
@@ -7079,7 +7219,7 @@ function blocDroits() {
         { titre: 'Les indisponibilités', texte: 'Le chauffeur gère les siennes. Les autres chauffeurs voient qui est absent, quand, et le motif choisi dans la liste, pour se dépanner ; jamais le détail. Les agents ne voient rien.', modele: modeleAcl(nomT('indispos', 'des indisponibilités'), [
             { colonnes: 'DETAIL', regles: [proprio, gestionCol, { condition: sonChauffeur + ' or newRec.EMAIL_CHAUFFEUR == user.Email', droits: { R: true, U: true } }, { droits: rien }] },
             { colonnes: 'Toutes', regles: [proprio, gestion, { condition: sonChauffeur + ' or newRec.EMAIL_CHAUFFEUR == user.Email', droits: tout(true) }, { condition: chauffeur, droits: { R: true, U: false, C: false, D: false } }, { droits: tout(false) }] }], 'aAclI') },
-        { titre: 'Les demandes d\'accès', texte: 'Seuls les propriétaires les lisent. Le formulaire publié fonctionne quand même : Grist lui pose ses propres règles, qui permettent seulement de créer une réponse.', modele: modeleAcl(nomT('acces', 'des demandes d\'accès'), [{ colonnes: 'Toutes', regles: [proprio, { droits: tout(false) }] }], 'aAclQ') },
+        { titre: 'Les demandes d\'accès', texte: 'Seuls les propriétaires les lisent. Le formulaire publié fonctionne quand même : il reçoit ses propres règles, qui permettent seulement de créer une réponse.', modele: modeleAcl(nomT('acces', 'des demandes d\'accès'), [{ colonnes: 'Toutes', regles: [proprio, { droits: tout(false) }] }], 'aAclQ') },
         { titre: 'Enregistrer', texte: 'Cliquez sur le bouton « Enregistrer », en haut à gauche des Permissions avancées. Il devient gris et affiche « Enregistré » : c\'est le seul signe que vos règles sont prises en compte. Si vous quittez la page avant, toutes les règles posées sont perdues, sans avertissement.', modele: creer('p', { classe: 's-acl__enregistrer' }, [creer('span', { classe: 's-acl__btn', texte: 'Enregistrer' }), ' devient ', creer('span', { classe: 's-acl__btn s-acl__btn--fait', texte: 'Enregistré' })]) },
         { titre: 'Vérifier' }
     ];
