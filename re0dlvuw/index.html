@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitBillets
-  Version : 1.2.6 - 03/12/2026
+  Version : 1.2.7 - 03/12/2026
   Description : demandes de déplacement du poste, du profil voyageur aux billets émis, avec circuit de validation conditionnel.
 -->
 <head>
@@ -665,7 +665,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.6';
+var VERSION_WIDGET = '1.2.7';
 var ID_TRAITEMENT = 'TRAITEMENT_WUITBILLETS', TITRE_TRAITEMENT = '🔑 TRAITEMENT WUITBILLETS ⚡', NOM_PAGE_TRAITEMENT = '📥 ✈️ Traiter les billets';
 var SCENES_GESTION_SEULES = ['traiter', 'toutes', 'stats'];
 var SCENES_TRAITEMENT = ["traiter", "toutes", "stats"];
@@ -687,7 +687,21 @@ var ROLES = ['Agent', 'Valideur', 'Gestionnaire billets'];
 var ROLE_GESTION = 'Gestionnaire billets';
 var ROLE_VALIDEUR = 'Valideur';
 var LIBELLES_ROLES = { 'Agent': 'Demander', 'Valideur': 'Valider les demandes de mon service', 'Gestionnaire billets': 'Traiter les demandes' };
+var AIDE_ROLES_SIMPLES = 'Un seul rôle est enregistré tant que la liste des personnes n\'est pas mise à jour : un propriétaire doit ouvrir la structure du document, puis recharger cette page. Si plusieurs cases sont cochées, la dernière est retenue.';
+var AIDE_CUMUL_ROLES = 'Toute personne active peut faire ses propres demandes. Cochez seulement ce qu\'elle fait en plus : plusieurs cases possibles.';
 function libelleRole(r) { return LIBELLES_ROLES[r] || r; }
+function codesRoles(v) {
+    var r = [];
+    rolesEnListe('ROLE', v).forEach(function (x) {
+        x = codeRole(x);
+        if (x !== ROLE_DE_BASE && r.indexOf(x) === -1) {
+            r.push(x);
+        }
+    });
+    return r;
+}
+function aRole(p, r) { return !!p && Array.isArray(p.roles) && p.roles.indexOf(r) !== -1; }
+function libelleRoles(p) { return p && p.roles && p.roles.length ? p.roles.map(libelleRole).join(', ') : libelleRole(ROLE_DE_BASE); }
 function codeRole(v) {
     if (ROLES.indexOf(v) !== -1) {
         return v;
@@ -760,7 +774,7 @@ function colonnesTables(ids) {
             { id: 'NOM', type: 'Text', label: 'NOM', description: 'Nom de famille de la personne.' },
             { id: 'EMAIL', type: 'Text', label: 'ADRESSE', description: 'Adresse avec laquelle la personne se connecte au document.' },
             { id: 'SERVICE', type: 'Choice', label: 'SERVICE', widgetOptions: { choices: [] }, description: 'Service de la personne : il désigne son valideur.' },
-            { id: 'ROLE', type: 'Choice', label: 'RÔLE', widgetOptions: { choices: ROLES }, description: 'Agent (demander), Valideur (valider les demandes de son service) ou Gestionnaire billets (traiter les demandes).' },
+            { id: 'ROLE', type: 'ChoiceList', label: 'RÔLE', widgetOptions: { choices: COLONNES_ROLES.ROLE }, description: 'Rôles en plus de faire ses propres demandes de déplacement : Valideur (valider les demandes de son service), Gestionnaire billets (traiter les demandes). Plusieurs possibles, vide pour faire seulement ses demandes.' },
             { id: 'FONCTION', type: 'Text', label: 'FONCTION', description: 'Fonction, pour information.' },
             { id: 'GRADE', type: 'Text', label: 'GRADE', description: 'Grade, pour information.' },
             { id: 'TELEPHONE', type: 'Text', label: 'TÉLÉPHONE', description: 'Téléphone professionnel.' },
@@ -1082,7 +1096,7 @@ function lirePersonnes(d) {
     return (d.id || []).map(function (id, i) {
         var role = colonneDe(d, 'ROLE', i);
         return { id: id, prenom: texteBorne(colonneDe(d, 'PRENOM', i), 80), nom: texteBorne(colonneDe(d, 'NOM', i), 80), email: texteBorne(colonneDe(d, 'EMAIL', i), 200).toLowerCase(),
-            service: texteBorne(colonneDe(d, 'SERVICE', i), 80), role: codeRole(role),
+            service: texteBorne(colonneDe(d, 'SERVICE', i), 80), roles: codesRoles(role),
             fonction: texteBorne(colonneDe(d, 'FONCTION', i), 120), grade: texteBorne(colonneDe(d, 'GRADE', i), 80), telephone: texteBorne(colonneDe(d, 'TELEPHONE', i), 40),
             actif: colonneDe(d, 'INACTIF', i) !== true, autresPrenoms: texteBorne(colonneDe(d, 'AUTRES_PRENOMS', i), 120), naissance: jourDeSec(colonneDe(d, 'NAISSANCE', i)),
             omPermanent: colonneDe(d, 'OM_PERMANENT', i) === true, omFin: jourDeSec(colonneDe(d, 'OM_FIN', i)), profilFait: colonneDe(d, 'PROFIL_FAIT', i) === true,
@@ -1215,8 +1229,8 @@ function nomListe(p) {
     var n = [String(p.nom || '').toUpperCase(), p.prenom].filter(Boolean).join(' ');
     return n || p.email || 'Personne sans nom';
 }
-function estGestionnaire() { return !!etat.moi && etat.moi.role === ROLE_GESTION && etat.moi.actif; }
-function estValideur() { return !!etat.moi && etat.moi.role === ROLE_VALIDEUR && etat.moi.actif; }
+function estGestionnaire() { return !!etat.moi && aRole(etat.moi, ROLE_GESTION) && etat.moi.actif; }
+function estValideur() { return !!etat.moi && aRole(etat.moi, ROLE_VALIDEUR) && etat.moi.actif; }
 function nomDepuisAdresse(email) {
     var local = String(email || '').split('@')[0].replace(/-ext$/i, '');
     var morceaux = local.split(/[._]/).filter(Boolean);
@@ -1302,7 +1316,7 @@ async function reconnaitre() {
         var n = nomDepuisAdresse(email);
         var champs = { EMAIL: email, PRENOM: n.prenom, NOM: n.nom, CONNEXION: cx };
         await agir([['UpdateRecord', etat.t.personnes, nouvel, champs]]);
-        etat.moi = Object.assign(ligne, { email: email, prenom: n.prenom, nom: n.nom, role: 'Agent', actif: true, connexion: cx });
+        etat.moi = Object.assign(ligne, { email: email, prenom: n.prenom, nom: n.nom, roles: [], actif: true, connexion: cx });
     }
     etat.personnes = etat.personnes.filter(function (p) { return p.id !== etat.moi.id; }).concat([etat.moi]);
     try {
@@ -1585,7 +1599,7 @@ function serviceDe(dem) { var v = personneParId(dem.VOYAGEUR); return v ? v.serv
 function aValiderParMoi(dem) { return estValideur() && dem.STATUT === ST.valider && !!etat.moi.service && serviceDe(dem) === etat.moi.service; }
 function valideursDe(dem) {
     var s = serviceDe(dem);
-    return etat.personnes.filter(function (p) { return p.role === ROLE_VALIDEUR && p.actif && s && p.service === s; });
+    return etat.personnes.filter(function (p) { return aRole(p, ROLE_VALIDEUR) && p.actif && s && p.service === s; });
 }
 function peutModifier(dem) {
     if (!concerneMoi(dem)) {
@@ -2932,6 +2946,10 @@ var VALEURS_RENOMMEES = {
 };
 function valeurRenommee(col, v) {
     var m = VALEURS_RENOMMEES[col];
+    if (m && Array.isArray(v) && v[0] === 'L') {
+        var l = v.map(function (x, i) { return i && typeof x === 'string' && Object.prototype.hasOwnProperty.call(m, x) ? m[x] : x; });
+        return l.some(function (x, i) { return x !== v[i]; }) ? l : v;
+    }
     return m && typeof v === 'string' && Object.prototype.hasOwnProperty.call(m, v) ? m[v] : v;
 }
 function choixRenommes(opts, m) {
@@ -3038,6 +3056,113 @@ async function renommerValeursDocument() {
     }
     finally {
         etat.renommageValeursEnCours = false;
+    }
+}
+
+/* Rôles cumulables. Une personne peut avoir plusieurs rôles dans un même
+   outil, par exemple valider pour son service et traiter : les colonnes de
+   rôle sont des listes de choix. Faire ses propres demandes n'est pas un
+   rôle à cocher, toute personne active le peut. Une colonne encore en choix
+   simple est convertie à l'ouverture par un propriétaire, valeurs comprises,
+   en une seule action ; « Agent » n'y figure plus. */
+var COLONNES_ROLES = {
+    ROLE: ['Valideur', 'Gestionnaire billets'],
+    ROLE_ACHATS: ['Valideur', 'Gestionnaire achats', 'Gestionnaire hors catalogue'],
+    ROLE_VEHICULES: ['Suivi du service', 'Gestionnaire trajets']
+};
+var ROLE_DE_BASE = 'Agent';
+function listeValeurs(v) {
+    if (v === null || v === undefined || v === '') {
+        return [];
+    }
+    if (Array.isArray(v)) {
+        return v[0] === 'L' ? v.slice(1) : v.slice();
+    }
+    return [v];
+}
+function rolesEnListe(col, v) {
+    var r = [];
+    listeValeurs(v).forEach(function (x) {
+        x = valeurRenommee(col, x);
+        if (typeof x === 'string' && x && x !== ROLE_DE_BASE && r.indexOf(x) === -1) {
+            r.push(x);
+        }
+    });
+    return r;
+}
+function celluleRoles(roles) { return ['L'].concat((roles || []).filter(function (x) { return x && x !== ROLE_DE_BASE; })); }
+function colonneRolesSimple(tid, col) {
+    var info = tid ? infoColonne(tid, col) : null;
+    return !!info && String(info.type) === 'Choice';
+}
+function valeurRolesPour(tid, col, roles) {
+    var l = (roles || []).filter(function (x) { return x && x !== ROLE_DE_BASE; });
+    return colonneRolesSimple(tid, col) ? (l[l.length - 1] || ROLE_DE_BASE) : celluleRoles(l);
+}
+async function rolesEnListesDocument() {
+    if (etat.rolesEnListesEnCours) {
+        return false;
+    }
+    etat.rolesEnListesEnCours = true;
+    var touche = false;
+    try {
+        var tb = await lireTable('_grist_Tables');
+        var cl = await lireTable('_grist_Tables_column');
+        var tables = {};
+        for (var i = 0; i < tb.id.length; i++) {
+            if (/^PERSONNES/.test(String(tb.tableId[i])) && /_$/.test(String(tb.tableId[i])) && !(tb.summarySourceTable && tb.summarySourceTable[i])) {
+                tables[tb.id[i]] = tb.tableId[i];
+            }
+        }
+        for (var j = 0; j < cl.id.length; j++) {
+            var t = tables[cl.parentId[j]];
+            var col = String(cl.colId[j] || '');
+            if (!t || !COLONNES_ROLES[col] || cl.isFormula[j] || cl.type[j] !== 'Choice') {
+                continue;
+            }
+            var opts = {};
+            try {
+                opts = JSON.parse(cl.widgetOptions[j] || '{}') || {};
+            }
+            catch (eO) {
+                opts = {};
+            }
+            var choix = COLONNES_ROLES[col].slice();
+            (Array.isArray(opts.choices) ? opts.choices : []).forEach(function (c) {
+                c = valeurRenommee(col, c);
+                if (c && c !== ROLE_DE_BASE && choix.indexOf(c) === -1) {
+                    choix.push(c);
+                }
+            });
+            opts.choices = choix;
+            if (opts.choiceOptions && typeof opts.choiceOptions === 'object') {
+                delete opts.choiceOptions[ROLE_DE_BASE];
+            }
+            try {
+                var d = await lireTable(t);
+                var ids = d.id || [];
+                var maj = {};
+                maj[col] = ids.map(function (id, x) { return celluleRoles(rolesEnListe(col, d[col] ? d[col][x] : null)); });
+                var act = [['ModifyColumn', t, col, { type: 'ChoiceList', widgetOptions: JSON.stringify(opts) }]];
+                if (ids.length) {
+                    act.push(['BulkUpdateRecord', t, ids.slice(), maj]);
+                }
+                await agir(act);
+                touche = true;
+                logSecurite('INFO', 'Rôles en liste : ' + t + '.' + col + ' (' + ids.length + ' personnes)');
+            }
+            catch (eC) {
+                logSecurite('INFO', 'Rôles non convertis en liste dans ' + t + '.' + col + ' (structure verrouillée ou droits insuffisants)', eC);
+            }
+        }
+        return touche;
+    }
+    catch (e) {
+        logSecurite('INFO', 'Conversion des rôles non faite', e);
+        return false;
+    }
+    finally {
+        etat.rolesEnListesEnCours = false;
     }
 }
 
@@ -4994,7 +5119,7 @@ function ouvrirTraitement(dem, focus) {
         corps.push(creer('h3', { classe: 'bi-sous-titre', texte: 'Ordre de mission' }), listePieces(dem.ORDRE_MISSION, 'tO', 'ordre-de-mission.pdf'));
     }
     var presta = prestationsPrevues(dem);
-    var gest = liste('tGest', etat.personnes.filter(function (p) { return p.role === ROLE_GESTION && p.actif; }).sort(function (a, b) { return comparerTexte(nomListe(a), nomListe(b)); }).map(function (p) { return { valeur: p.id, libelle: nomListe(p) }; }), dem.GESTIONNAIRE || '', { vide: 'Non attribuée' });
+    var gest = liste('tGest', etat.personnes.filter(function (p) { return aRole(p, ROLE_GESTION) && p.actif; }).sort(function (a, b) { return comparerTexte(nomListe(a), nomListe(b)); }).map(function (p) { return { valeur: p.id, libelle: nomListe(p) }; }), dem.GESTIONNAIRE || '', { vide: 'Non attribuée' });
     var obs = saisie('tObs', dem.OBSERVATION, { multiligne: true, lignes: 2 });
     var total = creer('strong', { id: 'tTotal' });
     var majTotal = function () {
@@ -5291,15 +5416,15 @@ function remplirPersonnes(corps) {
     var q = normaliser(etat.recherchePersonnes);
     var dbl = adressesEnDouble();
     var l = etat.personnes.filter(function (p) { return (etat.ongletPersonnes === 'inactives') === !p.actif; })
-        .filter(function (p) { return !q || normaliser([p.prenom, p.nom, p.email, p.service, p.role].join(' ')).indexOf(q) !== -1; })
+        .filter(function (p) { return !q || normaliser([p.prenom, p.nom, p.email, p.service, libelleRoles(p)].join(' ')).indexOf(q) !== -1; })
         .sort(function (a, b) { return comparerTexte(nomListe(a), nomListe(b)); });
     if (!l.length) {
         corps.appendChild(creer('p', { classe: 'w-texte', texte: 'Aucune personne.' }));
         return;
     }
-    corps.appendChild(tableau(['Nom', 'Adresse', 'Service', 'Rôle', 'Profil voyageur'], l.map(function (p, k) {
+    corps.appendChild(tableau(['Nom', 'Adresse', 'Service', 'Rôles', 'Profil voyageur'], l.map(function (p, k) {
         return ligneTableau([{ noeuds: [boutonLien(nomListe(p), function () { ouvrirFiche(p); }, { id: 'aP' + k })] },
-            dbl[p.email] ? { noeuds: [creer('span', { classe: 'bi-alerte-texte', texte: p.email + ' · en double' })] } : p.email, p.service || '', libelleRole(roleAffiche(p)), p.profilFait ? 'Rempli' : '']);
+            dbl[p.email] ? { noeuds: [creer('span', { classe: 'bi-alerte-texte', texte: p.email + ' · en double' })] } : p.email, p.service || '', libelleRoles(p), p.profilFait ? 'Rempli' : '']);
     }), { legende: 'Personnes du poste' }));
 }
 function optionsServices(courant) {
@@ -5310,16 +5435,21 @@ function optionsServices(courant) {
     return l.sort(comparerTexte).map(function (s) { return { valeur: s, libelle: s }; });
 }
 var AIDES_ROLES = { 'Agent': 'Pour soi ou pour un collègue.', 'Valideur': 'Valide les demandes des voyageurs de son service.', 'Gestionnaire billets': 'Chiffre, réserve et dépose les billets ; voit les profils voyageurs.' };
-function rolesProposes() { return ROLES.slice(); }
-function roleAffiche(p) { return p ? p.role : 'Agent'; }
-function radiosRole(nom, valeur) {
-    return groupeRadios('Rôle', nom, rolesProposes().map(function (r) { return { valeur: r, libelle: libelleRole(r), aide: AIDES_ROLES[r] }; }), valeur, function (v) { etat._role = v; });
+function casesRoles(nom, roles) {
+    roles = Array.isArray(roles) ? roles : [];
+    var options = ROLES.filter(function (r) { return r !== ROLE_DE_BASE; });
+    return creer('fieldset', { classe: 'fr-fieldset wb-fieldset' }, [creer('legend', { classe: 'fr-fieldset__legend', texte: 'Rôles' }), creer('p', { classe: 'w-mention', texte: colonneRolesSimple(etat.t.personnes, 'ROLE') ? AIDE_ROLES_SIMPLES : AIDE_CUMUL_ROLES })]
+        .concat(options.map(function (r, i) { return caseACocher(nom + '_' + i, libelleRole(r), roles.indexOf(r) !== -1, { nom: nom, valeur: r, aide: AIDES_ROLES[r] }); })));
 }
-function roleChoisi(nom, defaut) {
-    var c = document.querySelector('input[name="' + nom + '"]:checked');
-    return c ? c.value : defaut;
+function rolesCoches(nom, defaut) {
+    var cases = document.querySelectorAll('input[name="' + nom + '"]');
+    if (!cases.length) {
+        return celluleRolesPersonne(defaut || []);
+    }
+    return celluleRolesPersonne(Array.prototype.filter.call(cases, function (c) { return c.checked; }).map(function (c) { return c.value; }));
 }
-function champsRole(ui) { return { ROLE: codeRole(ui) }; }
+function rolesReunis(cellule, roles) { return celluleRolesPersonne((roles || []).concat(listeValeurs(cellule)).filter(function (x, i, t) { return t.indexOf(x) === i; })); }
+function celluleRolesPersonne(roles) { return valeurRolesPour(etat.t.personnes, 'ROLE', roles); }
 function rappelPartage(adresses, quoi) {
     toast(quoi + ' Pour ' + (adresses.length > 1 ? 'leur' : 'lui') + ' ouvrir le document, ajoutez ' + (adresses.length > 1 ? 'ces adresses' : 'son adresse') + ' dans « Partager », « Gérer les utilisateurs », avec le rôle Éditeur, puis prévenez ' + (adresses.length > 1 ? 'ces personnes' : 'la personne') + ' vous-même : aucun message n\'est envoyé automatiquement.',
         { type: 'info', duree: 20000, action: { libelle: adresses.length > 1 ? 'Copier les adresses' : 'Copier l\'adresse', icone: 'file-copy-line', id: 'wCopierAdr', fn: function () { return copierTexte(adresses.join(', '), null, adresses.length > 1 ? 'Adresses copiées.' : 'Adresse copiée.'); } } });
@@ -5329,7 +5459,7 @@ function ouvrirAcces(a) {
     var existe = etat.personnes.filter(function (p) { return p.email === a.email; })[0];
     var accepter = async function () {
         var service = srv.value;
-        var role = roleChoisi('acRole', 'Agent');
+        var role = rolesCoches('acRole', existe ? existe.roles : []);
         if (!adresseValide(a.email)) {
             afficherErreur('L\'adresse de cette demande n\'est pas valide : ajoutez la personne à la main avec la bonne adresse.');
             return;
@@ -5339,7 +5469,7 @@ function ouvrirAcces(a) {
             srv.focus();
             return;
         }
-        var champs = Object.assign({ PRENOM: a.prenom, NOM: String(a.nom || '').toUpperCase(), EMAIL: a.email, SERVICE: service, FONCTION: a.fonction, INACTIF: false }, champsRole(role));
+        var champs = Object.assign({ PRENOM: a.prenom, NOM: String(a.nom || '').toUpperCase(), EMAIL: a.email, SERVICE: service, FONCTION: a.fonction, INACTIF: false }, { ROLE: role });
         var act = [existe ? ['UpdateRecord', etat.t.personnes, existe.id, champs] : ['AddRecord', etat.t.personnes, null, champs], ['UpdateRecord', etat.t.acces, a.id, { STATUT: 'Acceptée' }]];
         if (service && cfg().services.indexOf(service) === -1) {
             etat.cfg.services = cfg().services.concat([service]);
@@ -5358,7 +5488,7 @@ function ouvrirAcces(a) {
         corps: [creer('p', { classe: 'w-texte', texte: a.email }),
             a.precisions ? creer('p', { classe: 'w-mention', texte: '« ' + a.precisions + ' »' }) : null,
             existe ? alerte('info', null, 'Cette adresse est déjà dans la liste : sa fiche sera mise à jour.') : null,
-            champ('Service', srv), radiosRole('acRole', 'Agent'),
+            champ('Service', srv), casesRoles('acRole', existe ? existe.roles : []),
             creer('p', { classe: 'w-mention', texte: 'Le prénom et le nom sont repris de l\'adresse. Ensuite, ajoutez la personne dans « Partager » et prévenez-la vous-même ; dans « ' + NOM_PAGE_UTILISATEURS + ' », elle remplit son profil voyageur quand elle voyage elle-même.' })],
         pied: [creer('span', { classe: 'w-pousse' }), bouton('Refuser', 'secondaire', null, function () { refuserAcces(a); }, { id: 'acRefuser' }), bouton('Accepter', null, null, accepter, { id: 'acAccepter', desactive: !accesComplet() })] });
 }
@@ -5377,7 +5507,7 @@ function ouvrirAjoutPersonne() {
         srv: liste('npService', optionsServices(''), '', { vide: 'Choisir' }), liste: saisie('npListe', '', { multiligne: true, lignes: 4, indice: 'prenom.nom@exemple.fr' }) };
     var plusieurs = false;
     var ajouter = async function () {
-        var role = roleChoisi('npRole', 'Agent');
+        var role = rolesCoches('npRole', []);
         var service = f.srv.value;
         var adresses = [];
         var act = [];
@@ -5392,7 +5522,7 @@ function ouvrirAjoutPersonne() {
             adresses.forEach(function (x) {
                 var n = nomDepuisAdresse(x);
                 var deja = etat.personnes.filter(function (p) { return p.email === x; })[0];
-                var ch = Object.assign({ EMAIL: x, SERVICE: service, INACTIF: false }, champsRole(role));
+                var ch = { EMAIL: x, SERVICE: service, INACTIF: false, ROLE: deja ? rolesReunis(role, deja.roles) : role };
                 if (!deja) {
                     ch.PRENOM = n.prenom;
                     ch.NOM = n.nom;
@@ -5413,7 +5543,7 @@ function ouvrirAjoutPersonne() {
                 return;
             }
             adresses = [email];
-            act.push(['AddRecord', etat.t.personnes, null, { PRENOM: texteBorne(f.prenom.value, 80), NOM: texteBorne(f.nom.value, 80).toUpperCase(), EMAIL: email, SERVICE: service, ROLE: champsRole(role).ROLE, FONCTION: texteBorne(f.fonction.value, 120) }]);
+            act.push(['AddRecord', etat.t.personnes, null, { PRENOM: texteBorne(f.prenom.value, 80), NOM: texteBorne(f.nom.value, 80).toUpperCase(), EMAIL: email, SERVICE: service, ROLE: role, FONCTION: texteBorne(f.fonction.value, 120) }]);
         }
         var r = await executer(act, 'Ajout…');
         if (!r) {
@@ -5431,7 +5561,7 @@ function ouvrirAjoutPersonne() {
         else {
             corps.push(creer('div', { classe: 'bi-deux' }, [champ('Prénom', f.prenom), champ('Nom', f.nom)]), champ('Adresse professionnelle', f.email), champ('Fonction', f.fonction));
         }
-        corps.push(champ('Service', f.srv), radiosRole('npRole', 'Agent'));
+        corps.push(champ('Service', f.srv), casesRoles('npRole', []));
         remplirPanneau({ corps: corps, pied: [creer('span', { classe: 'w-pousse' }), bouton('Annuler', 'secondaire', null, fermerPanneau, { id: 'npNon' }), bouton('Ajouter', null, null, ajouter, { id: 'npOui' })] });
     };
     ouvrirPanneau({ titre: 'Ajouter une personne', sousTitre: 'Sans passer par le formulaire d\'accès', cle: 'ajout', focus: 'npPrenom', corps: [], pied: [] });
@@ -5465,7 +5595,7 @@ function ouvrirFiche(p) {
             return;
         }
         var act = l.actions();
-        Object.assign(act[0][3], { PRENOM: texteBorne(f.prenom.value, 80), NOM: texteBorne(f.nom.value, 80).toUpperCase(), EMAIL: email, SERVICE: f.srv.value, ROLE: champsRole(roleChoisi('fiRole', roleAffiche(p))).ROLE,
+        Object.assign(act[0][3], { PRENOM: texteBorne(f.prenom.value, 80), NOM: texteBorne(f.nom.value, 80).toUpperCase(), EMAIL: email, SERVICE: f.srv.value, ROLE: rolesCoches('fiRole', p.roles),
             FONCTION: texteBorne(f.fonction.value, 120), GRADE: texteBorne(f.grade.value, 80), TELEPHONE: texteBorne(f.tel.value, 40), INACTIF: inactif.querySelector('input').checked });
         var r = await executer(act, 'Enregistrement…', 'Fiche de ' + nomPersonne(p) + ' enregistrée.');
         if (r) {
@@ -5487,7 +5617,7 @@ function ouvrirFiche(p) {
         }
     };
     var corps = [creer('div', { classe: 'bi-deux' }, [champ('Prénom', f.prenom), champ('Nom', f.nom)]), champ('Adresse', f.email),
-        creer('div', { classe: 'bi-deux' }, [champ('Service', f.srv), champ('Téléphone professionnel', f.tel)]), radiosRole('fiRole', roleAffiche(p)),
+        creer('div', { classe: 'bi-deux' }, [champ('Service', f.srv), champ('Téléphone professionnel', f.tel)]), casesRoles('fiRole', p.roles),
         creer('div', { classe: 'bi-deux' }, [champ('Fonction', f.fonction), champ('Grade', f.grade)]),
         creer('h3', { classe: 'bi-sous-titre', texte: 'Profil voyageur' })].concat(ed.moi)
         .concat([creer('h3', { classe: 'bi-sous-titre', texte: 'Cartes et abonnements' })]).concat(ed.cartes)
@@ -6219,11 +6349,15 @@ async function installer() {
     afficherLoader('Installation de WuitBillets…');
     try {
         await creerListes();
+        if (await rolesEnListesDocument()) {
+            await chargerMeta();
+            resoudreTables();
+        }
         await lireDonnees();
         etat.identiteTentee = false;
         await identifier();
-        if (etat.moi && etat.moi.role !== ROLE_GESTION) {
-            await agir([['UpdateRecord', etat.t.personnes, etat.moi.id, { ROLE: ROLE_GESTION }]]);
+        if (etat.moi && !aRole(etat.moi, ROLE_GESTION)) {
+            await agir([['UpdateRecord', etat.t.personnes, etat.moi.id, { ROLE: celluleRolesPersonne(etat.moi.roles.concat([ROLE_GESTION])) }]]);
             await lireDonnees();
             rafraichirMoi();
         }
@@ -6372,6 +6506,10 @@ async function chargerTout() {
         resoudreTables();
     }
     if (etat.peutParametrer && await renommerValeursDocument()) {
+        await chargerMeta();
+        resoudreTables();
+    }
+    if (etat.peutParametrer && await rolesEnListesDocument()) {
         await chargerMeta();
         resoudreTables();
     }
@@ -6763,11 +6901,11 @@ function blocDroits() {
     var rien = { R: false, U: false };
     var nomT = function (k, defaut) { return etat.t[k] ? libelleTable(etat.t[k]) : defaut; };
     var moi = 'rec.EMAIL == user.Email';
-    var condGestion = 'user.Personne.ROLE == "' + ROLE_GESTION + '" and user.Personne.INACTIF != True';
+    var condGestion = 'user.Personne.ROLE and "' + ROLE_GESTION + '" in user.Personne.ROLE and user.Personne.INACTIF != True';
     var gestion = { condition: condGestion, droits: { R: true, U: true, C: true, D: false }, note: 'gestionnaires' };
     var gestionCol = { condition: condGestion, droits: { R: true, U: true }, note: 'gestionnaires' };
     var gestionLu = { condition: condGestion, droits: { R: true, U: false, C: false, D: false }, note: 'gestionnaires' };
-    var valideur = 'user.Personne.ROLE == "' + ROLE_VALIDEUR + '" and user.Personne.INACTIF != True and rec.SERVICE and rec.SERVICE == user.Personne.SERVICE';
+    var valideur = 'user.Personne.ROLE and "' + ROLE_VALIDEUR + '" in user.Personne.ROLE and user.Personne.INACTIF != True and rec.SERVICE and rec.SERVICE == user.Personne.SERVICE';
     var demandeur = 'rec.EMAIL_DEMANDEUR == user.Email or rec.EMAIL_VOYAGEUR == user.Email or rec.CREE_PAR == user.Email';
     return [
         { titre: 'Ouvrir les règles', texte: 'Panneau de gauche, rubrique « Outils », « Permissions avancées ». En bas de la page, dans « Règles spéciales », la case « Autoriser les Éditeurs à modifier la structure » doit être décochée : sinon les personnes contournent toutes les règles.', modele: modeleReglesSpeciales() },
@@ -6808,7 +6946,7 @@ function etapeDroits() {
         roles: [['Propriétaire', 'Les admins du document', 'Tout : régler WuitBillets, gérer les personnes et leurs rôles, ouvrir le document, régler le circuit et les droits ; et traiter, comme les gestionnaires.'],
             ['Éditeur', 'Les agents, ceux qui valident et ceux qui traitent les demandes', 'Remplir son profil voyageur, faire ses demandes ou celles d\'un collègue, les suivre ; ceux qui valident valident celles de leur service ; les gestionnaires traitent les demandes sur « ' + NOM_PAGE_TRAITEMENT + ' ».'],
             ['Lecteur', 'Personne', 'Ce rôle ne permet pas de faire une demande : ne le donnez pas.']],
-        quiAdmin: 'Le rôle dans WuitBillets (Demander, Valider les demandes de mon service, Traiter les demandes) se règle dans « Les personnes » ; le rôle dans le document (Propriétaire, Éditeur) se règle dans « Partager ». Un gestionnaire billets n\'a pas besoin d\'être propriétaire : il travaille sur « ' + NOM_PAGE_TRAITEMENT + ' ».',
+        quiAdmin: 'Les rôles dans WuitBillets (Valider les demandes de mon service, Traiter les demandes) se règlent dans « Les personnes » : une personne peut cumuler les deux, et toute personne active fait ses propres demandes ; le rôle dans le document (Propriétaire, Éditeur) se règle dans « Partager ». Un gestionnaire billets n\'a pas besoin d\'être propriétaire : il travaille sur « ' + NOM_PAGE_TRAITEMENT + ' ».',
         confirmerPlus: 'Envoyez-lui aussi le lien de la page « ' + NOM_PAGE_UTILISATEURS + ' ».',
         carte3: 'Qui voit quelles demandes, et qui voit les données personnelles.',
         alerteBref: 'Sans les règles d\'accès, chaque agent voit les demandes, les dates de naissance et les cartes de tous les autres.',
