@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitVéhicules
-  Version : 1.4.7 - 03/12/2026
+  Version : 1.4.8 - 03/12/2026
   Description : trajets en voiture de service du poste : demande, affectation d'un chauffeur et d'un véhicule, suivi de course, planning et parc.
 -->
 <head>
@@ -765,7 +765,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.4.7';
+var VERSION_WIDGET = '1.4.8';
 var ID_TRAITEMENT = 'TRAITEMENT_WUITVEHICULES', TITRE_TRAITEMENT = '🔑 TRAITEMENT WUITVÉHICULES ⚡', NOM_PAGE_TRAITEMENT = '📥 🚙 Traiter les trajets';
 var SCENES_GESTION_SEULES = ['traiter', 'planning', 'trajets', 'echeances', 'stats'];
 var SCENES_TRAITEMENT = ["traiter", "planning", "trajets", "echeances", "stats", "vehicules", "chauffeurs"];
@@ -1132,8 +1132,9 @@ function trouverTableParSignature(k) {
 }
 function resoudreTables() {
     Object.keys(DEF_TABLES).forEach(function (k) { etat.t[k] = trouverTableParSignature(k); });
-    return Object.keys(DEF_TABLES).every(function (k) { return !!etat.t[k]; });
+    return Object.keys(DEF_TABLES).every(function (k) { return !!etat.t[k] || tableFacultative(k); });
 }
+function tableFacultative(k) { return k === 'acces' && formulaireCommun(); }
 async function lireBibliotheque() {
     etat.cfg = null;
     etat.cleLigne = null;
@@ -1292,6 +1293,9 @@ function lireAcces(d) {
     });
 }
 async function lireUne(k) {
+    if (!etat.t[k]) {
+        return { id: [] };
+    }
     try {
         return await lireTable(etat.t[k]);
     }
@@ -1663,6 +1667,9 @@ async function creerListes() {
     var aCompleter = [];
     Object.keys(DEF_TABLES).forEach(function (k) {
         var deja = trouverTableParSignature(k);
+        if (!deja && tableFacultative(k)) {
+            return;
+        }
         if (deja) {
             ids[k] = deja;
             aCompleter.push(k);
@@ -5483,6 +5490,10 @@ function adressesEnDouble() {
 function vuePersonnes(main) {
     var nAcc = accesATraiter().length;
     var onglets = [['toutes', 'Actifs (' + passagers().filter(function (p) { return p.actif; }).length + ')'], ['acces', 'Demandes d\'accès (' + nAcc + ')'], ['inactives', 'Inactifs (' + passagers().filter(function (p) { return !p.actif; }).length + ')']];
+    if (!etat.t.acces) {
+        onglets = onglets.filter(function (o) { return o[0] !== 'acces'; });
+        etat.ongletPersonnes = etat.ongletPersonnes === 'acces' ? 'toutes' : etat.ongletPersonnes;
+    }
     var nav = creer('div', { classe: 'bi-onglets', attrs: { role: 'tablist', 'aria-label': 'Passagers' } }, onglets.map(function (o) {
         var on = etat.ongletPersonnes === o[0];
         var b = creer('button', { classe: 'bi-onglet' + (on ? ' bi-onglet--on' : ''), id: 'aPO_' + o[0], attrs: { role: 'tab', 'aria-selected': on ? 'true' : 'false' } }, [o[1]]);
@@ -7360,10 +7371,10 @@ function blocDroits() {
         { titre: 'Les indisponibilités', texte: 'Le chauffeur gère les siennes. Les autres chauffeurs voient qui est absent, quand, et le motif choisi dans la liste, pour se dépanner ; jamais le détail. Les agents ne voient rien.', modele: modeleAcl(nomT('indispos', 'des indisponibilités'), [
             { colonnes: 'DETAIL', regles: [proprio, gestionCol, { condition: sonChauffeur + ' or newRec.EMAIL_CHAUFFEUR == user.Email', droits: { R: true, U: true } }, { droits: rien }] },
             { colonnes: 'Toutes', regles: [proprio, gestion, { condition: sonChauffeur + ' or newRec.EMAIL_CHAUFFEUR == user.Email', droits: tout(true) }, { condition: chauffeur, droits: { R: true, U: false, C: false, D: false } }, { droits: tout(false) }] }], 'aAclI') },
-        { titre: 'Les demandes d\'accès', texte: 'Seuls les propriétaires les lisent. Le formulaire publié fonctionne quand même : il reçoit ses propres règles, qui permettent seulement de créer une réponse.', modele: modeleAcl(nomT('acces', 'des demandes d\'accès'), [{ colonnes: 'Toutes', regles: [proprio, { droits: tout(false) }] }], 'aAclQ') },
+        etat.t.acces ? { titre: 'Les demandes d\'accès', texte: 'Seuls les propriétaires les lisent. Le formulaire publié fonctionne quand même : il reçoit ses propres règles, qui permettent seulement de créer une réponse.', modele: modeleAcl(nomT('acces', 'des demandes d\'accès'), [{ colonnes: 'Toutes', regles: [proprio, { droits: tout(false) }] }], 'aAclQ') } : null,
         { titre: 'Enregistrer', texte: 'Cliquez sur le bouton « Enregistrer », en haut à gauche des Permissions avancées. Il devient gris et affiche « Enregistré » : c\'est le seul signe que vos règles sont prises en compte. Si vous quittez la page avant, toutes les règles posées sont perdues, sans avertissement.', modele: creer('p', { classe: 's-acl__enregistrer' }, [creer('span', { classe: 's-acl__btn', texte: 'Enregistrer' }), ' devient ', creer('span', { classe: 's-acl__btn s-acl__btn--fait', texte: 'Enregistré' })]) },
         { titre: 'Vérifier' }
-    ];
+    ].filter(Boolean);
 }
 function etapeDroits() {
     return guideDroitsDg({
