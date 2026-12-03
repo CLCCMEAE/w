@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitAdmin
-  Version : 1.4.6 - 03/12/2026
+  Version : 1.4.7 - 03/12/2026
   Description : page d'accueil des admins : mise en route et publication des services pour les agents.
 -->
 <head>
@@ -278,6 +278,7 @@
     .a-pers__case { margin-top: .375rem; }
     .a-fp-deux { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; }
     .a-fp-bloc { margin: 1rem 0 0; padding: .75rem; border: 1px solid var(--border-default-grey); }
+    .a-fp-aide { margin: .25rem 0 0; }
     .a-tiers { margin: .375rem 0 0; font-size: .75rem; color: var(--text-mention-grey); }
     .a-pers-barre .fr-input, .a-pers-barre .fr-select { margin-top: .25rem; }
     .a-gcs { display: grid; grid-template-columns: repeat(var(--a-nb, 4), minmax(0, 1fr)); gap: 1rem; align-items: stretch; }
@@ -346,7 +347,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.4.6';
+var VERSION_WIDGET = '1.4.7';
 var HOMOLOGUE = false;
 /* Couleurs des choix définies dans Grist (fond, texte, gras, italique, souligné, barré) */
 var TAILLE_MAX_SVG = 200000;
@@ -1730,7 +1731,8 @@ async function lireReglesOwner() {
         etat.reglesLisibles = res.id.length > 0 || rul.id.length > 0;
         etat.attributPersonne = rul.id.some(function (x, i) { return /"name"\s*:\s*"Personne"/.test(String(colonneDe(rul, 'userAttributes', i) || '')); });
         var sch = res.id.filter(function (x, i) { return colonneDe(res, 'tableId', i) === '*SPECIAL' && colonneDe(res, 'colIds', i) === 'SchemaEdit'; });
-        etat.verrouStructure = rul.id.some(function (x, i) { return sch.indexOf(colonneDe(rul, 'resource', i)) !== -1 && /MODE_STRUCTURE_VALIDE/.test(String(colonneDe(rul, 'aclFormula', i) || '')); });
+        var defaut = res.id.filter(function (x, i) { return colonneDe(res, 'tableId', i) === '*' && colonneDe(res, 'colIds', i) === '*'; });
+        etat.verrouStructure = rul.id.some(function (x, i) { var rs = colonneDe(rul, 'resource', i); return (sch.indexOf(rs) !== -1 || (defaut.indexOf(rs) !== -1 && /S/.test(String(colonneDe(rul, 'permissionsText', i) || '')))) && /MODE_STRUCTURE_VALIDE/.test(String(colonneDe(rul, 'aclFormula', i) || '')); });
         if (!etat.ownerTable) {
             return;
         }
@@ -2246,8 +2248,8 @@ function rendreAdmin(zone) {
         tous.length ? pluriel(caches, 'page de paramétrage cachée', 'pages de paramétrage cachées') + ' sur ' + tous.length + '.' + (caches < tous.length ? ' Pour les autres : dans chaque page de paramétrage, étape « Les droits », « Cacher cette page ».' : '') : '']);
     var attr = typeof tablePersonnes === 'function' && tablePersonnes() ? creer('p', { classe: 'a-etape__texte' }, etat.attributPersonne ? ['Propriété « Personne » des règles d\'accès : en place. Les rôles de l\'étape 2 s\'appliquent.']
         : ['Propriété « Personne » des règles d\'accès : absente. Sans elle, les rôles de l\'étape 2 n\'ont pas d\'effet sur les droits.']) : null;
-    var verrou = typeof structureEnPlace === 'function' && structureEnPlace() && etat.attributPersonne ? (etat.verrouStructure ? creer('p', { classe: 'a-etape__texte', texte: 'Verrou de structure : en place. Pour modifier la structure, même un propriétaire clique d\'abord sur « Modifier la structure », en haut de cette page.' })
-        : creer('div', {}, [creer('p', { classe: 'a-etape__texte', texte: 'Verrou de structure, contre les modifications accidentelles : dans « Règles spéciales », développez « Autoriser les Éditeurs à modifier la structure » et ajoutez ces deux lignes. Un propriétaire ne modifie alors la structure (tables, colonnes, pages) qu\'après avoir cliqué sur « Modifier la structure », pour ' + DUREE_STRUCTURE_H + ' heures.' }), modeleVerrouStructure()])) : null;
+    var verrou = typeof structureEnPlace === 'function' && structureEnPlace() && etat.attributPersonne ? (etat.verrouStructure ? creer('p', { classe: 'a-etape__texte', texte: 'Verrou de structure : en place. Pour modifier la structure, même un propriétaire l\'ouvre d\'abord depuis sa fiche, à l\'étape 2 (« Ouvrir la structure »).' })
+        : creer('div', {}, [creer('p', { classe: 'a-etape__texte', texte: 'Verrou de structure, contre les modifications accidentelles : dans « Règles spéciales », développez « Autoriser les Éditeurs à modifier la structure » et ajoutez ces deux lignes. Un propriétaire ne modifie alors la structure (tables, colonnes, pages) qu\'après l\'avoir ouverte depuis sa fiche, à l\'étape 2, pour ' + DUREE_STRUCTURE_H + ' heures.' }), modeleVerrouStructure()])) : null;
     var droitsOk = etat.regleOwner && etat.pageProtegee && caches === tous.length && (!attr || etat.attributPersonne) && (!verrou || etat.verrouStructure);
     var eDroits = etapeAdmin(3, droitsOk, 'Poser les droits et cacher les pages de paramétrage', droitsOk ? [creer('p', { classe: 'a-etape__texte', texte: 'Les droits sont en place : les agents ne voient ni cette page ni les pages de paramétrage, et les rôles de l\'étape 2 s\'appliquent.' + (verrou ? ' La structure est verrouillée.' : '') })] : [regle, attr, verrou, cetteP],
         etat.pageProtegee ? null : bouton('Cacher cette page', 'secondaire', 'eye-off-line', cacherCettePage, { petit: true, id: 'aReserverPage' }));
@@ -2611,7 +2613,7 @@ var AIDE = {
         { q: 'Où changer le rôle d\'une personne ?', r: 'À l\'étape 2, dans la ligne de la personne, ou dans sa fiche. C\'est la même liste que « Les personnes » des réglages de chaque service : un changement fait ici s\'y retrouve aussitôt.' },
         { q: 'Comment les agents demandent-ils un accès ?', r: 'À l\'étape 2, « Créer la liste des demandes d\'accès ». Puis ajoutez une page avec une vue Formulaire sur ' + TITRE_DA + ', retirez-en les questions STATUT, CRÉÉ LE, CRÉÉ PAR, MODIFIÉ LE et MODIFIÉ PAR, publiez le formulaire et diffusez son lien. Les demandes reçues s\'affichent à l\'étape 2.' },
         { q: 'Comment ajouter un admin ?', r: '« Ajouter une personne », cochez « Administratrice ou administrateur du document », puis donnez-lui le niveau Propriétaire dans « Partager ». Un admin peut aussi avoir des rôles dans les services.' },
-        { q: 'À quoi sert « Modifier la structure » ?', r: 'C\'est un verrou contre les modifications de structure accidentelles (tables, colonnes, formules, pages), même par un propriétaire. Une fois la règle spéciale posée (étape 3), cliquez sur « Modifier la structure » en haut de la page : la structure s\'ouvre pour vous seul pendant ' + DUREE_STRUCTURE_H + ' heures, puis se referme. Il faut être dans la liste des personnes de l\'étape 2. Publier une page, créer la liste des demandes ou supprimer un service sont des modifications de structure.' },
+        { q: 'Comment ouvrir la structure du document ?', r: 'C\'est un verrou contre les modifications de structure accidentelles (tables, colonnes, formules, pages), même par un propriétaire. Une fois la règle posée (étape 3), ouvrez votre fiche à l\'étape 2 (bouton « Fiche » sur votre ligne), puis « Ouvrir la structure pour ' + DUREE_STRUCTURE_H + ' heures » : la structure s\'ouvre pour vous seul, puis se referme. Votre fiche doit avoir la case « Administratrice ou administrateur du document ». Publier une page, créer la liste des demandes ou supprimer un service sont des modifications de structure.' },
         { q: 'Une personne a quitté le poste.', r: 'Ouvrez sa fiche, puis « Rendre inactive » : elle ne peut plus rien demander, ses demandes passées restent. Retirez-la aussi de « Partager ».' },
         { q: 'Le bouton « Publier » est grisé.', r: 'La règle d\'accès sur ' + TITRE_OWNER + ' n\'est pas encore posée (étape 3). Sans elle, une page cachée resterait visible des agents.' }
     ]
@@ -2764,7 +2766,7 @@ var DUREE_STRUCTURE_H = 2;
 var COLONNES_PERSONNES = {
     ROLE_SALLES: { service: 'salles', type: 'Choice', choix: ['Agent', 'Valideur'], label: 'RÔLE SALLES', description: 'Rôle dans WuitSalles : Agent (réserver) ou Valideur (valider les réservations des salles qui le demandent).' },
     ADMIN: { service: null, type: 'Bool', label: 'ADMIN', description: 'Coché : la personne administre le document. Donnez-lui aussi le niveau Propriétaire dans « Partager ».' },
-    MODE_STRUCTURE: { service: null, type: 'Bool', label: 'MODE STRUCTURE', description: 'Coché par le bouton « Modifier la structure » de WuitAdmin : ouvre la structure du document à ce propriétaire pendant ' + DUREE_STRUCTURE_H + ' heures, si la règle spéciale est posée.' }
+    MODE_STRUCTURE: { service: null, type: 'Bool', label: 'MODE STRUCTURE', description: 'Coché par le bouton « Ouvrir la structure » de la fiche de la personne, dans la page de paramétrage : ouvre la structure du document à ce propriétaire pendant ' + DUREE_STRUCTURE_H + ' heures, si la règle spéciale est posée.' }
 };
 var COLONNES_STRUCTURE = [
     { id: 'MODE_STRUCTURE_FIN', type: 'DateTime:Europe/Paris', label: 'MODE STRUCTURE FIN', declenchement: true, formula: 'NOW() + datetime.timedelta(hours=' + DUREE_STRUCTURE_H + ') if $MODE_STRUCTURE else None',
@@ -2950,7 +2952,9 @@ async function quiSuisJe() {
     memoriserMoi(email);
     return email;
 }
-async function ouvrirStructure() {
+/* Ouvre la structure pour la personne de la fiche (un admin, donc un
+   propriétaire). Sans personne désignée, c'est la personne connectée. */
+async function ouvrirStructure(cible) {
     var t = tablePersonnes();
     if (!t || !structureEnPlace()) {
         afficherErreur('Le mode structure n\'est pas encore prêt : la liste des personnes et ses colonnes MODE STRUCTURE doivent d\'abord exister.');
@@ -2958,9 +2962,9 @@ async function ouvrirStructure() {
     }
     afficherLoader('Ouverture de la structure…');
     try {
-        var email = await quiSuisJe();
+        var email = cible ? cible.EMAIL : await quiSuisJe();
         await lirePersonnesPoste();
-        var p = maFiche();
+        var p = cible ? etat.pp.lignes.filter(function (x) { return x.id === cible.id; })[0] : maFiche();
         if (!p) {
             masquerLoader();
             afficherErreur('Votre adresse (' + email + ') n\'est pas dans la liste des personnes : ajoutez-vous à l\'étape 2, avec la case « Administratrice ou administrateur du document ».');
@@ -2970,19 +2974,27 @@ async function ouvrirStructure() {
         await agir([['UpdateRecord', t, p.id, { MODE_STRUCTURE: true }]]);
         await lirePersonnesPoste();
         masquerLoader();
+        var apres = etat.pp.lignes.filter(function (x) { return x.id === p.id; })[0];
         afficherVue('admin', true);
-        toast('Structure ouverte ' + (maFiche() && structureOuverte(maFiche()) ? finStructure(maFiche()) : 'pour ' + DUREE_STRUCTURE_H + ' heures') + '. Elle se referme seule ensuite.', { type: 'succes' });
+        if (cible && apres) {
+            ouvrirFichePersonne(apres);
+        }
+        toast('Structure ouverte ' + (apres && structureOuverte(apres) ? finStructure(apres) : 'pour ' + DUREE_STRUCTURE_H + ' heures') + ' pour ' + nomP(p) + '. Elle se referme seule ensuite.', { type: 'succes' });
     }
     catch (e) {
         masquerLoader();
         afficherErreur('La structure n\'a pas pu être ouverte. Réessayez.', e);
     }
 }
-async function refermerStructure(p) {
+async function refermerStructure(p, depuisFiche) {
     try {
         await agir([['UpdateRecord', tablePersonnes(), p.id, { MODE_STRUCTURE: false }]]);
         await lirePersonnesPoste();
         afficherVue('admin', true);
+        var apres = etat.pp.lignes.filter(function (x) { return x.id === p.id; })[0];
+        if (depuisFiche && apres) {
+            ouvrirFichePersonne(apres);
+        }
         toast('Structure refermée.', { type: 'succes' });
     }
     catch (e) {
@@ -3017,11 +3029,27 @@ function boutonStructure() {
         return creer('div', { classe: 'a-structure' }, [creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon fr-badge--warning a-badge', texte: 'Structure ouverte ' + finStructure(p) }),
             bouton('Refermer', 'tertiaire', 'lock-line', function () { return refermerStructure(p); }, { petit: true, id: 'aStructFermer' })]);
     }
-    return creer('div', { classe: 'a-structure' }, [bouton('Modifier la structure', 'tertiaire', 'lock-unlock-line', ouvrirStructure, { petit: true, id: 'aStructOuvrir' })]);
+    return null;
+}
+/* Bloc « Structure du document » de la fiche d'un admin : ouvrir la
+   structure pour 2 heures, ou la refermer. */
+function blocStructureFiche(p) {
+    if (!p || !p.ADMIN || !structureEnPlace()) {
+        return null;
+    }
+    var ouverte = structureOuverte(p);
+    return creer('fieldset', { classe: 'fr-fieldset a-fp-bloc' }, [
+        creer('legend', { classe: 'fr-fieldset__legend', texte: 'Structure du document' }),
+        creer('p', { classe: 'fr-hint-text a-fp-aide', texte: ouverte
+            ? 'Ouverte ' + finStructure(p) + ' : cette personne peut ajouter, modifier ou supprimer des tables, des colonnes et des pages. Elle se referme seule ensuite.'
+            : 'Fermée : personne ne peut ajouter, modifier ni supprimer de tables, de colonnes ou de pages, ce qui évite les accidents. Ouvrez-la le temps d\'un changement : elle se referme seule au bout de ' + DUREE_STRUCTURE_H + ' heures.' }),
+        ouverte ? bouton('Refermer la structure', 'secondaire', 'lock-line', function () { return refermerStructure(p, true); }, { petit: true, id: 'fpStructFermer' })
+            : bouton('Ouvrir la structure pour ' + DUREE_STRUCTURE_H + ' heures', 'secondaire', 'lock-unlock-line', function () { return ouvrirStructure(p); }, { petit: true, id: 'fpStructOuvrir' })
+    ]);
 }
 function conseilStructure() {
     var p = maFiche();
-    return etat.verrouStructure && !(p && structureOuverte(p)) ? ' Cliquez d\'abord sur « Modifier la structure », en haut de la page.' : '';
+    return etat.verrouStructure && !(p && structureOuverte(p)) ? ' Ouvrez d\'abord la structure depuis votre fiche, à l\'étape 2.' : '';
 }
 function modeleVerrouStructure() {
     var lettre = function (v) { return creer('span', { classe: 's-acl__droits' }, [creer('span', { classe: 's-acl__droit ' + (v ? 's-acl__droit--oui' : 's-acl__droit--non'), texte: 'S', attrs: { title: 'Structure : ' + (v ? 'autorisée (vert)' : 'refusée (rouge, barrée)') } })]); };
@@ -3032,7 +3060,7 @@ function modeleVerrouStructure() {
             creer('tbody', {}, [
                 creer('tr', { classe: 's-acl__debut' }, [creer('td', {}, [creer('span', { classe: 's-acl__cond' }, [creer('code', { texte: CONDITION_STRUCTURE }),
                     bouton('Copier', 'discret', iconeDispo(['file-copy-line', 'clipboard-line', 'file-copy-2-line', 'file-text-line']), function () { return copierTexte(CONDITION_STRUCTURE, null, 'Condition copiée : collez-la dans la ligne de la règle.'); }, { petit: true, id: 'aStructC0', aria: 'Copier la condition ' + CONDITION_STRUCTURE })])]), creer('td', {}, [lettre(true)])]),
-                creer('tr', {}, [creer('td', {}, [creer('span', { classe: 's-acl__autres', texte: 'Tous les autres' }), creer('span', { classe: 's-acl__note', texte: 'message : Cliquez d\'abord sur « Modifier la structure » dans WuitAdmin.' })]), creer('td', {}, [lettre(false)])])
+                creer('tr', {}, [creer('td', {}, [creer('span', { classe: 's-acl__autres', texte: 'Tous les autres' }), creer('span', { classe: 's-acl__note', texte: 'message : Ouvrez d\'abord la structure depuis votre fiche, dans la page de paramétrage.' })]), creer('td', {}, [lettre(false)])])
             ])
         ])
     ]);
@@ -3416,7 +3444,7 @@ function ouvrirFichePersonne(p, demande) {
     var el = creer('aside', { classe: 'a-panneau', attrs: { role: 'region', 'aria-labelledby': 'fpTitre' } }, [
         creer('div', { classe: 'a-panneau__tete' }, [creer('h2', { classe: 'a-panneau__titre', id: 'fpTitre', texte: neuf ? (demande ? 'Accepter la demande' : 'Ajouter une personne') : nomP(p) }), bouton('Fermer', 'discret', 'close-line', fermerPanneau, { petit: true, id: 'fpFermer' })]),
         creer('form', { classe: 'a-panneau__corps', id: 'fpForm', attrs: { novalidate: true } }, [creer('div', { classe: 'a-fp-deux' }, [groupeChamp('Prénom', champs.prenom), groupeChamp('Nom', champs.nom, null, true)]),
-            groupeChamp('Adresse', champs.email, 'Celle avec laquelle la personne se connecte au document.', true), groupeChamp('Service', champs.service, aideService, !!demande), grNouveau].concat(blocs).concat([blocAdmin, erreur])),
+            groupeChamp('Adresse', champs.email, 'Celle avec laquelle la personne se connecte au document.', true), groupeChamp('Service', champs.service, aideService, !!demande), grNouveau, neuf ? null : blocStructureFiche(p)].concat(blocs).concat([blocAdmin, erreur])),
         creer('div', { classe: 'a-panneau__pied' }, [p ? bouton(p.INACTIF ? 'Réactiver' : 'Rendre inactive', 'tertiaire', null, basculer, { id: 'fpInactif' }) : null, creer('span', { classe: 'a-pousse' }),
             bouton('Annuler', 'secondaire', null, fermerPanneau, { id: 'fpAnnuler' }), bouton('Enregistrer', null, 'check-line', enregistrer, { id: 'fpEnregistrer' })])
     ]);
