@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitFusion
-  Version : 1.7.0 - 01/12/2026
+  Version : 1.7.1 - 04/12/2026
   Description : documents à imprimer (courriers, notes, fiches) fusionnés avec une table.
 -->
 <head>
@@ -265,6 +265,18 @@
     .w-fu-ligne .w-echantillon .fr-select { flex: 1 1 auto; min-width: 0; margin: 0; }
     .w-fu-ligne .w-echantillon[hidden] { display: none; }
     .w-fu-atelier--pleine > .w-atelier { display: none; }
+    .w-fu-atelier { position: relative; }
+    .fr-badge.w-badge-brouillon { background-color: var(--background-contrast-grey); color: var(--text-default-grey); }
+    .w-etat-bouton { border: 0; cursor: pointer; font-family: inherit; }
+    .w-etat-bouton:hover { text-decoration: underline; }
+    .w-pub-fu { display: flex; flex-direction: column; gap: .75rem; }
+    .w-pub-fu__page { display: flex; flex-direction: column; gap: .5rem; padding: .75rem; border: 1px solid var(--border-default-grey); }
+    .w-pub-fu__page .fr-btn { margin: 0; align-self: flex-start; }
+    #pPleinePage[aria-pressed="true"] { background-color: var(--background-action-low-blue-france); }
+    /* Écran de portable : le panneau passe par-dessus le document au lieu de le rétrécir */
+    @media (max-width: 80em) {
+      .w-fu-atelier > .w-atelier { position: absolute; top: 0; right: 0; bottom: 0; z-index: 40; width: min(34rem, 92%); box-shadow: -4px 0 12px rgba(0,0,0,.18); }
+    }
     .w-ec-el--espace { outline: 1px dashed var(--border-default-grey); outline-offset: 0; }
     .w-ec-el--espace .p-sp { background: repeating-linear-gradient(45deg, transparent 0 6px, var(--background-alt-grey) 6px 12px); }
     .w-ec-espace-poignee { position: absolute; left: 50%; bottom: -6px; width: 3rem; height: 12px; margin-left: -1.5rem; border-radius: 6px; cursor: ns-resize; z-index: 26;
@@ -1027,7 +1039,8 @@
     .w-ec-outils { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 0; padding: .125rem .375rem; }
     .w-ec-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: .125rem .25rem; padding: .125rem 0; }
     .w-ec-ligne + .w-ec-ligne { border-top: 1px solid var(--border-default-grey); }
-    .w-ec-groupe { display: flex; flex-wrap: nowrap; align-items: center; gap: .125rem; }
+    .w-ec-groupe { display: flex; flex-wrap: wrap; align-items: center; gap: .125rem; min-width: 0; max-width: 100%; }
+    .w-ec-outils { max-width: 100%; box-sizing: border-box; }
     .w-ec-outils .w-sep { margin: .25rem .125rem; }
     .w-ec-outils .fr-btn--sm { white-space: nowrap; }
     .w-ec-outils .fr-select.w-ec-select { flex: 0 0 auto; min-width: 0; margin: 0; padding: .25rem 2rem .25rem .5rem; font-size: .875rem; line-height: 1.5rem; background-position: calc(100% - .5rem) 50%; }
@@ -1325,7 +1338,7 @@
   </div>
   <div id="pPrint" aria-hidden="true"></div>
 <script>'use strict';
-var VERSION_WIDGET = '1.7.0';
+var VERSION_WIDGET = '1.7.1';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -3171,179 +3184,6 @@ async function referenceWidgetFu() {
     }
     return { mode: 'url', url: ici, widgetDef: null, pluginId: '', sectionId: '', renderAfterReady: false };
 }
-function libelleDocsPageFu(p) {
-    if (!Array.isArray(p.docs) || !p.docs.length) {
-        return 'Tous les documents';
-    }
-    var noms = (etat.tableaux || []).filter(function (t) { return p.docs.indexOf(t.cle) !== -1; }).map(function (t) { return t.config.name || 'Document sans nom'; });
-    return noms.length ? pluriel(noms.length, 'document') + ' · ' + noms.join(', ') : 'Aucun document (ceux choisis ont été supprimés)';
-}
-function majPagesFu(focusId) {
-    afficherVue('accueil', true);
-    var f = focusId ? document.getElementById(focusId) : null;
-    if (f) {
-        f.focus();
-    }
-}
-function contenuPagesFu() {
-    var z = creer('div', { classe: 'w-pages-fu' });
-    var pages = etat.pagesFu || {};
-    var badges = Object.keys(pages);
-    z.appendChild(creer('p', { classe: 'w-mention', texte: 'Les utilisateurs impriment leurs documents sur une page sans paramétrage. Chaque document y garde ses réglages, dont « Lecture seule » ou « Modification autorisée » dans « Les droits ».' }));
-    if (badges.length) {
-        var ul = creer('ul', { classe: 'w-pages-fu__liste' });
-        badges.forEach(function (b, k) {
-            var p = pages[b];
-            ul.appendChild(creer('li', { classe: 'w-pages-fu__page' }, [
-                creer('div', { classe: 'w-pages-fu__textes' }, [creer('strong', { texte: p.nom || 'Page sans nom' }), creer('span', { classe: 'w-mention', texte: libelleDocsPageFu(p) })]),
-                creer('div', { classe: 'w-pages-fu__actions' }, [
-                    bouton('Modifier', 'tertiaire', 'edit-line', function () {
-                        etat.editionPageFu = { badge: b, nom: p.nom, docs: Array.isArray(p.docs) ? p.docs.slice() : [] };
-                        majPagesFu('pfNom');
-                    }, { petit: true, id: 'pgModifier' + k }),
-                    bouton('Supprimer', 'tertiaire', 'delete-line', function () { return supprimerPageFu(b); }, { petit: true, id: 'pgSupprimer' + k })
-                ])
-            ]));
-        });
-        z.appendChild(ul);
-    }
-    else {
-        z.appendChild(alerte('warning', 'À faire', 'Aucune page des utilisateurs n\'est publiée : seules les personnes qui ont accès à cette page admin peuvent imprimer les documents.'));
-    }
-    var ed = etat.editionPageFu;
-    if (!ed) {
-        z.appendChild(creer('div', {}, [bouton('Publier une page des utilisateurs', badges.length ? 'secondaire' : null, 'add-line', function () {
-                etat.editionPageFu = { badge: null, nom: badges.length ? '' : 'Imprimer les documents', docs: [] };
-                majPagesFu('pfNom');
-            }, { id: 'pgPublier' })]));
-        return z;
-    }
-    var form = creer('div', { classe: 'w-pages-fu__form' });
-    form.appendChild(creer('p', { classe: 'w-rg__groupe', texte: ed.badge ? 'Modifier la page' : 'Nouvelle page des utilisateurs' }));
-    var nom = saisie('pfNom', ed.nom, { indice: 'Par exemple : Courriers et convocations' });
-    nom.addEventListener('input', function () { ed.nom = nom.value; });
-    form.appendChild(groupeChamp('Nom de la page', nom, null, true));
-    form.appendChild(creer('p', { classe: 'w-rg__groupe', texte: 'Documents proposés' }));
-    var tous = !ed.docs.length;
-    form.appendChild(caseACocher('pfTous', 'Tous les documents', tous, function (e) {
-        ed.docs = e.target.checked ? [] : (etat.tableaux || []).map(function (t) { return t.cle; });
-        majPagesFu('pfTous');
-    }, { aide: 'Les documents créés plus tard apparaîtront aussi sur la page.' }));
-    if (!tous) {
-        var cases = creer('div', { classe: 'w-pages-fu__docs' });
-        (etat.tableaux || []).forEach(function (t, k) {
-            cases.appendChild(caseACocher('pfDoc' + k, t.config.name || 'Document sans nom', ed.docs.indexOf(t.cle) !== -1, function (e) {
-                ed.docs = ed.docs.filter(function (x) { return x !== t.cle; });
-                if (e.target.checked) {
-                    ed.docs.push(t.cle);
-                }
-            }, { petit: true }));
-        });
-        form.appendChild(cases);
-    }
-    form.appendChild(creer('div', { classe: 'w-pages-fu__bas' }, [
-        bouton('Annuler', 'tertiaire', null, function () { etat.editionPageFu = null; majPagesFu('pgPublier'); }, { petit: true, id: 'pfAnnuler' }),
-        bouton(ed.badge ? 'Enregistrer la page' : 'Publier la page', null, 'check-line', enregistrerPageFu, { petit: true, id: 'pfPublier' })]));
-    z.appendChild(form);
-    return z;
-}
-async function enregistrerPageFu() {
-    var ed = etat.editionPageFu;
-    if (!ed) {
-        return;
-    }
-    var nom = String(ed.nom || '').trim();
-    if (!nom) {
-        signalerSaisie('Donnez un nom à la page.');
-        var c = document.getElementById('pfNom');
-        if (c) {
-            c.focus();
-        }
-        return;
-    }
-    if (!ed.docs.length && document.getElementById('pfTous') && !document.getElementById('pfTous').checked) {
-        signalerSaisie('Cochez au moins un document.');
-        return;
-    }
-    etat.pagesFu = etat.pagesFu || {};
-    afficherLoader(ed.badge ? 'Enregistrement de la page…' : 'Création de la page…');
-    var vueCreee = null, badgeCree = null;
-    try {
-        if (ed.badge) {
-            etat.pagesFu[ed.badge] = { nom: nom, docs: ed.docs.slice() };
-            await ecrirePagesFu();
-            var d0 = await lireTable('_grist_Views_section');
-            var v0 = vueDuBadgeFu(d0, ed.badge);
-            if (v0) {
-                await agir([['UpdateRecord', '_grist_Views', v0, { name: nom }]]);
-            }
-        }
-        else {
-            var bib = etat.meta.tables[etat.biblio];
-            if (!bib) {
-                throw new Error('Bibliothèque introuvable');
-            }
-            var cv = await referenceWidgetFu();
-            var b = nouveauBadgeFu();
-            cv.access = 'full';
-            cv.widgetOptions = { copie: b };
-            var r = await agir([['CreateViewSection', bib.ref, 0, 'custom', null, null]]);
-            var res = r && r.retValues ? r.retValues[0] || {} : {};
-            if (!res.viewRef || !res.sectionRef) {
-                throw new Error('Page non créée');
-            }
-            vueCreee = res.viewRef;
-            await agir([
-                ['UpdateRecord', '_grist_Views', res.viewRef, { name: nom }],
-                ['UpdateRecord', '_grist_Views_section', res.sectionRef, { title: nom, description: 'Impression des documents, sans paramétrage. Ses réglages se font depuis la page admin de WuitFusion.', options: JSON.stringify({ customView: JSON.stringify(cv) }) }]
-            ]);
-            badgeCree = b;
-            etat.pagesFu[b] = { nom: nom, docs: ed.docs.slice() };
-            await ecrirePagesFu();
-        }
-        etat.editionPageFu = null;
-        masquerLoader();
-        majPagesFu('pgPublier');
-        afficherSucces(badgeCree ? 'La page « ' + nom + ' » est créée : elle apparaît dans la liste des pages du document.' : 'La page « ' + nom + ' » est enregistrée.');
-    }
-    catch (e) {
-        masquerLoader();
-        if (badgeCree) {
-            delete etat.pagesFu[badgeCree];
-        }
-        if (vueCreee) {
-            await agir([['RemoveRecord', '_grist_Views', vueCreee]]).catch(function (eA) { logSecurite('AVERTISSEMENT', 'Création de page non annulée', eA); });
-        }
-        afficherErreur(ed.badge ? 'La page n\'a pas été enregistrée. Réessayez.' : 'La page n\'a pas été créée. Réessayez.', e);
-    }
-}
-async function supprimerPageFu(b) {
-    var p = (etat.pagesFu || {})[b];
-    if (!p) {
-        return;
-    }
-    var ok = await confirmerAction('Supprimer la page « ' + (p.nom || '') + ' » ?', 'La page disparaît du document. Les documents et leurs réglages ne sont pas touchés.', 'Supprimer la page', { danger: true });
-    if (!ok) {
-        return;
-    }
-    afficherLoader('Suppression de la page…');
-    try {
-        var d = await lireTable('_grist_Views_section');
-        var vue = vueDuBadgeFu(d, b);
-        if (vue) {
-            await agir([['RemoveRecord', '_grist_Views', vue]]);
-        }
-        delete etat.pagesFu[b];
-        await ecrirePagesFu();
-        masquerLoader();
-        majPagesFu('pgPublier');
-        afficherSucces('La page « ' + (p.nom || '') + ' » est supprimée.');
-    }
-    catch (e) {
-        masquerLoader();
-        afficherErreur('La page n\'a pas été supprimée. Réessayez.', e);
-    }
-}
 function ouvrirDocUtilFu(cle) {
     etat.docUtilFu = cle;
     memoriserTableau(cle);
@@ -3478,6 +3318,10 @@ function resumeEtapeFu(b, nom) {
     }
     if (nom === 'Vérifier') {
         return nomDocumentsVide(b) || (b.filtres && problemeFiltresFu(b.table, b.filtres)) ? creer('span', { classe: 'w-resume-erreur', texte: 'À corriger' }) : 'Champs vides, nombre de pages';
+    }
+    if (nom === 'Partager') {
+        var pb = pagesDocFu(b.cle);
+        return pb.length ? 'Partagé · ' + pb.map(function (x) { return etat.pagesFu[x].nom; }).join(', ') : 'Personnel · pas encore partagé';
     }
     if (nom === 'Les droits') {
         return b.fiche ? resumeDroitsFiche(b) : (b.retouches ? 'Modification autorisée' : 'Lecture seule') + ' · qui voit et qui modifie';
@@ -4662,6 +4506,170 @@ function etapeImpressionFu(b) {
     } return n; }));
 }
 /* 6. Vérifier et publier */
+function etiquetteEtatFu(b) {
+    var publie = pagesDocFu(b.cle).length > 0;
+    var e = creer('button', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon ' + (publie ? 'fr-badge--success' : 'w-badge-brouillon') + ' w-etat-bouton', id: 'pEtatDoc', texte: publie ? 'Partagé' : 'Personnel', attrs: { type: 'button', title: 'Aller à l\'étape Partager' } });
+    e.addEventListener('click', function () {
+        if (etat.pleinePageFu) {
+            basculerPleinePageFu();
+        }
+        return allerEtapeFu(ETAPES_PARAM.indexOf('Partager') + 1);
+    });
+    return e;
+}
+/* Étape « Partager » : une page partagée par document. */
+function etapePublierFu(b) {
+    var z = creer('div', { classe: 'w-pub-fu' });
+    var badges = pagesDocFu(b.cle);
+    var propres = badges.filter(function (x) { return !pageCommuneFu(x); });
+    z.appendChild(creer('p', { classe: 'w-mention', texte: 'Utile seulement pour donner accès à d\'autres personnes : vous pouvez déjà utiliser ce document ici. Partager crée une nouvelle page dans le document, où les personnes trouvent ce document rempli avec leurs données, sans pouvoir modifier le paramétrage. Lecture seule ou modification autorisée : réglez-le à l\'étape « Les droits ».' }));
+    badges.forEach(function (x, k) {
+        var p = etat.pagesFu[x];
+        var commune = pageCommuneFu(x);
+        z.appendChild(creer('div', { classe: 'w-pub-fu__page' }, [
+            creer('strong', { texte: p.nom || 'Page sans nom' }),
+            commune ? creer('span', { classe: 'w-mention', texte: 'Page commune à plusieurs documents, créée avec une version précédente. Elle continue de fonctionner. La retirer la fait disparaître pour tous ses documents.' }) : null,
+            bouton('Retirer la page', 'secondaire', 'delete-line', function () { return retirerPageDocFu(x); }, { petit: true, id: 'pPubRetirer' + k, classe: 'w-bouton-danger' })]));
+    });
+    if (propres.length) {
+        return z;
+    }
+    var manque = !b.table ? 'choisir les données (étape 2)' : (nomDocumentsVide(b) ? 'composer le nom des documents (étape 6)' : '');
+    var nom = saisie('pPubNom', etat.nomPubFu && etat.nomPubFu.cle === b.cle ? etat.nomPubFu.nom : (b.name || ''), { indice: 'Par exemple : Courriers aux partenaires' });
+    nom.addEventListener('input', function () { etat.nomPubFu = { cle: b.cle, nom: nom.value }; });
+    z.appendChild(groupeChamp('Nom de la page', nom, null, true));
+    if (manque) {
+        z.appendChild(creer('p', { classe: 'w-mention', id: 'pPubManque', texte: 'Avant de partager : ' + manque + '.' }));
+    }
+    var bt = bouton('Partager la page', null, 'check-line', function () { return publierPageDocFu(b, nom.value); }, { petit: true, id: 'pPubPublier' });
+    if (manque) {
+        bt.disabled = true;
+        bt.setAttribute('aria-describedby', 'pPubManque');
+    }
+    z.appendChild(bt);
+    return z;
+}
+function montrerEtapePublierFu() {
+    var id = 'pEtape_' + (ETAPES_PARAM.indexOf('Partager') + 1);
+    redessinerEtape(id);
+    var h = document.getElementById(id);
+    if (h && h.scrollIntoView) {
+        h.scrollIntoView({ block: 'start' });
+    }
+}
+async function publierPageDocFu(b, nomSaisi) {
+    var nom = String(nomSaisi || '').trim();
+    if (!nom) {
+        signalerSaisie('Donnez un nom à la page.');
+        var c = document.getElementById('pPubNom');
+        if (c) {
+            c.focus();
+        }
+        return;
+    }
+    etat.pagesFu = etat.pagesFu || {};
+    afficherLoader('Création de la page…');
+    var vueCreee = null, badgeCree = null;
+    try {
+        var bib = etat.meta.tables[etat.biblio];
+        if (!bib) {
+            throw new Error('Bibliothèque introuvable');
+        }
+        var cv = await referenceWidgetFu();
+        var nb = nouveauBadgeFu();
+        cv.access = 'full';
+        cv.widgetOptions = { copie: nb };
+        var r = await agir([['CreateViewSection', bib.ref, 0, 'custom', null, null]]);
+        var res = r && r.retValues ? r.retValues[0] || {} : {};
+        if (!res.viewRef || !res.sectionRef) {
+            throw new Error('Page non créée');
+        }
+        vueCreee = res.viewRef;
+        await agir([
+            ['UpdateRecord', '_grist_Views', res.viewRef, { name: nom }],
+            ['UpdateRecord', '_grist_Views_section', res.sectionRef, { title: nom, description: 'Impression du document, sans paramétrage. Ses réglages se font depuis la page admin de WuitFusion.', options: JSON.stringify({ customView: JSON.stringify(cv) }) }]
+        ]);
+        badgeCree = nb;
+        etat.pagesFu[nb] = { nom: nom, docs: [b.cle] };
+        await ecrirePagesFu();
+        etat.nomPubFu = null;
+        masquerLoader();
+        montrerEtapePublierFu();
+        afficherSucces('La page « ' + nom + ' » est partagée : elle apparaît dans la liste des pages du document.');
+    }
+    catch (e) {
+        masquerLoader();
+        if (badgeCree) {
+            delete etat.pagesFu[badgeCree];
+        }
+        if (vueCreee) {
+            await agir([['RemoveRecord', '_grist_Views', vueCreee]]).catch(function (eA) { logSecurite('AVERTISSEMENT', 'Création de page non annulée', eA); });
+        }
+        afficherErreur('La page n\'a pas été partagée. Réessayez.', e);
+    }
+}
+/* Le document supprimé emporte sa page des utilisateurs. Une ancienne page
+   commune perd seulement ce document de sa liste. */
+async function retirerPagesDuDocFu(cle) {
+    var pages = etat.pagesFu || {};
+    var touche = false;
+    var d = null;
+    var ids = Object.keys(pages);
+    for (var i = 0; i < ids.length; i++) {
+        var x = ids[i];
+        var docs = pages[x].docs;
+        if (!Array.isArray(docs) || docs.indexOf(cle) === -1) {
+            continue;
+        }
+        touche = true;
+        if (docs.length > 1) {
+            pages[x].docs = docs.filter(function (y) { return y !== cle; });
+            continue;
+        }
+        try {
+            d = d || await lireTable('_grist_Views_section');
+            var vue = vueDuBadgeFu(d, x);
+            if (vue) {
+                await agir([['RemoveRecord', '_grist_Views', vue]]);
+            }
+        }
+        catch (e) {
+            logSecurite('AVERTISSEMENT', 'Page du document supprimé non retirée', e);
+        }
+        delete pages[x];
+    }
+    if (touche) {
+        await ecrirePagesFu();
+    }
+}
+async function retirerPageDocFu(badge) {
+    var p = (etat.pagesFu || {})[badge];
+    if (!p) {
+        return;
+    }
+    var commune = pageCommuneFu(badge);
+    var ok = await confirmerAction('Retirer la page « ' + (p.nom || '') + ' » ?', commune ? 'La page disparaît du document, pour tous les documents qu\'elle proposait. Les documents et leurs réglages ne sont pas touchés.' : 'La page disparaît du document. Le document et ses réglages ne sont pas touchés : vous pourrez le partager de nouveau.', 'Retirer la page', { danger: true });
+    if (!ok) {
+        return;
+    }
+    afficherLoader('Retrait de la page…');
+    try {
+        var d = await lireTable('_grist_Views_section');
+        var vue = vueDuBadgeFu(d, badge);
+        if (vue) {
+            await agir([['RemoveRecord', '_grist_Views', vue]]);
+        }
+        delete etat.pagesFu[badge];
+        await ecrirePagesFu();
+        masquerLoader();
+        montrerEtapePublierFu();
+        afficherSucces('La page « ' + (p.nom || '') + ' » est retirée.');
+    }
+    catch (e) {
+        masquerLoader();
+        afficherErreur('La page n\'a pas été retirée. Réessayez.', e);
+    }
+}
 function etapeVerifierPublierFu(b) {
     return creer('div', { classe: 'w-rgs' }, [
         creer('p', { classe: 'w-mention', texte: 'Le document est préparé pour chaque ligne retenue par les filtres.' }),
@@ -4695,6 +4703,9 @@ function contenuEtapeFu(b, nom) {
     }
     else if (nom === 'Les droits') {
         c = creer('div', {}, [b.fiche ? reglageFicheFu(b) : reglageModificationFu(b), sousTitreFu('Les personnes et leurs droits'), contenuDroitsLu()]);
+    }
+    else if (nom === 'Partager') {
+        c = etapePublierFu(b);
     }
     if (c && nom !== 'La numérotation' && nom !== 'Les droits') {
         aidesEnInfobulles(c);
@@ -4747,7 +4758,9 @@ function panneauParamFu(b) {
     });
     var tete = creer('div', { classe: 'w-atl-tete' }, [creer('h2', { classe: 'w-titre-fluo', id: 'pTitreParam', texte: 'Paramétrage du document', attrs: { tabindex: '-1' } }),
         creer('span', { classe: 'w-pousse' }),
-        bouton('Fermer le paramétrage', 'discret', 'close-line', function () { return allerAccueilFu(); }, { petit: true, iconeSeule: true, id: 'pFermerParam' })]);
+        bouton('Fermer le paramétrage', 'discret', 'close-line', function () { if (!etat.pleinePageFu) {
+            basculerPleinePageFu();
+        } }, { petit: true, iconeSeule: true, id: 'pFermerParam', attrs: { title: 'Fermer le paramétrage : le document prend toute la place' } })]);
     return creer('aside', { classe: 'w-atelier', id: 'pAtelier', attrs: { 'aria-label': 'Paramétrage du document' } }, [
         creer('div', { classe: 'w-atelier__defile', id: 'pAtelierDefile' }, [tete, b.avance ? null : creer('div', { classe: 'w-elem-zone w-fu-elem', id: 'pElementZone', attrs: { 'aria-live': 'polite' } }, panneauElement()), ol, b.avance ? creer('div', { id: 'pBlocsAvance', classe: 'w-fu-avance' }, [colonneBlocs()]) : null, creer('div', { classe: 'w-rg-fin w-fu-suppr' }, [bouton('Supprimer le document', 'discret', 'delete-line', supprimerDocument, { petit: true, id: 'aSupprimer', classe: 'w-bouton-danger', attrs: { title: 'Ses réglages sont effacés. Vos tables et leurs lignes restent dans le document Grist.' } })])]),
         creer('div', { classe: 'w-atelier__bas' }, [creer('p', { classe: 'w-mention w-statut', id: 'aStatut', attrs: { role: 'status' }, texte: b.statut || '' })])]);
@@ -4755,8 +4768,9 @@ function panneauParamFu(b) {
 /* Le document au centre se modifie directement, comme dans un traitement
    de texte : barre d'outils au-dessus, écriture dans la page, paramétrage
    à droite. Seule la vue « Liste des éléments » reste un aperçu. */
-/* Pleine page : le paramétrage se cache, le document prend toute la
-   largeur. Échap ou le même bouton le fait revenir. */
+/* Paramétrage replié : le panneau se cache, le document prend toute la
+   largeur. La croix du panneau le replie, le bouton « Paramétrage » le
+   rouvre ; on reste dans le document. Échap le rouvre aussi. */
 function basculerPleinePageFu() {
     etat.pleinePageFu = !etat.pleinePageFu;
     var at = document.querySelector('.w-fu-atelier');
@@ -4765,15 +4779,22 @@ function basculerPleinePageFu() {
     }
     var bt = document.getElementById('pPleinePage');
     if (bt) {
-        vider(bt);
-        bt.appendChild(document.createTextNode(etat.pleinePageFu ? 'Quitter la pleine page' : 'Pleine page'));
-        bt.classList.remove('fr-icon-fullscreen-line', 'fr-icon-fullscreen-exit-line');
-        bt.classList.add(etat.pleinePageFu ? 'fr-icon-fullscreen-exit-line' : 'fr-icon-fullscreen-line');
-        bt.setAttribute('aria-pressed', etat.pleinePageFu ? 'true' : 'false');
-        bt.setAttribute('title', etat.pleinePageFu ? 'Revenir au paramétrage (Échap)' : 'Cacher le paramétrage pour voir le document en grand');
+        bt.setAttribute('aria-pressed', etat.pleinePageFu ? 'false' : 'true');
+        bt.setAttribute('title', etat.pleinePageFu ? 'Ouvrir le paramétrage' : 'Fermer le paramétrage');
     }
     majApercuBrouillon();
-    annoncer(etat.pleinePageFu ? 'Document en pleine page. Échap pour revenir au paramétrage.' : 'Paramétrage affiché.');
+    if (etat.pleinePageFu) {
+        if (bt) {
+            bt.focus();
+        }
+    }
+    else {
+        var t = document.getElementById('pTitreParam');
+        if (t) {
+            t.focus();
+        }
+    }
+    annoncer(etat.pleinePageFu ? 'Paramétrage fermé : le document prend toute la place.' : 'Paramétrage ouvert.');
 }
 document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && etat.pleinePageFu && !e.defaultPrevented && !(typeof _suggestOuverte !== 'undefined' && _suggestOuverte) && !document.querySelector('[role=dialog][open], dialog[open]')) {
@@ -4797,9 +4818,10 @@ function centreApercuFu(b) {
     var tete = creer('div', { classe: 'w-fu-centre__tete' }, [
         bouton('Accueil', 'secondaire', 'arrow-left-line', function () { return allerAccueilFu(); }, { petit: true, id: 'pAccueil' }),
         creer('span', { classe: 'w-fu-centre__nom', texte: b.name || 'Document sans titre' }),
+        etiquetteEtatFu(b),
         ecrire ? affichageTeteFu(b) : creer('span', { classe: 'w-mention', texte: 'Aperçu avec vos données, en lecture seule' }),
         creer('span', { classe: 'w-pousse' }),
-        bouton(etat.pleinePageFu ? 'Quitter la pleine page' : 'Pleine page', 'secondaire', etat.pleinePageFu ? 'fullscreen-exit-line' : 'fullscreen-line', basculerPleinePageFu, { petit: true, id: 'pPleinePage', attrs: { 'aria-pressed': etat.pleinePageFu ? 'true' : 'false', title: etat.pleinePageFu ? 'Revenir au paramétrage (Échap)' : 'Cacher le paramétrage pour voir le document en grand' } })]);
+        bouton('Paramétrage', 'secondaire', 'settings-5-line', basculerPleinePageFu, { petit: true, id: 'pPleinePage', attrs: { 'aria-pressed': etat.pleinePageFu ? 'false' : 'true', 'aria-controls': 'pAtelier', title: etat.pleinePageFu ? 'Ouvrir le paramétrage' : 'Fermer le paramétrage' } })]);
     if (b.vueType) {
         return creer('section', { classe: 'w-fu-centre w-fu-centre--types', attrs: { 'aria-label': 'Changer de type de document' } }, [tete, creer('div', { classe: 'w-fu-types' }, [etapeChangerType()])]);
     }
@@ -4994,8 +5016,9 @@ function encadreChoixFu() {
         creer('div', { classe: 'fr-select-group' }, [creer('label', { classe: 'fr-label', attrs: { 'for': 'pAccTable' }, texte: 'Table des données' }), sel]),
         creer('div', { classe: 'w-choix-table-fu__bas' }, [bouton('Annuler', 'tertiaire', null, function () { etat.choixFu = false; afficherVue('accueil', true); }, { id: 'pAccAnnuler' }), ok])]);
 }
-function badgeStatutFu() {
-    return null;
+function badgeStatutFu(cle) {
+    var n = pagesDocFu(cle).length;
+    return creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon ' + (n ? 'fr-badge--success' : 'w-badge-brouillon'), texte: n ? 'Partagé' : 'Personnel' });
 }
 function carteVideFu(id, titre, texte, action) {
     var b = bouton('Commencer', null, 'arrow-right-line', action, { petit: true, id: id, iconeDroite: true });
@@ -5023,7 +5046,7 @@ function listeMesFu(objets, ouvrir) {
     }
     var ul = creer('ul', { classe: 'w-acc__liste' });
     objets.forEach(function (t, k) {
-        var pages = pagesDocFu(t.cle).map(function (x) { return etat.nomsPages[x]; }).filter(Boolean);
+        var pages = pagesDocFu(t.cle).map(function (x) { return etat.pagesFu[x].nom; }).filter(Boolean);
         var b = bouton('Modifier', 'secondaire', 'arrow-right-line', function () { return ouvrir(t.cle); }, { petit: true, id: 'pOuvrir' + k, iconeDroite: true });
         var li = creer('li', { classe: 'w-acc__ligne w-acc__ligne--clic' }, [
             creer('span', { classe: 'w-acc__ligne-ico fr-icon-file-text-line', attrs: { 'aria-hidden': 'true' } }),
@@ -5043,8 +5066,18 @@ function encartFichierFu() {
         creer('p', {}, [creer('a', { classe: 'fr-link', id: 'pLienImport', texte: 'Comment importer un fichier dans Grist', attrs: { href: 'https://support.getgrist.com/fr/imports/', target: '_blank', rel: 'noopener', title: 'Comment importer un fichier dans Grist - nouvelle fenêtre' } })]),
         creer('p', { texte: 'Revenez ensuite ici et choisissez « Mes données sont dans ce document » : votre nouvelle table y apparaît.' })]);
 }
-function pagesDocFu() {
-    return [];
+/* Une page publiée contient un seul document. Les pages d'avant la 1.7.1
+   qui en regroupent plusieurs (ou « Tous les documents ») restent lues. */
+function pagesDocFu(cle) {
+    var pages = etat.pagesFu || {};
+    return Object.keys(pages).filter(function (x) {
+        var d = pages[x].docs;
+        return !Array.isArray(d) || !d.length || d.indexOf(cle) !== -1;
+    });
+}
+function pageCommuneFu(badge) {
+    var d = ((etat.pagesFu || {})[badge] || {}).docs;
+    return !Array.isArray(d) || d.length !== 1;
 }
 function objetsFu() {
     return etat.tableaux.map(function (t) { return { cle: t.cle, config: { name: t.config.name, description: t.config.table ? 'Table « ' + libelleTable(t.config.table) + ' »' : '' } }; });
@@ -5112,7 +5145,7 @@ function rendreAccueilFu(zone) {
         atelierViergeFu(zone);
         return;
     }
-    if (!etat.rubFuChoisie || ['mes', 'donnees', 'modeles', 'fichier', 'pages', 'droits'].indexOf(etat.rubFu) === -1) {
+    if (!etat.rubFuChoisie || ['mes', 'donnees', 'modeles', 'fichier', 'droits'].indexOf(etat.rubFu) === -1) {
         etat.rubFu = etat.tableaux.length ? 'mes' : (tablesAccueilFu().length ? 'donnees' : 'modeles');
     }
     var rub = etat.rubFu;
@@ -5141,7 +5174,6 @@ function rendreAccueilFu(zone) {
     item('modeles', 'Je n\'ai pas encore de données', 'add-circle-line');
     item('fichier', 'Mes données sont dans un fichier', 'upload-2-line', true);
     menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: 'Réglages' }));
-    item('pages', 'Page des utilisateurs', 'user-line');
     item('droits', 'Les droits', 'lock-line');
     var titres = { mes: 'Les documents', donnees: 'Mes données sont dans ce document', modeles: 'Je n\'ai pas encore de données', fichier: 'Mes données sont dans un fichier', pages: 'Page des utilisateurs', droits: 'Les droits' };
     var scene = creer('section', { classe: 'w-acc__scene', attrs: { 'aria-labelledby': 'titreVue' } }, [creer('h2', { classe: 'w-titre-fluo', id: 'titreVue', texte: titres[rub], attrs: { tabindex: '-1' } })]);
@@ -5161,9 +5193,6 @@ function rendreAccueilFu(zone) {
     }
     else if (rub === 'fichier') {
         scene.appendChild(encartFichierFu());
-    }
-    else if (rub === 'pages') {
-        scene.appendChild(contenuPagesFu());
     }
     else if (rub === 'droits') {
         scene.appendChild(contenuDroits());
@@ -5614,6 +5643,10 @@ var AIDE = {
             ] },
         'Pour les utilisateurs': { titre: 'ce que les utilisateurs peuvent faire de leurs documents.', points: [
                 'Les lignes qui donnent un document, le nom des fichiers, la numérotation automatique et le marquage « imprimé ».'
+            ] },
+        'Partager': { titre: 'donner accès à ce document à d\'autres personnes, sur une page à part.', points: [
+                '« Partager la page » : une nouvelle page apparaît dans le document, avec ce document seul, rempli avec les données.',
+                '« Retirer la page » : la page disparaît ; le document et ses réglages restent, vous pouvez le partager de nouveau.'
             ] },
         'Les droits': { titre: 'inviter les personnes, leur donner un rôle, poser les règles d\'accès.', points: [
                 '« Inviter les personnes » : bouton « Partager », « Gérer les utilisateurs », un courriel et un rôle par personne.',
@@ -7691,8 +7724,9 @@ function majBandeauRole() {
     if (!b) {
         return;
     }
-    var admin = !etat.page && !!etat.peutParametrer;
-    var role = admin ? 'Admin' : '';
+    /* L'étiquette dit quel genre de page on regarde, jamais qui la regarde :
+       « Admin » sur la page admin, rien sur une page des utilisateurs. */
+    var role = etat.badgeFu ? '' : 'Admin';
     b.textContent = role;
     b.hidden = !role;
 }
@@ -10813,7 +10847,7 @@ async function copierTexte() {
 }
 async function supprimerDocument() {
     var cfg = etat.config;
-    var ok = await confirmerAction('Supprimer le document « ' + (cfg ? cfg.name : '') + ' » ?', 'Il disparaît pour les utilisateurs et ses réglages sont effacés. Vos tables et leurs lignes restent dans le document Grist. Cette action est définitive.', 'Supprimer le document', { danger: true });
+    var ok = await confirmerAction('Supprimer le document « ' + (cfg ? cfg.name : '') + ' » ?', 'Il disparaît pour les utilisateurs, sa page des utilisateurs est retirée et ses réglages sont effacés. Vos tables et leurs lignes restent dans le document Grist. Cette action est définitive.', 'Supprimer le document', { danger: true });
     if (!ok) {
         return;
     }
@@ -10827,6 +10861,7 @@ async function supprimerDocument() {
         if (etat.biblioLigne) {
             await agir([['RemoveRecord', etat.biblio, etat.biblioLigne]]);
         }
+        await retirerPagesDuDocFu(etat.cleConfig);
         reinitialiserVue();
         etat.brouillon = null;
         etat.biblioLigne = null;
@@ -10860,7 +10895,7 @@ function rendreEchec(zone) {
         bouton('Réessayer', null, 'refresh-line', initialiser)]));
 }
 var ETAPES = ['Point de départ', 'Vos données', 'La mise en page', 'Le texte du document', 'Pour les utilisateurs', 'Récapitulatif'];
-var ETAPES_PARAM = ['Nom et description', 'Les données', 'Les filtres', 'La page', 'La numérotation', 'L\'impression', 'Vérifier', 'Les droits'];
+var ETAPES_PARAM = ['Nom et description', 'Les données', 'Les filtres', 'La page', 'La numérotation', 'L\'impression', 'Vérifier', 'Les droits', 'Partager'];
 var ETAPE_FINALE = 6;
 var SEUIL_RECHERCHE_TABLES = 8;
 function demarrerCreation() {
