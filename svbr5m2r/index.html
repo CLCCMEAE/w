@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitAdmin
-  Version : 1.4.13 - 03/12/2026
+  Version : 1.4.14 - 03/12/2026
   Description : page d'accueil des admins : mise en route et publication des services pour les agents.
 -->
 <head>
@@ -363,7 +363,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.4.13';
+var VERSION_WIDGET = '1.4.14';
 var HOMOLOGUE = false;
 /* Couleurs des choix définies dans Grist (fond, texte, gras, italique, souligné, barré) */
 var TAILLE_MAX_SVG = 200000;
@@ -2917,6 +2917,8 @@ var COLONNES_STRUCTURE = [
         description: 'Vrai tant que le mode structure est ouvert et que son heure de fin n\'est pas passée. C\'est cette colonne que teste la règle spéciale de structure.' }
 ];
 var CONDITION_STRUCTURE = 'user.Access == OWNER and user.Personne.MODE_STRUCTURE_VALIDE == True';
+var LIBELLE_DA_FONCTION = 'VOTRE FONCTION', AIDE_DA_FONCTION = 'Par exemple : assistante, chargé de mission.';
+var LIBELLE_DA_SERVICE = 'VOTRE SERVICE', AIDE_DA_SERVICE = 'Choisi dans la liste des services du poste : c\'est lui qui désigne qui valide vos demandes.';
 var ID_DA = 'DEMANDES_D_ACCES_', TITRE_DA = '📝 DEMANDES D\'ACCÈS ⚡';
 var GESTION_DA = {
     achats: { col: 'GESTION_ACHATS', label: 'ACHATS', choix: { 'Valider les demandes de mon service': 'Valideur', 'Traiter les demandes': 'Gestionnaire achats' } },
@@ -2929,7 +2931,8 @@ var COLONNES_DA = [
     { id: 'PRENOM', type: 'Text', label: 'PRÉNOM', description: 'Prénom de la personne qui demande un accès.' },
     { id: 'NOM', type: 'Text', label: 'NOM', description: 'Nom de famille de la personne qui demande un accès.' },
     { id: 'EMAIL', type: 'Text', label: 'ADRESSE ÉLECTRONIQUE PROFESSIONNELLE', description: 'Celle avec laquelle la personne se connectera au document.' },
-    { id: 'FONCTION_SERVICE', type: 'Text', label: 'VOTRE FONCTION ET VOTRE SERVICE', description: 'Par exemple : assistante, service de presse.' }
+    { id: 'FONCTION_SERVICE', type: 'Text', label: LIBELLE_DA_FONCTION, description: AIDE_DA_FONCTION },
+    { id: 'SERVICE', type: 'Choice', label: LIBELLE_DA_SERVICE, choix: [], description: AIDE_DA_SERVICE }
 ].concat(Object.keys(GESTION_DA).map(function (k) { var g = GESTION_DA[k]; return { id: g.col, type: 'ChoiceList', label: g.label, choix: Object.keys(g.choix), description: AIDE_GESTION_DA }; })).concat([
     { id: 'COMMENTAIRE', type: 'Text', label: 'UN COMMENTAIRE POUR L\'ADMINISTRATEUR', description: 'Facultatif.' },
     { id: 'STATUT', type: 'Choice', label: 'STATUT', choix: ['À étudier', 'Acceptée', 'Refusée'], formula: '"À étudier"', recalcWhen: 0, description: 'À étudier, Acceptée ou Refusée : changé par WuitAdmin. À retirer du formulaire.' },
@@ -2979,6 +2982,10 @@ async function lirePersonnesPoste() {
     _donnees[t] = null;
     etat.pp.lignes = enLignes(await lireTable(t)).sort(function (a, b) { return String(a.NOM || '').localeCompare(String(b.NOM || ''), 'fr') || String(a.PRENOM || '').localeCompare(String(b.PRENOM || ''), 'fr'); });
     await refermerStructuresExpirees();
+    if (!etat.questionsDaTentees) {
+        etat.questionsDaTentees = true;
+        await assurerQuestionsDemandes();
+    }
 }
 function surveillerStructure() {
     if (etat.surveilleStructure) {
@@ -3292,6 +3299,43 @@ function tableDemandes() {
     }
     return Object.keys(etat.meta.tables).filter(function (t) { return /^DEMANDES_D_ACCES_?\d*$/i.test(t); }).sort(function (a, b) { return a.length - b.length; })[0] || null;
 }
+/* Formulaire d'accès en deux questions : la fonction en texte libre, le
+   service dans la liste des services du poste, tenue à jour ici. Une liste
+   créée avant (une seule question « fonction et service ») est complétée.
+   Il faut la structure ouverte : sinon rien n'est changé. */
+async function assurerQuestionsDemandes() {
+    var t = etat.da && etat.da.table;
+    if (!t || !etat.proprietaire) {
+        return;
+    }
+    var act = [];
+    var f = infoColonne(t, 'FONCTION_SERVICE');
+    if (f && f.label !== LIBELLE_DA_FONCTION) {
+        act.push(['ModifyColumn', t, 'FONCTION_SERVICE', { untieColIdFromLabel: true }]);
+        act.push(['ModifyColumn', t, 'FONCTION_SERVICE', { label: LIBELLE_DA_FONCTION, description: AIDE_DA_FONCTION }]);
+    }
+    var choix = servicesDuPoste().slice();
+    var s = infoColonne(t, 'SERVICE');
+    if (!s) {
+        act.push(['AddColumn', t, 'SERVICE', { type: 'Choice', label: LIBELLE_DA_SERVICE, isFormula: false, untieColIdFromLabel: true, description: AIDE_DA_SERVICE, widgetOptions: JSON.stringify({ choices: choix }) }]);
+    }
+    else if (String(s.type) === 'Choice') {
+        var actuels = (s.options && Array.isArray(s.options.choices)) ? s.options.choices : [];
+        if (actuels.join('\n') !== choix.join('\n')) {
+            act.push(['ModifyColumn', t, 'SERVICE', { widgetOptions: JSON.stringify(Object.assign({}, s.options || {}, { choices: choix })) }]);
+        }
+    }
+    if (!act.length) {
+        return;
+    }
+    try {
+        await agir(act);
+        await chargerMeta();
+    }
+    catch (e) {
+        logSecurite('INFO', 'Questions du formulaire d\'accès non mises à jour (structure verrouillée ou droits insuffisants)', e);
+    }
+}
 async function lireDemandesAcces() {
     var t = tableDemandes();
     etat.da = { table: t, lignes: [] };
@@ -3359,6 +3403,7 @@ async function creerTableDemandes() {
             }
         }
         await chargerMeta();
+        etat.questionsDaTentees = false;
         await lirePersonnesPoste();
         masquerLoader();
         afficherVue('admin', true);
@@ -3561,7 +3606,7 @@ function brouillonDemande(d) {
             var demandes = (rd[k] || []).filter(function (r) { return rolesDe(k).indexOf(r) !== -1 && r !== 'Agent'; });
             roles[k] = enCases(k) ? demandes : (demandes[demandes.length - 1] || 'Agent');
         });
-        etat.ppBrouillons[cle] = { service: serviceDevine(d.FONCTION_SERVICE), roles: roles };
+        etat.ppBrouillons[cle] = { service: servicesDuPoste().indexOf(d.SERVICE) !== -1 ? d.SERVICE : serviceDevine(d.FONCTION_SERVICE), roles: roles };
     }
     return etat.ppBrouillons[cle];
 }
@@ -3578,7 +3623,7 @@ function ligneDemande(d, ks, i) {
             relayer(accepterDemande(d, b, inp, sv), 'Acceptation');
         }
     }, { oui: 'Accepté', non: 'En attente' });
-    var infos = [d.EMAIL, d.FONCTION_SERVICE ? String(d.FONCTION_SERVICE) : '', typeof d.CREE_LE === 'number' ? 'reçue le ' + texteDate(d.CREE_LE, true) : ''].filter(Boolean).join(' · ');
+    var infos = [d.EMAIL, d.FONCTION_SERVICE ? 'Fonction : ' + String(d.FONCTION_SERVICE) : '', typeof d.CREE_LE === 'number' ? 'reçue le ' + texteDate(d.CREE_LE, true) : ''].filter(Boolean).join(' · ');
     var cells = [creer('th', { attrs: { scope: 'row' } }, [creer('div', { classe: 'a-pers__tete' }, [tog, creer('div', {}, [creer('span', { classe: 'a-pers__nom' }, [nom, ' ', creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon fr-badge--new a-badge', texte: 'Demande' })]),
         creer('span', { classe: 'a-pages', texte: infos }), d.COMMENTAIRE ? creer('span', { classe: 'a-pages', texte: 'Commentaire : ' + String(d.COMMENTAIRE) }) : null])])]), creer('td', {}, [sv])];
     ks.forEach(function (k) {
@@ -3698,11 +3743,13 @@ function ouvrirFichePersonne(p, demande) {
     var champs = { prenom: saisie('fpPrenom', src.PRENOM || ''), nom: saisie('fpNom', src.NOM || ''), email: saisie('fpEmail', String(src.EMAIL || '').toLowerCase(), { type: 'email' }),
         service: liste('fpService', servicesDuPoste().map(function (s) { return { valeur: s, libelle: s }; }).concat([{ valeur: NOUVEAU, libelle: 'Ajouter un service…' }]), src.SERVICE || '', { vide: 'Sans service' }),
         nouveau: saisie('fpServiceNouveau', ''),
+        fonction: saisie('fpFonction', String(src.FONCTION || (demande && demande.FONCTION_SERVICE) || '')),
         admin: creer('input', { id: 'fpAdmin', attrs: { type: 'checkbox' }, coche: !!src.ADMIN }) };
     champs.prenom.setAttribute('maxlength', '80');
     champs.nom.setAttribute('maxlength', '80');
     champs.email.setAttribute('maxlength', '200');
     champs.nouveau.setAttribute('maxlength', '80');
+    champs.fonction.setAttribute('maxlength', '120');
     var grNouveau = groupeChamp('Nom du nouveau service', champs.nouveau);
     grNouveau.hidden = true;
     champs.service.addEventListener('change', function () {
@@ -3711,7 +3758,7 @@ function ouvrirFichePersonne(p, demande) {
             champs.nouveau.focus();
         }
     });
-    var aideService = demande && demande.FONCTION_SERVICE ? 'Indiqué dans la demande : ' + String(demande.FONCTION_SERVICE) : null;
+    var aideService = demande && (demande.SERVICE || demande.FONCTION_SERVICE) ? 'Indiqué dans la demande : ' + String(demande.SERVICE || demande.FONCTION_SERVICE) : null;
     var rd = demande ? rolesDemandes(demande) : {};
     var roles = {};
     var blocs = servicesRoles().map(function (k) {
@@ -3786,8 +3833,8 @@ function ouvrirFichePersonne(p, demande) {
         if (blocAdmin) {
             v.ADMIN = estAdmin;
         }
-        if (neuf && demande && demande.FONCTION_SERVICE && infoColonne(etat.pp.table, 'FONCTION')) {
-            v.FONCTION = String(demande.FONCTION_SERVICE).slice(0, 120);
+        if (infoColonne(etat.pp.table, 'FONCTION')) {
+            v.FONCTION = champs.fonction.value.trim().slice(0, 120);
         }
         var adminChange = !neuf && blocAdmin && !!src.ADMIN !== estAdmin;
         act.push(p ? ['UpdateRecord', etat.pp.table, p.id, v] : ['AddRecord', etat.pp.table, null, v]);
@@ -3800,6 +3847,7 @@ function ouvrirFichePersonne(p, demande) {
             if (demande) {
                 demande.STATUT = demande._table && demande._table !== etat.biblio ? 'Acceptée' : 'Autorisée';
             }
+            etat.questionsDaTentees = false;
             await chargerMeta();
             await lirePersonnesPoste();
             masquerLoader();
@@ -3828,7 +3876,7 @@ function ouvrirFichePersonne(p, demande) {
     var el = creer('aside', { classe: 'a-panneau', attrs: { role: 'region', 'aria-labelledby': 'fpTitre' } }, [
         creer('div', { classe: 'a-panneau__tete' }, [creer('h2', { classe: 'a-panneau__titre', id: 'fpTitre', texte: neuf ? (demande ? 'Accepter la demande' : 'Ajouter une personne') : nomP(p) }), bouton('Fermer', 'discret', 'close-line', fermerPanneau, { petit: true, id: 'fpFermer' })]),
         creer('form', { classe: 'a-panneau__corps', id: 'fpForm', attrs: { novalidate: true } }, [creer('div', { classe: 'a-fp-deux' }, [groupeChamp('Prénom', champs.prenom), groupeChamp('Nom', champs.nom, null, true)]),
-            groupeChamp('Adresse', champs.email, 'Celle avec laquelle la personne se connecte au document.', true), groupeChamp('Service', champs.service, aideService, !!demande), grNouveau, neuf ? null : blocStructureFiche(p)].concat(blocs).concat([blocAdmin, erreur])),
+            groupeChamp('Adresse', champs.email, 'Celle avec laquelle la personne se connecte au document.', true), groupeChamp('Service', champs.service, aideService, !!demande), grNouveau, infoColonne(etat.pp.table, 'FONCTION') ? groupeChamp('Fonction', champs.fonction) : null, neuf ? null : blocStructureFiche(p)].concat(blocs).concat([blocAdmin, erreur])),
         creer('div', { classe: 'a-panneau__pied' }, [p ? bouton(p.INACTIF ? 'Réactiver' : 'Rendre inactive', 'tertiaire', null, basculer, { id: 'fpInactif' }) : null, creer('span', { classe: 'a-pousse' }),
             bouton('Annuler', 'secondaire', null, fermerPanneau, { id: 'fpAnnuler' }), bouton('Enregistrer', null, 'check-line', enregistrer, { id: 'fpEnregistrer' })])
     ]);
