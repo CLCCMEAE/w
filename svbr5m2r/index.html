@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitAdmin
-  Version : 1.4.8 - 03/12/2026
+  Version : 1.4.9 - 03/12/2026
   Description : page d'accueil des admins : mise en route et publication des services pour les agents.
 -->
 <head>
@@ -349,7 +349,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.4.8';
+var VERSION_WIDGET = '1.4.9';
 var HOMOLOGUE = false;
 /* Couleurs des choix définies dans Grist (fond, texte, gras, italique, souligné, barré) */
 var TAILLE_MAX_SVG = 200000;
@@ -1367,10 +1367,16 @@ var ETATS = {
 };
 var NIVEAUX = { fini: { libelle: 'À finir', badge: 'warning' }, verifier: { libelle: 'À vérifier', badge: 'info' }, faits: { libelle: 'Prêt', badge: 'success' } };
 var LIBELLES_ROLES = {
-    achats: { 'Agent': 'Demander', 'Valideur': 'Valider les demandes de mon service', 'Gestionnaire achats': 'Traiter les demandes', 'Gestionnaire hors catalogue': 'Traiter le hors catalogue' },
-    billets: { 'Agent': 'Demander', 'Secrétariat': 'Demander', 'Valideur': 'Valider les demandes de mon service', 'Gestionnaire billets': 'Traiter les demandes' },
-    salles: { 'Agent': 'Réserver', 'Valideur': 'Valider les réservations' },
-    trajets: { 'Agent': 'Demander', 'Suivi du service': 'Suivre les demandes de mon service', 'Gestionnaire trajets': 'Traiter les demandes' }
+    achats: { 'Agent': 'Agent', 'Valideur': 'Valideur', 'Gestionnaire achats': 'Gestionnaire', 'Gestionnaire hors catalogue': 'Gestionnaire hors catalogue' },
+    billets: { 'Agent': 'Agent', 'Secrétariat': 'Agent', 'Valideur': 'Valideur', 'Gestionnaire billets': 'Gestionnaire' },
+    salles: { 'Agent': 'Agent', 'Valideur': 'Valideur' },
+    trajets: { 'Agent': 'Agent', 'Suivi du service': 'Suivi du service', 'Gestionnaire trajets': 'Gestionnaire' }
+};
+var ANCIENS_LIBELLES_ROLES = {
+    achats: { 'Demander': 'Agent', 'Valider les demandes de mon service': 'Valideur', 'Traiter les demandes': 'Gestionnaire achats', 'Traiter le hors catalogue': 'Gestionnaire hors catalogue' },
+    billets: { 'Demander': 'Agent', 'Valider les demandes de mon service': 'Valideur', 'Traiter les demandes': 'Gestionnaire billets' },
+    salles: { 'Réserver': 'Agent', 'Valider les réservations': 'Valideur' },
+    trajets: { 'Demander': 'Agent', 'Suivre les demandes de mon service': 'Suivi du service', 'Traiter les demandes': 'Gestionnaire trajets' }
 };
 function codeRole(k, v) {
     if (v === 'Chef de service') {
@@ -1383,7 +1389,7 @@ function codeRole(k, v) {
     if (m[v]) {
         return v;
     }
-    return Object.keys(m).filter(function (c) { return c !== 'Secrétariat' && m[c] === v; })[0] || v;
+    return Object.keys(m).filter(function (c) { return c !== 'Secrétariat' && m[c] === v; })[0] || (ANCIENS_LIBELLES_ROLES[k] || {})[v] || v;
 }
 function libelleRole(k, code) { return (LIBELLES_ROLES[k] || {})[code] || code; }
 function aLeRole(p, col, k, code) { return listeValeurs(p[col]).some(function (v) { return codeRole(k, v) === code; }); }
@@ -1647,7 +1653,7 @@ async function verifier(r) {
                 }
             }
             if (c.horsCatalogue !== false && c.gestionnairesHC === true && !pa.some(function (p) { return aLeRole(p, 'ROLE_ACHATS', 'achats', 'Gestionnaire hors catalogue'); })) {
-                fini('Le hors catalogue est confié à d\'autres gestionnaires, mais personne n\'a le rôle « Traiter le hors catalogue ».');
+                fini('Le hors catalogue est confié à d\'autres gestionnaires, mais personne n\'a le rôle « Gestionnaire hors catalogue ».');
             }
             if (c.horsCatalogue !== false && c.validationChef !== false) {
                 var sa = servicesSansRole(pa, 'ROLE_ACHATS', 'achats', 'Valideur');
@@ -2871,13 +2877,13 @@ async function cacherCettePage() {
 }
 var ROLES_PERSONNES = {
     achats: { col: 'ROLE_ACHATS', titre: '🛒 Achats', roles: ['Agent', 'Valideur', 'Gestionnaire achats'], hc: 'Gestionnaire hors catalogue',
-        aides: { 'Agent': 'pour soi ou pour un collègue', 'Valideur': 'valide le hors catalogue des personnes de son service', 'Gestionnaire achats': 'traite toutes les commandes', 'Gestionnaire hors catalogue': 'traite les achats hors catalogue' } },
+        aides: { 'Agent': 'fait ses propres demandes', 'Valideur': 'donne son accord au hors catalogue des personnes de son service, avant le traitement', 'Gestionnaire achats': 'traite les demandes de tout le poste : commandes, stock', 'Gestionnaire hors catalogue': 'traite seulement le hors catalogue de tout le poste' } },
     billets: { col: 'ROLE', titre: '✈️ Billets', roles: ['Agent', 'Valideur', 'Gestionnaire billets'],
-        aides: { 'Agent': 'pour soi ou pour un collègue', 'Valideur': 'valide les demandes des voyageurs de son service', 'Gestionnaire billets': 'réserve les billets et voit les profils voyageurs' } },
+        aides: { 'Agent': 'fait ses propres demandes', 'Valideur': 'donne son accord aux déplacements des personnes de son service, avant les billets', 'Gestionnaire billets': 'traite les demandes de tout le poste : chiffre, réserve et dépose les billets ; voit les profils voyageurs' } },
     salles: { col: 'ROLE_SALLES', titre: '🚪 Salles', roles: ['Agent', 'Valideur'],
         aides: { 'Agent': 'réserve des salles', 'Valideur': 'valide les réservations des salles qui le demandent' } },
     trajets: { col: 'ROLE_VEHICULES', titre: '🚙 Trajets', roles: ['Agent', 'Suivi du service', 'Gestionnaire trajets'],
-        aides: { 'Agent': 'pour soi ou pour un collègue', 'Suivi du service': 'voit les trajets des personnes de son service', 'Gestionnaire trajets': 'affecte chauffeurs et véhicules' } }
+        aides: { 'Agent': 'fait ses propres demandes', 'Suivi du service': 'voit les trajets des personnes de son service, sans rien valider', 'Gestionnaire trajets': 'traite les demandes de tout le poste : affecte chauffeurs et véhicules' } }
 };
 var DUREE_STRUCTURE_H = 2;
 var COLONNES_PERSONNES = {
