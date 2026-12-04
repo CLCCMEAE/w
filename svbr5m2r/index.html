@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitAdmin
-  Version : 1.4.11 - 03/12/2026
+  Version : 1.4.13 - 03/12/2026
   Description : page d'accueil des admins : mise en route et publication des services pour les agents.
 -->
 <head>
@@ -211,6 +211,8 @@
     .w-titre-fluo { line-height: 2.25rem; padding: 0 .375rem; margin: 0; font-size: 1rem; font-weight: 700; }
     .w-titre-fluo { align-self: flex-start; margin: 0 0 1rem; padding: 0 .375rem; font-size: 1rem; font-weight: 700; line-height: 2.25rem; color: var(--text-label-yellow-tournesol); background: var(--background-contrast-yellow-tournesol); display: inline-block; }
     .a-entete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; margin-bottom: 1rem; }
+    .a-sans-fiche { margin: 0 0 1rem; }
+    .a-sans-fiche .fr-btn { margin-top: .5rem; }
     .a-entete .w-titre-fluo { margin: 0; }
     .a-structure { display: flex; align-items: center; gap: .5rem; margin-left: auto; }
     .a-carte { border: 1px solid var(--border-default-grey); background: var(--background-default-grey); color: var(--text-default-grey); padding: 1rem 1.25rem; display: flex; flex-direction: column; gap: .625rem; }
@@ -361,7 +363,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.4.11';
+var VERSION_WIDGET = '1.4.13';
 var HOMOLOGUE = false;
 /* Couleurs des choix définies dans Grist (fond, texte, gras, italique, souligné, barré) */
 var TAILLE_MAX_SVG = 200000;
@@ -1648,7 +1650,6 @@ async function verifier(r) {
     var fini = function (t) { pts.push({ niveau: 'fini', texte: t }); };
     var aVerifier = function (t) { pts.push({ niveau: 'verifier', texte: t }); };
     var c = cfgDe(r);
-    var nomG = r.nomConsole ? '« ' + r.nomConsole + ' »' : 'la page de paramétrage du service';
     try {
         if (r.def.cle === 'achats') {
             var pa = await personnesDu(r);
@@ -2257,6 +2258,12 @@ function rendreAdmin(zone) {
     var attente = tous.filter(function (r) { return etatService(r) === 'attente'; }).length;
     var caches = tous.filter(function (r) { return !r.consoles.length || r.consoles.every(function (s) { return protectionsDe(s.vue).length > 0; }); }).length;
     zone.appendChild(creer('div', { classe: 'a-entete' }, [creer('h2', { classe: 'w-titre-fluo', id: 'titreVue', texte: 'Mise en route', attrs: { tabindex: '-1' } }), typeof boutonStructure === 'function' ? boutonStructure() : null]));
+    if (typeof bandeauSansFiche === 'function') {
+        var bsf = bandeauSansFiche();
+        if (bsf) {
+            zone.appendChild(bsf);
+        }
+    }
     var etapes = creer('ol', { classe: 'a-etapes' });
     var tableau = creer('table', { classe: 'a-services' }, [creer('caption', { classe: 'fr-sr-only', texte: 'État des services' }),
         creer('thead', {}, [creer('tr', {}, ['Service', 'Réglages', 'Pour les agents', 'Actions'].map(function (t) { return creer('th', { attrs: { scope: 'col' }, texte: t }); }))]),
@@ -3165,6 +3172,64 @@ function boutonStructure() {
             bouton('Refermer', 'tertiaire', 'lock-line', function () { return refermerStructure(p); }, { petit: true, id: 'aStructFermer' })]);
     }
     return null;
+}
+/* Propriétaire sans fiche d'administrateur (par exemple juste après la
+   duplication du document) : il lit et modifie tout, mais la règle spéciale
+   ne lui ouvre la structure que depuis sa fiche. Le bandeau le lui dit et
+   crée sa fiche en un clic. */
+function bandeauSansFiche() {
+    if (!etat.proprietaire || !etat.verrouStructure || !structureEnPlace() || !tablePersonnes()) {
+        return null;
+    }
+    var p = maFiche();
+    if (p && p.ADMIN && !p.INACTIF) {
+        return null;
+    }
+    if (!p && !etat.moi && !moiMemorise()) {
+        if (!etat.identiteCherchee) {
+            etat.identiteCherchee = true;
+            relayer(quiSuisJe().then(function () { afficherVue('admin', true); }), 'Identité');
+        }
+        return null;
+    }
+    var a = alerte('warning', 'Vous n\'avez pas encore de fiche d\'administrateur', 'Vous êtes propriétaire de ce document : vous pouvez tout lire et tout modifier. Mais pour publier un service, créer ou modifier des pages, des tables ou des colonnes, il faut ouvrir la structure depuis votre fiche d\'administrateur, que vous n\'avez pas encore.');
+    a.classList.add('a-sans-fiche');
+    a.appendChild(bouton('M\'ajouter comme administrateur', null, 'user-add-line', ajouterMoiAdmin, { petit: true, id: 'aMoiAdmin' }));
+    return a;
+}
+function nomsDepuisAdresse(email) {
+    var morceaux = String(email || '').split('@')[0].split(/[._-]+/).filter(Boolean);
+    var maj = function (x) { return x.charAt(0).toUpperCase() + x.slice(1); };
+    return { PRENOM: morceaux.length > 1 ? maj(morceaux[0]).slice(0, 80) : '', NOM: (morceaux.length > 1 ? morceaux.slice(1).join(' ') : morceaux.join(' ')).toUpperCase().slice(0, 80) };
+}
+async function ajouterMoiAdmin() {
+    afficherLoader('Création de votre fiche…');
+    try {
+        var email = await quiSuisJe();
+        if (!email) {
+            throw new Error('Adresse de connexion introuvable');
+        }
+        await lirePersonnesPoste();
+        var t = tablePersonnes();
+        var p = maFiche();
+        var v = { ADMIN: true };
+        if (infoColonne(t, 'INACTIF')) {
+            v.INACTIF = false;
+        }
+        await agir([p ? ['UpdateRecord', t, p.id, v] : ['AddRecord', t, null, Object.assign({ EMAIL: email }, nomsDepuisAdresse(email), v)]]);
+        await lirePersonnesPoste();
+        masquerLoader();
+        afficherVue('admin', true);
+        var moi = maFiche();
+        if (moi) {
+            ouvrirFichePersonne(moi, null);
+        }
+        toast('Votre fiche d\'administrateur est créée. Complétez-la si besoin, puis cliquez sur « Ouvrir la structure » quand vous en avez besoin.', { type: 'succes', duree: 15000 });
+    }
+    catch (e) {
+        masquerLoader();
+        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier la liste des personnes.' : 'Votre fiche n\'a pas pu être créée. Ajoutez-vous à l\'étape 2 avec « Ajouter une personne ».', e);
+    }
 }
 /* Bloc « Structure du document » de la fiche d'un admin : ouvrir la
    structure pour 2 heures, ou la refermer. */
