@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitAdmin
-  Version : 1.4.9 - 03/12/2026
+  Version : 1.4.10 - 03/12/2026
   Description : page d'accueil des admins : mise en route et publication des services pour les agents.
 -->
 <head>
@@ -283,6 +283,7 @@
     .a-fp-aide { margin: .25rem 0 0; }
     .a-tiers { margin: .375rem 0 0; font-size: .75rem; color: var(--text-mention-grey); }
     .a-pers-barre .fr-input, .a-pers-barre .fr-select { margin-top: .25rem; }
+    .a-pers-barre .fr-select { min-width: 16rem; }
     .a-gcs { display: grid; grid-template-columns: repeat(var(--a-nb, 4), minmax(0, 1fr)); gap: 1rem; align-items: stretch; }
     .a-gc { border: 1px solid var(--border-default-grey); background: var(--background-default-grey); color: var(--text-default-grey); display: flex; flex-direction: column; min-width: 0; }
     .a-gc__tete { display: flex; align-items: center; gap: .625rem; padding: 1rem 1.25rem; border-bottom: 1px solid var(--border-default-grey); }
@@ -349,7 +350,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.4.9';
+var VERSION_WIDGET = '1.4.10';
 var HOMOLOGUE = false;
 /* Couleurs des choix définies dans Grist (fond, texte, gras, italique, souligné, barré) */
 var TAILLE_MAX_SVG = 200000;
@@ -3300,6 +3301,8 @@ function rolesDe(k) {
     }
     return d.roles.slice();
 }
+function enCases(k) { return rolesMultiples(k) || rolesCochables(k).length === 1; }
+function aideRolesFiche(k) { return rolesMultiples(k) ? AIDE_ROLES_FICHE : AIDE_ROLE_UNIQUE_FICHE; }
 function rolesMultiples(k) { return !colonneRolesSimple(etat.pp && etat.pp.table, ROLES_PERSONNES[k].col) && !!COLONNES_ROLES[ROLES_PERSONNES[k].col]; }
 function rolesPersonne(p, k) {
     var d = ROLES_PERSONNES[k];
@@ -3427,7 +3430,7 @@ function remplirPersonnes() {
             cells.push(creer('td', {}, [sv]));
             ks.forEach(function (k) {
                 var d = ROLES_PERSONNES[k];
-                if (rolesMultiples(k)) {
+                if (enCases(k)) {
                     cells.push(creer('td', {}, [casesRolesPersonne(p, k)]));
                     return;
                 }
@@ -3473,6 +3476,7 @@ async function refuserDemande(d) {
         afficherErreur('La demande n\'a pas pu être refusée. Réessayez.', e);
     }
 }
+var AIDE_ROLE_UNIQUE_FICHE = 'Toute personne active réserve des salles. Cochez si elle valide aussi les réservations.';
 var AIDE_ROLES_FICHE = 'Toute personne active fait ses propres demandes. Cochez ce qu\'elle fait en plus, plusieurs cases possibles.';
 function ouvrirFichePersonne(p, demande) {
     fermerPanneau();
@@ -3500,10 +3504,10 @@ function ouvrirFichePersonne(p, demande) {
     var roles = {};
     var blocs = servicesRoles().map(function (k) {
         var d = ROLES_PERSONNES[k];
-        if (rolesMultiples(k)) {
+        if (enCases(k)) {
             var demandes = (rd[k] || []).filter(function (r) { return rolesCochables(k).indexOf(r) !== -1; });
             roles[k] = neuf ? demandes : rolesPersonne(src, k).concat(demandes).filter(function (r, i, t) { return t.indexOf(r) === i; });
-            return creer('fieldset', { classe: 'fr-fieldset a-fp-bloc' }, [creer('legend', { classe: 'fr-fieldset__legend', texte: d.titre }), creer('p', { classe: 'fr-hint-text', texte: AIDE_ROLES_FICHE })].concat(rolesCochables(k).map(function (r, i) {
+            return creer('fieldset', { classe: 'fr-fieldset a-fp-bloc' }, [creer('legend', { classe: 'fr-fieldset__legend', texte: d.titre }), creer('p', { classe: 'fr-hint-text', texte: aideRolesFiche(k) })].concat(rolesCochables(k).map(function (r, i) {
                 var id = 'fp_' + k + '_' + i;
                 var inp = creer('input', { id: id, attrs: { type: 'checkbox', name: 'fp_' + k, value: r } });
                 inp.checked = roles[k].indexOf(r) !== -1;
