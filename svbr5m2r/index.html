@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitAdmin
-  Version : 1.4.14 - 03/12/2026
+  Version : 1.4.15 - 03/12/2026
   Description : page d'accueil des admins : mise en route et publication des services pour les agents.
 -->
 <head>
@@ -363,7 +363,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.4.14';
+var VERSION_WIDGET = '1.4.15';
 var HOMOLOGUE = false;
 /* Couleurs des choix définies dans Grist (fond, texte, gras, italique, souligné, barré) */
 var TAILLE_MAX_SVG = 200000;
@@ -3303,16 +3303,21 @@ function tableDemandes() {
    service dans la liste des services du poste, tenue à jour ici. Une liste
    créée avant (une seule question « fonction et service ») est complétée.
    Il faut la structure ouverte : sinon rien n'est changé. */
+/* La fonction donnée dans une demande : colonne FONCTION_SERVICE (créée par
+   WuitAdmin) ou FONCTION (renommée à la main). */
+function fonctionDemande(d) { return String((d && (d.FONCTION_SERVICE || d.FONCTION)) || ''); }
+function colonneFonctionDA(t) { return infoColonne(t, 'FONCTION_SERVICE') ? 'FONCTION_SERVICE' : infoColonne(t, 'FONCTION') ? 'FONCTION' : null; }
 async function assurerQuestionsDemandes() {
     var t = etat.da && etat.da.table;
     if (!t || !etat.proprietaire) {
         return;
     }
     var act = [];
-    var f = infoColonne(t, 'FONCTION_SERVICE');
-    if (f && f.label !== LIBELLE_DA_FONCTION) {
-        act.push(['ModifyColumn', t, 'FONCTION_SERVICE', { untieColIdFromLabel: true }]);
-        act.push(['ModifyColumn', t, 'FONCTION_SERVICE', { label: LIBELLE_DA_FONCTION, description: AIDE_DA_FONCTION }]);
+    var cf = colonneFonctionDA(t);
+    var f = cf ? infoColonne(t, cf) : null;
+    if (f && (f.label !== LIBELLE_DA_FONCTION || f.description !== AIDE_DA_FONCTION)) {
+        act.push(['ModifyColumn', t, cf, { untieColIdFromLabel: true }]);
+        act.push(['ModifyColumn', t, cf, { label: LIBELLE_DA_FONCTION, description: AIDE_DA_FONCTION }]);
     }
     var choix = servicesDuPoste().slice();
     var s = infoColonne(t, 'SERVICE');
@@ -3323,6 +3328,10 @@ async function assurerQuestionsDemandes() {
         var actuels = (s.options && Array.isArray(s.options.choices)) ? s.options.choices : [];
         if (actuels.join('\n') !== choix.join('\n')) {
             act.push(['ModifyColumn', t, 'SERVICE', { widgetOptions: JSON.stringify(Object.assign({}, s.options || {}, { choices: choix })) }]);
+        }
+        if (s.label !== LIBELLE_DA_SERVICE || s.description !== AIDE_DA_SERVICE) {
+            act.push(['ModifyColumn', t, 'SERVICE', { untieColIdFromLabel: true }]);
+            act.push(['ModifyColumn', t, 'SERVICE', { label: LIBELLE_DA_SERVICE, description: AIDE_DA_SERVICE }]);
         }
     }
     if (!act.length) {
@@ -3606,7 +3615,7 @@ function brouillonDemande(d) {
             var demandes = (rd[k] || []).filter(function (r) { return rolesDe(k).indexOf(r) !== -1 && r !== 'Agent'; });
             roles[k] = enCases(k) ? demandes : (demandes[demandes.length - 1] || 'Agent');
         });
-        etat.ppBrouillons[cle] = { service: servicesDuPoste().indexOf(d.SERVICE) !== -1 ? d.SERVICE : serviceDevine(d.FONCTION_SERVICE), roles: roles };
+        etat.ppBrouillons[cle] = { service: servicesDuPoste().indexOf(d.SERVICE) !== -1 ? d.SERVICE : serviceDevine(fonctionDemande(d)), roles: roles };
     }
     return etat.ppBrouillons[cle];
 }
@@ -3623,7 +3632,7 @@ function ligneDemande(d, ks, i) {
             relayer(accepterDemande(d, b, inp, sv), 'Acceptation');
         }
     }, { oui: 'Accepté', non: 'En attente' });
-    var infos = [d.EMAIL, d.FONCTION_SERVICE ? 'Fonction : ' + String(d.FONCTION_SERVICE) : '', typeof d.CREE_LE === 'number' ? 'reçue le ' + texteDate(d.CREE_LE, true) : ''].filter(Boolean).join(' · ');
+    var infos = [d.EMAIL, fonctionDemande(d) ? 'Fonction : ' + fonctionDemande(d) : '', typeof d.CREE_LE === 'number' ? 'reçue le ' + texteDate(d.CREE_LE, true) : ''].filter(Boolean).join(' · ');
     var cells = [creer('th', { attrs: { scope: 'row' } }, [creer('div', { classe: 'a-pers__tete' }, [tog, creer('div', {}, [creer('span', { classe: 'a-pers__nom' }, [nom, ' ', creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon fr-badge--new a-badge', texte: 'Demande' })]),
         creer('span', { classe: 'a-pages', texte: infos }), d.COMMENTAIRE ? creer('span', { classe: 'a-pages', texte: 'Commentaire : ' + String(d.COMMENTAIRE) }) : null])])]), creer('td', {}, [sv])];
     ks.forEach(function (k) {
@@ -3680,8 +3689,8 @@ async function accepterDemande(d, b, inp, sv) {
         v.PRENOM = String(d.PRENOM || '').trim().slice(0, 80);
         v.NOM = String(d.NOM || '').trim().toUpperCase().slice(0, 80);
         v.EMAIL = email;
-        if (d.FONCTION_SERVICE && infoColonne(etat.pp.table, 'FONCTION')) {
-            v.FONCTION = String(d.FONCTION_SERVICE).slice(0, 120);
+        if (fonctionDemande(d) && infoColonne(etat.pp.table, 'FONCTION')) {
+            v.FONCTION = fonctionDemande(d).slice(0, 120);
         }
     }
     var etatDemande = d._table && d._table !== etat.biblio ? 'Acceptée' : 'Autorisée';
@@ -3743,7 +3752,7 @@ function ouvrirFichePersonne(p, demande) {
     var champs = { prenom: saisie('fpPrenom', src.PRENOM || ''), nom: saisie('fpNom', src.NOM || ''), email: saisie('fpEmail', String(src.EMAIL || '').toLowerCase(), { type: 'email' }),
         service: liste('fpService', servicesDuPoste().map(function (s) { return { valeur: s, libelle: s }; }).concat([{ valeur: NOUVEAU, libelle: 'Ajouter un service…' }]), src.SERVICE || '', { vide: 'Sans service' }),
         nouveau: saisie('fpServiceNouveau', ''),
-        fonction: saisie('fpFonction', String(src.FONCTION || (demande && demande.FONCTION_SERVICE) || '')),
+        fonction: saisie('fpFonction', String(src.FONCTION || fonctionDemande(demande) || '')),
         admin: creer('input', { id: 'fpAdmin', attrs: { type: 'checkbox' }, coche: !!src.ADMIN }) };
     champs.prenom.setAttribute('maxlength', '80');
     champs.nom.setAttribute('maxlength', '80');
@@ -3758,7 +3767,7 @@ function ouvrirFichePersonne(p, demande) {
             champs.nouveau.focus();
         }
     });
-    var aideService = demande && (demande.SERVICE || demande.FONCTION_SERVICE) ? 'Indiqué dans la demande : ' + String(demande.SERVICE || demande.FONCTION_SERVICE) : null;
+    var aideService = demande && (demande.SERVICE || fonctionDemande(demande)) ? 'Indiqué dans la demande : ' + String(demande.SERVICE || fonctionDemande(demande)) : null;
     var rd = demande ? rolesDemandes(demande) : {};
     var roles = {};
     var blocs = servicesRoles().map(function (k) {
