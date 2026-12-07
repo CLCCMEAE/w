@@ -108,7 +108,7 @@
       <div class="w-bandeau__sep"></div>
       <h1 class="w-bandeau__titre">👋 Bienvenue</h1>
     </div>
-    <span class="w-bandeau__version" id="bandeauVersion">v1.1.3</span>
+    <span class="w-bandeau__version" id="bandeauVersion">v1.1.4</span>
   </div>
   <main class="w-contenu" id="contenu" tabindex="-1">
     <div class="w-page">
@@ -201,7 +201,7 @@
   </main>
 <script>
 'use strict';
-var VERSION_WIDGET = '1.1.3';
+var VERSION_WIDGET = '1.1.4';
 var MEMO_VERROU = 'WuitBienvenue:VERROU:';
 var MEMO_SUPPORT = 'WuitBienvenue:SUPPORT';
 var MEMO_SUPPORT_ACTIF = 'WuitBienvenue:SUPPORT:ACTIF';
@@ -306,15 +306,46 @@ function idDepuisUrl(url) {
     var m = /\/api\/docs\/([^/?#]+)/.exec(String(url || ''));
     return m ? decodeURIComponent(m[1]).split('~')[0] : '';
 }
+/* Identifiant du document et rôle réel de la personne. Un document de type
+   modèle s'ouvre en « bac à sable » : avec la copie complète autorisée, la
+   personne y lit tout, règles d'accès comprises, sans être propriétaire.
+   Le rôle est donc lu à la source (fiche du document : « owners »,
+   « editors », « viewers ») ; un brouillon de bac à sable (identifiant
+   avec « ~ ») est toujours traité comme une visite. */
 async function chargerIdentifiant() {
+    etat.docId = '';
+    etat.bacASable = false;
+    etat.roleDoc = '';
     try {
         var j = await gristAvecTimeout(grist.docApi.getAccessToken({ readOnly: true }), 10000);
+        var brut = /\/api\/docs\/([^/?#]+)/.exec(String(j && j.baseUrl || ''));
+        etat.bacASable = !!brut && decodeURIComponent(brut[1]).indexOf('~') !== -1;
         etat.docId = idDepuisUrl(j && j.baseUrl);
+        if (j && j.token && /^https:\/\//i.test(String(j.baseUrl || ''))) {
+            try {
+                var rep = await gristAvecTimeout(fetch(j.baseUrl + '?auth=' + encodeURIComponent(j.token), { credentials: 'omit' }), 10000);
+                if (rep.ok) {
+                    var fiche = await rep.json();
+                    etat.roleDoc = fiche && typeof fiche.access === 'string' ? fiche.access : '';
+                }
+            }
+            catch (e) {
+                logSecurite('INFO', 'Rôle sur le document non lu : repli sur la lecture des règles', e);
+            }
+        }
     }
     catch (e) {
-        etat.docId = '';
         logSecurite('INFO', 'Identifiant du document indisponible', e);
     }
+}
+function estVisite() {
+    if (etat.bacASable) {
+        return true;
+    }
+    if (etat.roleDoc) {
+        return etat.roleDoc !== 'owners';
+    }
+    return !etat.regles;
 }
 /* Mode d'affichage :
    visiteur      règles illisibles (non-propriétaire) ;
@@ -323,7 +354,7 @@ async function chargerIdentifiant() {
    copie         verrou hérité du modèle (identifiant différent) ;
    aVerrouiller  propriétaire d'un document sans verrou. */
 function modeCourant() {
-    if (!etat.regles) {
+    if (estVisite() || !etat.regles) {
         return 'visiteur';
     }
     var s = regleSupport();
