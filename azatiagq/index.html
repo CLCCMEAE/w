@@ -108,7 +108,7 @@
       <div class="w-bandeau__sep"></div>
       <h1 class="w-bandeau__titre">👋 Bienvenue</h1>
     </div>
-    <span class="w-bandeau__version" id="bandeauVersion">v1.1.2</span>
+    <span class="w-bandeau__version" id="bandeauVersion">v1.1.3</span>
   </div>
   <main class="w-contenu" id="contenu" tabindex="-1">
     <div class="w-page">
@@ -201,7 +201,7 @@
   </main>
 <script>
 'use strict';
-var VERSION_WIDGET = '1.1.2';
+var VERSION_WIDGET = '1.1.3';
 var MEMO_VERROU = 'WuitBienvenue:VERROU:';
 var MEMO_SUPPORT = 'WuitBienvenue:SUPPORT';
 var MEMO_SUPPORT_ACTIF = 'WuitBienvenue:SUPPORT:ACTIF';
@@ -391,6 +391,20 @@ function confirmer(titre, message, libelle) {
 }
 /* Table d'appui de la page : celle que ce widget affiche. Elle doit être vide
    (ou déjà nommée BIENVENUE) puisqu'elle reste lisible par tous. */
+/* Vrai si une cellule de la table contient quelque chose (les lignes
+   entièrement vides ne comptent pas : rien ne serait montré). */
+function tableRemplie(d) {
+    var cols = Object.keys(d).filter(function (c) { return c !== 'id' && c !== 'manualSort' && c.indexOf('gristHelper_') !== 0; });
+    for (var i = 0; i < d.id.length; i++) {
+        for (var k = 0; k < cols.length; k++) {
+            var v = d[cols[k]][i];
+            if (v !== null && v !== undefined && v !== '' && v !== false && v !== 0 && !(Array.isArray(v) && v.length <= 1)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
 async function preparerTableSupport() {
     var tid = await gristAvecTimeout(grist.selectedTable.getTableId(), 10000);
     if (!tid) {
@@ -404,7 +418,8 @@ async function preparerTableSupport() {
     var ref = tables.id[n];
     if (!/^BIENVENUE/i.test(tid)) {
         var d = await lireTable(tid);
-        if (d.id.length) {
+        if (tableRemplie(d)) {
+            etat.tableRefusee = tid;
             throw new Error('TABLE_NON_VIDE');
         }
         var brute = valeur(tables, 'rawViewSectionRef', n);
@@ -571,7 +586,7 @@ async function activer() {
 function messageErreur(e, defaut) {
     var m = String(e && e.message || '');
     if (m === 'TABLE_NON_VIDE') {
-        return 'Cette page affiche une table qui contient des lignes. Elle doit afficher une table vide, réservée à la bienvenue : ajoutez ce widget avec « Nouvelle table » comme données.';
+        return 'Ce widget affiche la table « ' + (etat.tableRefusee || '') + ' », qui contient des données : la verrouiller la rendrait visible par tous. Reliez le widget à une table vide : dans le panneau de droite, changez les données du widget et choisissez « Nouvelle table », puis cliquez de nouveau sur « Verrouiller le modèle ».';
     }
     if (m === 'SANS_TABLE') {
         return 'Ce widget n\'est relié à aucune table. Ajoutez-le avec « Nouvelle table » comme données.';
