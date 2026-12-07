@@ -520,7 +520,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.0.11';
+var VERSION_WIDGET = '1.0.12';
 var HOMOLOGUE = false;
 function couleurChoixSure(v) {
     var x = String(v || '').trim();
@@ -970,6 +970,14 @@ function configValide(c) {
         lecteurs: Array.isArray(c.lecteurs) ? c.lecteurs.map(function (x) { return String(x).toLowerCase(); }).filter(courrielValide) : [],
         max: max, conservation: cons, ignoresVus: (Array.isArray(c.ignoresVus) ? c.ignoresVus.filter(function (x) { return typeof x === 'string'; }) : []).concat(c.ignoresAppliques === true && !(Array.isArray(c.ignoresVus) && c.ignoresVus.indexOf('participation') !== -1) ? ['participation'] : []), colonnesExclues: (function () {
             var o = {}, x = c.colonnesExclues;
+            if (x && typeof x === 'object') {
+                Object.keys(x).forEach(function (t) { if (Array.isArray(x[t])) {
+                    o[t] = x[t].filter(function (v) { return typeof v === 'string'; });
+                } });
+            }
+            return o;
+        })(), colonnesForcees: (function () {
+            var o = {}, x = c.colonnesForcees;
             if (x && typeof x === 'object') {
                 Object.keys(x).forEach(function (t) { if (Array.isArray(x[t])) {
                     o[t] = x[t].filter(function (v) { return typeof v === 'string'; });
@@ -1922,9 +1930,20 @@ function personnes() {
     } });
     return Object.keys(vues).sort().map(function (k) { return { valeur: k, libelle: vues[k] !== k ? vues[k] + ' (' + k + ')' : k }; });
 }
+/* Règle spéciale : une colonne nommée « HTML » contient en général du code
+   (pages, widgets) ; la suivre recopierait ce code dans le journal de chaque
+   ligne à chaque modification, au risque de saturer la mémoire du document.
+   Elle est exclue du suivi par défaut ; un admin peut la cocher quand même. */
+function exclueParDefaut(c) {
+    return /^html$/i.test(String(c.colId || '').replace(/_+$/, '')) || /^html$/i.test(String(c.label || '').trim());
+}
+function colonneExclue(c, exclues, forcees) {
+    return exclues.indexOf(c.colId) !== -1 || (exclueParDefaut(c) && forcees.indexOf(c.colId) === -1);
+}
 function colonnesSuivies(tid) {
     var ex = (etat.config && etat.config.colonnesExclues && etat.config.colonnesExclues[tid]) || [];
-    return colonnesSuivables(tid).filter(function (c) { return ex.indexOf(c.colId) === -1; });
+    var fo = (etat.config && etat.config.colonnesForcees && etat.config.colonnesForcees[tid]) || [];
+    return colonnesSuivables(tid).filter(function (c) { return !colonneExclue(c, ex, fo); });
 }
 var PICTOS_DONNEES = {
     table: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><rect x="1.5" y="2.5" width="13" height="11" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M1.5 6h13M1.5 9.5h13M6 6v7.5M10.5 6v7.5" stroke="currentColor" stroke-width="1.2" fill="none"/></svg>',
@@ -1938,29 +1957,41 @@ function picto(type) {
     s.innerHTML = PICTOS_DONNEES[type] || '';
     return s;
 }
-function choixColonnes(tid, prefixe, exclues, surChange) {
+function choixColonnes(tid, prefixe, exclues, surChange, forcees) {
     var cols = colonnesSuivables(tid);
+    forcees = forcees || [];
     var resume = creer('span', { classe: 'fr-hint-text' });
-    var majResume = function () { vider(resume); resume.appendChild(picto('colonne')); resume.appendChild(document.createTextNode(nbre(cols.length - exclues.length, 'colonne suivie', 'colonnes suivies') + ' sur ' + cols.length)); };
+    var nbSuivies = function () { return cols.filter(function (c) { return !colonneExclue(c, exclues, forcees); }).length; };
+    var majResume = function () { vider(resume); resume.appendChild(picto('colonne')); resume.appendChild(document.createTextNode(nbre(nbSuivies(), 'colonne suivie', 'colonnes suivies') + ' sur ' + cols.length)); };
     majResume();
     var zone = creer('div', { classe: 'h-colonnes', id: prefixe + '_cols', attrs: { hidden: true } });
     cols.forEach(function (c, k) {
         var id = prefixe + '_c' + k;
-        var cb = creer('input', { attrs: { type: 'checkbox', id: id }, coche: exclues.indexOf(c.colId) === -1 });
+        var cb = creer('input', { attrs: { type: 'checkbox', id: id }, coche: !colonneExclue(c, exclues, forcees) });
         cb.addEventListener('change', function () {
             var i = exclues.indexOf(c.colId);
             if (cb.checked && i !== -1) {
                 exclues.splice(i, 1);
             }
-            if (!cb.checked && i === -1) {
+            if (!cb.checked && i === -1 && !exclueParDefaut(c)) {
                 exclues.push(c.colId);
+            }
+            if (exclueParDefaut(c)) {
+                var f = forcees.indexOf(c.colId);
+                if (cb.checked && f === -1) {
+                    forcees.push(c.colId);
+                }
+                if (!cb.checked && f !== -1) {
+                    forcees.splice(f, 1);
+                }
             }
             majResume();
             if (surChange) {
                 surChange(c.colId, cb.checked);
             }
         });
-        zone.appendChild(creer('div', { classe: 'fr-checkbox-group fr-checkbox-group--sm' }, [cb, creer('label', { classe: 'fr-label', attrs: { 'for': id } }, [picto('colonne'), c.label || c.colId])]));
+        zone.appendChild(creer('div', { classe: 'fr-checkbox-group fr-checkbox-group--sm' }, [cb, creer('label', { classe: 'fr-label', attrs: { 'for': id } }, [picto('colonne'), c.label || c.colId,
+                exclueParDefaut(c) ? creer('span', { classe: 'fr-hint-text', texte: 'Non suivie par défaut : elle contient en général du code, trop lourd à recopier dans le journal.' }) : null])]));
     });
     var b = bouton('Choisir les colonnes', 'discret', 'arrow-down-s-line', function () {
         var ouvert = !zone.hidden;
@@ -2515,6 +2546,7 @@ function rendreMessage(zone, titre, texte, reessayer) {
     ]));
 }
 var _exclDepart = {};
+var _forcDepart = {};
 var _choisiesDepart = {};
 function corpsTablesDepart() {
     var tables = tablesDonnees();
@@ -2526,7 +2558,8 @@ function corpsTablesDepart() {
         _exclDepart[t] = _exclDepart[t] || [];
         liste.appendChild(creer('div', { classe: 'fr-checkbox-group fr-checkbox-group--sm' }, [cb, creer('label', { classe: 'fr-label', attrs: { 'for': id } }, [picto('table'), libelleTable(t),
             tableIgnoreeDOffice(t) ? creer('span', { classe: 'fr-hint-text', texte: regleIgnoree(t).quoi }) : null])]));
-        liste.appendChild(choixColonnes(t, 'dT' + i, _exclDepart[t], null));
+        _forcDepart[t] = _forcDepart[t] || [];
+        liste.appendChild(choixColonnes(t, 'dT' + i, _exclDepart[t], null, _forcDepart[t]));
     });
     var compte = creer('p', { classe: 'w-mention', id: 'dCompte', attrs: { 'aria-live': 'polite' } });
     var majCompte = function () {
@@ -2541,6 +2574,7 @@ function tablesDepart() {
 }
 function preparerDepart() {
     _exclDepart = {};
+    _forcDepart = {};
     _choisiesDepart = {};
     tablesDonnees().forEach(function (t) { _choisiesDepart[t] = !tableIgnoreeDOffice(t); });
     etat.etapeParam = 'tables';
@@ -2783,7 +2817,7 @@ async function creerHistorique(tables) {
         }
         etat.histo = existant;
         await lireHisto();
-        etat.config = configValide({ tables: tables, lecteurs: [], max: MAX_DEFAUT, conservation: CONSERVATION_DEFAUT, colonnesExclues: _exclDepart });
+        etat.config = configValide({ tables: tables, lecteurs: [], max: MAX_DEFAUT, conservation: CONSERVATION_DEFAUT, colonnesExclues: _exclDepart, colonnesForcees: _forcDepart });
         await ecrireConfig();
         for (var k = 0; k < tables.length; k++) {
             afficherLoader('Suivi de « ' + libelleTable(tables[k]) + ' »…');
@@ -3512,7 +3546,9 @@ function sectionTables() {
         if (suivie) {
             etat.config.colonnesExclues = etat.config.colonnesExclues || {};
             etat.config.colonnesExclues[t] = etat.config.colonnesExclues[t] || [];
-            s.appendChild(choixColonnes(t, 'aT' + i, etat.config.colonnesExclues[t], function () { changerColonnes(t); }));
+            etat.config.colonnesForcees = etat.config.colonnesForcees || {};
+            etat.config.colonnesForcees[t] = etat.config.colonnesForcees[t] || [];
+            s.appendChild(choixColonnes(t, 'aT' + i, etat.config.colonnesExclues[t], function () { changerColonnes(t); }, etat.config.colonnesForcees[t]));
         }
     });
     if (!tables.length) {
