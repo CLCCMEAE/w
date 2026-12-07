@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitViz
-  Version : 1.1.16 - 26/11/2026
+  Version : 1.2.0 - 26/11/2026
   Description : graphiques, chiffres clés, tableaux croisés, plannings et tableaux de bord.
 -->
 <head>
@@ -813,6 +813,8 @@
     .gb-type .gb-mini__g { height: 1.75rem; width: 4rem; margin: 0 0 .25rem; }
     .gb-type__deja, .gb-sug-vis__deja { margin-top: auto; }
     .gb-sug-vis { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: .75rem; }
+    .gb-type--modele { position: relative; }
+    .gb-type--modele .gb-rang__etat { top: .5rem; right: .5rem; }
     .gb-sug-vis__carte { display: flex; flex-direction: column; align-items: flex-start; gap: .375rem; padding: .375rem; border: 1px solid var(--border-default-grey); background: var(--background-default-grey);
       cursor: pointer; text-align: left; color: var(--text-default-grey); }
     .gb-sug-vis__carte:hover { border-color: var(--border-action-high-blue-france); background: var(--background-alt-blue-france); }
@@ -1117,7 +1119,7 @@ select.w-af__lien-choix { flex: none; width: 3.75rem; margin: 0; padding: .25rem
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.1.16';
+var VERSION_WIDGET = '1.2.0';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -10448,49 +10450,98 @@ function resoudreIconesTypes() { TYPES_TUILES.forEach(function (ty) { if (ty.ico
     ty.icone = iconeDispo(ty.icones);
     ty.iconeVue = true;
 } }); }
+/* « Ajouter une tuile » : mêmes possibilités qu'à la création d'un élément
+   depuis l'accueil. Mêmes familles dans le même ordre (Un chiffre, Un
+   graphique, Un tableau avec le tableau croisé, Un planning, Des points
+   d'attention), mêmes suggestions sur les listes du document, mêmes sortes
+   et mêmes modèles ; en plus, le texte ou intertitre, propre aux tableaux
+   de bord. */
 function ouvrirChoixType(ctx) {
     resoudreIconesTypes();
     var tid = ctx.cfg.table && etat.meta.tables[ctx.cfg.table] ? ctx.cfg.table : tablesUtilisateur()[0];
     var dejaPar = {};
-    (ctx.cfg.tuiles || []).forEach(function (t) { dejaPar[t.type] = (dejaPar[t.type] || 0) + 1; });
+    (ctx.cfg.tuiles || []).forEach(function (t) { var c = categorieTuile(t); dejaPar[c] = (dejaPar[c] || 0) + 1; });
+    var nomCat = function (code) { return NOMS_CATEGORIES[code] || nomTypeTuile(code) || code; };
     var corps = [];
     var nbT = (ctx.cfg.tuiles || []).length;
-    corps.push(creer('p', { classe: 'w-mention fr-m-0', texte: nbT ? 'Ce tableau de bord a déjà ' + nombreSur(nbT, 'tuile') + ' : ' + TYPES_TUILES.filter(function (ty) { return dejaPar[ty.code]; }).map(function (ty) { return dejaPar[ty.code] + ' × ' + minuscule(ty.nom); }).join(', ') + '.' : 'Ce tableau de bord n\'a pas encore de tuile.' }));
-    var sug = tid && etat.donnees[tid] ? tuilesSuggerees(tid).slice(0, 8) : [];
-    if (sug.length) {
-        var titres = (ctx.cfg.tuiles || []).map(function (t) { return normalizer(t.titre || ''); });
-        var grilleS = creer('div', { classe: 'gb-sug-vis' });
-        sug.forEach(function (s, k) {
-            var t2 = Object.assign(cloner(s), { taille: 'XL' });
-            var vis = vignetteReelle({ tuiles: [t2] }, 'cs' + k + '-', 420) || miniApercu([s]);
-            var deja = titres.indexOf(normalizer(s.titre || '')) !== -1;
-            var bt = creer('button', { classe: 'gb-sug-vis__carte', attrs: { type: 'button', id: 'gSug' + k, 'aria-label': 'Ajouter la tuile suggérée : ' + s.titre + (deja ? ' (déjà sur le tableau de bord)' : '') } },
-                [vis, deja ? creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--info fr-badge--no-icon gb-sug-vis__deja', texte: 'Déjà sur le tableau de bord', attrs: { 'aria-hidden': 'true' } }) : null]);
-            bt.addEventListener('click', function () { fermerModale(); ouvrirEditeurTuile(ctx, null, s); });
-            grilleS.appendChild(bt);
-        });
-        corps.push(creer('div', { classe: 'gb-section' }, [creer('h3', { classe: 'gb-section__titre' }, [document.createTextNode('Tuiles prêtes, calculées sur '), etiquetteTable(tid)]), grilleS]));
-    }
-    var familles = creer('div', { classe: 'gb-familles' });
-    var grilles = {};
-    TYPES_TUILES.forEach(function (ty) {
-        var fam = familleDeType(ty.code) || { cle: 'autres', titre: 'Autres' };
-        if (!grilles[fam.cle]) {
-            grilles[fam.cle] = creer('div', { classe: 'gb-types' });
-            familles.appendChild(creer('h4', { classe: 'gb-famille__titre', texte: fam.titre }));
-            familles.appendChild(grilles[fam.cle]);
-        }
-        var grille = grilles[fam.cle];
-        var n = dejaPar[ty.code] || 0;
-        var b = creer('button', { classe: 'gb-type', attrs: { id: 'gType-' + ty.code, type: 'button', 'aria-label': ty.nom + (n ? ', ' + n + ' déjà sur le tableau de bord' : '') + '. ' + ty.desc } }, [
-            glypheType(ty.code),
-            creer('span', { classe: 'gb-type__nom', texte: ty.nom }), creer('span', { classe: 'gb-type__desc', texte: ty.desc }),
+    corps.push(creer('p', { classe: 'w-mention fr-m-0', texte: nbT ? 'Ce tableau de bord a déjà ' + nombreSur(nbT, 'tuile') + ' : ' + Object.keys(dejaPar).map(function (c) { return dejaPar[c] + ' × ' + minuscule(nomCat(c)); }).join(', ') + '.' : 'Ce tableau de bord n\'a pas encore de tuile.' }));
+    var titres = (ctx.cfg.tuiles || []).map(function (t) { return normalizer(t.titre || ''); });
+    var sugg = suggestionsElements();
+    var premier = null;
+    var ajouterSorte = function (grille, code, src) {
+        var def = TYPES_TUILES.filter(function (x) { return x.code === (code === 'croise' ? 'table' : code); })[0] || {};
+        var n = dejaPar[code] || 0;
+        var desc = code === 'croise' ? 'Le nombre de lignes, ou une mesure, au croisement de deux catégories.' : def.desc;
+        var id = 'gType-' + code;
+        premier = premier || id;
+        var bt = creer('button', { classe: 'gb-type', attrs: { id: id, type: 'button', 'aria-label': nomCat(code) + (n ? ', ' + n + ' déjà sur le tableau de bord' : '') + '. ' + desc } }, [
+            glypheType(code),
+            creer('span', { classe: 'gb-type__nom', texte: nomCat(code) }), creer('span', { classe: 'gb-type__desc', texte: desc }),
             n ? creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--info fr-badge--no-icon gb-type__deja', texte: n + ' déjà', attrs: { 'aria-hidden': 'true' } }) : null]);
-        b.addEventListener('click', function () { fermerModale(); ouvrirEditeurTuile(ctx, null, nouvelleTuile(ty.code, ty.code === 'text' ? null : tid)); });
-        grille.appendChild(b);
+        bt.addEventListener('click', function () { fermerModale(); ouvrirEditeurTuile(ctx, null, tuileNeuveDeCategorie(code, tid)); });
+        grille.appendChild(bt);
+        if (src) {
+            var idM = 'gModele-' + code;
+            var btM = creer('button', { classe: 'gb-type gb-type--modele', attrs: { id: idM, type: 'button', 'aria-label': nomCat(code) + ', modèle « ' + src.m.nom + ' » : ajoute ses listes d\'exemple au document' } }, [
+                glypheType(code),
+                creer('span', { classe: 'gb-type__nom', texte: nomCat(code) }), creer('span', { classe: 'gb-type__desc', texte: 'Modèle « ' + src.m.nom + ' », avec ses listes d\'exemple' }),
+                creer('span', { classe: 'gb-etat gb-rang__etat gb-rang__etat--modele', texte: 'Modèle', attrs: { 'aria-hidden': 'true' } })]);
+            btM.addEventListener('click', function () { fermerModale(); relayer(ajouterTuileDeModele(ctx, src.m, src.k), 'Ajout de la tuile du modèle'); });
+            grille.appendChild(btM);
+        }
+    };
+    var familles = creer('div', { classe: 'gb-familles' });
+    RANGS_DEPART.forEach(function (r) {
+        familles.appendChild(creer('h3', { classe: 'gb-famille__titre', texte: r.titre }));
+        var sl = (sugg[r.cle] || []).filter(function (t) { return titres.indexOf(normalizer(t.titre || '')) === -1; });
+        if (sl.length) {
+            var grilleS = creer('div', { classe: 'gb-sug-vis' });
+            sl.forEach(function (sg, k) {
+                var t2 = Object.assign(cloner(sg), { taille: 'XL' });
+                var vis = vignetteReelle({ tuiles: [t2] }, 'cs' + r.cle + k + '-', 420) || miniApercu([sg]);
+                var id = 'gSug-' + r.cle + '-' + k;
+                premier = premier || id;
+                var bt = creer('button', { classe: 'gb-sug-vis__carte', attrs: { type: 'button', id: id, 'aria-label': 'Ajouter la tuile suggérée : ' + sg.titre + ', sur ' + libelleTable(sg.table) } }, [vis]);
+                bt.addEventListener('click', function () { fermerModale(); ouvrirEditeurTuile(ctx, null, sg); });
+                grilleS.appendChild(bt);
+            });
+            familles.appendChild(grilleS);
+        }
+        var grille = creer('div', { classe: 'gb-types' });
+        r.types.forEach(function (code) { ajouterSorte(grille, code, tuileModeleDeCategorie(code)); });
+        familles.appendChild(grille);
     });
-    corps.push(creer('div', { classe: 'gb-section' }, [creer('h3', { classe: 'gb-section__titre', texte: 'Ou partez d\'une sorte de tuile' }), familles]));
-    ouvrirModale({ titre: 'Ajouter une tuile', sousTitre: 'Elle s\'ajoute à la fin du tableau de bord ; vous pourrez ensuite la déplacer.', corps: corps, large: true, focus: sug.length ? 'gSug0' : 'gType-kpi' });
+    familles.appendChild(creer('h3', { classe: 'gb-famille__titre', texte: 'Un texte' }));
+    var grilleT = creer('div', { classe: 'gb-types' });
+    ajouterSorte(grilleT, 'text', null);
+    familles.appendChild(grilleT);
+    corps.push(familles);
+    ouvrirModale({ titre: 'Ajouter une tuile', sousTitre: 'Elle s\'ajoute à la fin du tableau de bord ; vous pourrez ensuite la déplacer.', corps: corps, large: true, focus: premier || 'gType-kpi' });
+}
+/* Ajoute à un tableau de bord la tuile d'un modèle : comme à la création, le
+   modèle crée ses listes d'exemple dans le document, après confirmation. */
+async function ajouterTuileDeModele(ctx, m, k) {
+    var b = etat.brouillon;
+    var rep = await choisirTablesModele(m, 'Le widget va créer ' + (m.tables.length > 1 ? 'les listes ' : 'la liste ') + m.tables.map(function (t) { return t.titre; }).join(' et ') + ' dans votre document, avec leurs colonnes et leurs listes de choix. Elles restent dans le document, même si vous retirez la tuile.', 'Ajouter des lignes d\'exemple (datées autour d\'aujourd\'hui), pour voir tout de suite la tuile à l\'œuvre');
+    if (rep === null) {
+        return;
+    }
+    afficherLoader('Création des listes…');
+    try {
+        var res = await creerTablesModele(m, rep.avec, rep.choix);
+        if (b && b.tablesCreees) {
+            res.creees.forEach(function (t) { b.tablesCreees.push(t); });
+        }
+        var cfg = configDepuisModele(m, res.T);
+        await chargerDonneesTables(tablesDuTableau(cfg));
+        masquerLoader();
+        afficherSucces((res.creees.length ? 'Listes prêtes : ' : 'Listes existantes utilisées : ') + Object.keys(res.T).map(function (x) { return libelleTable(res.T[x]); }).join(' et ') + '.');
+        ouvrirEditeurTuile(ctx, null, cfg.tuiles[k]);
+    }
+    catch (e) {
+        masquerLoader();
+        afficherErreur(estRefusDroits(e) ? 'Vos droits sur ce document ne permettent pas de créer des listes.' : 'Les listes du modèle n\'ont pas pu être créées.', e);
+    }
 }
 function ouvrirEditeurTuile(ctx, index, tuileNeuve) {
     var nouvelle = index === null || index === undefined;
@@ -13012,6 +13063,21 @@ function meilleureListe() {
     var tids = tablesUtilisateur();
     return tids.filter(function (t) { return nbLignes(t) > 0; })[0] || tids[0] || null;
 }
+/* Tuile neuve d'une sorte donnée, sur une liste : la même à la création d'un
+   élément et à l'ajout dans un tableau de bord (le tableau croisé est un
+   tableau en mode croisé, avec ses deux catégories devinées). */
+function tuileNeuveDeCategorie(type, tid) {
+    var t = nouvelleTuile(type === 'croise' ? 'table' : type, type === 'text' ? null : tid);
+    if (type === 'croise' && tid) {
+        var cats = colonnesUtiles(tid).filter(estCategorie);
+        t.tableMode = 'pivot';
+        t.lignesPivot = meilleureCategorie(tid, 2, 30) || (cats[0] || {}).colId;
+        t.colonnesPivot = meilleureCategorie(tid, 2, 30, [t.lignesPivot]) || (cats.filter(function (c) { return c.colId !== t.lignesPivot; })[0] || {}).colId || null;
+        t.mesure = { agg: 'count' };
+        t.titre = libCol(tid, t.lignesPivot) + (t.colonnesPivot ? ' par ' + minuscule(libCol(tid, t.colonnesPivot)) : '');
+    }
+    return t;
+}
 async function ouvrirConstructionNeuve(type) {
     try {
         if (!tablesUtilisateur().every(function (t) { return etat.donnees[t] || etat.illisibles[t]; })) {
@@ -13023,15 +13089,7 @@ async function ouvrirConstructionNeuve(type) {
         return;
     }
     var tid = meilleureListe();
-    var t = nouvelleTuile(type === 'croise' ? 'table' : type, tid);
-    if (type === 'croise') {
-        var cats = colonnesUtiles(tid).filter(estCategorie);
-        t.tableMode = 'pivot';
-        t.lignesPivot = meilleureCategorie(tid, 2, 30) || (cats[0] || {}).colId;
-        t.colonnesPivot = meilleureCategorie(tid, 2, 30, [t.lignesPivot]) || (cats.filter(function (c) { return c.colId !== t.lignesPivot; })[0] || {}).colId || null;
-        t.mesure = { agg: 'count' };
-        t.titre = libCol(tid, t.lignesPivot) + (t.colonnesPivot ? ' par ' + minuscule(libCol(tid, t.colonnesPivot)) : '');
-    }
+    var t = tuileNeuveDeCategorie(type, tid);
     t.taille = 'XL';
     t.titre = nomLibre(t.titre);
     etat.construction = { b: t, cle: null, initial: JSON.stringify(t) };
