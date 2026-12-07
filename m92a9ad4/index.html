@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitAchats
-  Version : 1.2.12 - 03/12/2026
+  Version : 1.2.13 - 03/12/2026
   Description : fournitures et achats du poste : catalogue, achats hors catalogue, validation du chef de service, traitement, commandes fournisseur et stock en option.
 -->
 <head>
@@ -701,7 +701,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.12';
+var VERSION_WIDGET = '1.2.13';
 var ID_TRAITEMENT = 'TRAITEMENT_WUITACHATS', TITRE_TRAITEMENT = '🔑 TRAITEMENT WUITACHATS ⚡', NOM_PAGE_TRAITEMENT = '📥 🛒 Traiter les achats';
 var SCENES_GESTION_SEULES = ['traiter', 'demandes', 'stats', 'acommander', 'commandes'];
 var SCENES_TRAITEMENT = ['traiter', 'demandes', 'stats', 'acommander', 'commandes', 'catalogue'];
@@ -1933,6 +1933,49 @@ function sansErreurs(d) {
         }
     });
     return d;
+}
+/* La liste des personnes est commune à plusieurs outils du document :
+   avant de supprimer une personne, on cherche toute colonne qui y fait
+   référence (demandes, réservations, trajets d'un autre outil). En cas de
+   doute (lecture refusée), on considère la personne comme utilisée. */
+async function personneUtiliseeAilleurs(pid) {
+    try {
+        var tables = await lireTable('_grist_Tables');
+        var cols = await lireTable('_grist_Tables_column');
+        var idPers = etat.t.personnes;
+        var cibles = {};
+        for (var i = 0; i < cols.id.length; i++) {
+            var type = String(cols.type[i] || '');
+            if ((type !== 'Ref:' + idPers && type !== 'RefList:' + idPers) || cols.isFormula[i]) {
+                continue;
+            }
+            var k = tables.id.indexOf(cols.parentId[i]);
+            if (k !== -1) {
+                (cibles[tables.tableId[k]] = cibles[tables.tableId[k]] || []).push(cols.colId[i]);
+            }
+        }
+        var tids = Object.keys(cibles);
+        for (var t = 0; t < tids.length; t++) {
+            var d = await lireTable(tids[t]);
+            for (var r = 0; r < d.id.length; r++) {
+                if (tids[t] === idPers && d.id[r] === pid) {
+                    continue;
+                }
+                var trouve = cibles[tids[t]].some(function (c) {
+                    var v = d[c] ? d[c][r] : null;
+                    return v === pid || (Array.isArray(v) && v.indexOf(pid) > 0 && v[0] === 'L');
+                });
+                if (trouve) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+    catch (e) {
+        logSecurite('AVERTISSEMENT', 'Références à la personne non vérifiées : rendue inactive par prudence', e);
+        return true;
+    }
 }
 async function lireTable(tid) {
     var delais = [10000, 20000, DELAI_API_MS];
@@ -4344,8 +4387,8 @@ function ouvrirFiche(p) {
         }
     };
     var retirer = async function () {
-        var lie = etat.lignes.some(function (t) { return t.DEMANDEUR === p.id || t.BENEFICIAIRE === p.id || t.AGENT_RESPONSABLE === p.id; }) || etat.commandes.some(function (c) { return c.AGENT_RESPONSABLE === p.id; });
-        var ok = await confirmerAction('Retirer ' + nomPersonne(p) + ' ?', lie ? 'Cette personne a des demandes : elle est rendue inactive, pour garder l\'historique.' : 'La personne disparaît de la liste. Elle garde son accès au document tant que vous ne la retirez pas dans « Partager ». La liste des personnes peut servir à d\'autres outils du poste.', lie ? 'Rendre inactive' : 'Retirer', { danger: true });
+        var lie = etat.lignes.some(function (t) { return t.DEMANDEUR === p.id || t.BENEFICIAIRE === p.id || t.AGENT_RESPONSABLE === p.id; }) || etat.commandes.some(function (c) { return c.AGENT_RESPONSABLE === p.id; }) || await personneUtiliseeAilleurs(p.id);
+        var ok = await confirmerAction('Retirer ' + nomPersonne(p) + ' ?', lie ? 'Cette personne a des demandes, ici ou dans un autre outil du document : elle est rendue inactive, pour garder l\'historique.' : 'La personne disparaît de la liste. Elle garde son accès au document tant que vous ne la retirez pas dans « Partager ». La liste des personnes peut servir à d\'autres outils du poste.', lie ? 'Rendre inactive' : 'Retirer', { danger: true });
         if (!ok) {
             return;
         }
