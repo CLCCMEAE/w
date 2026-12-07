@@ -1075,7 +1075,7 @@ function brancherSocle() {
 }
 </script>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.0';
+var VERSION_WIDGET = '1.2.1';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 var NOM_TABLE_CENTRALE = 'BIBLIOTHEQUE_CENTRALE';
@@ -3499,6 +3499,51 @@ function detecterColonnesVides(groupe) {
     return colonnesVides;
 }
 var _sortableOnglets = null;
+function cleNomColonne(n) {
+    return String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+}
+/* Reprise d'un modèle : ses associations portent sur les colonnes du fichier
+   qui l'a créé. Une colonne renommée depuis (accent, majuscule, ponctuation)
+   reprend son association ; une colonne disparue du fichier est écartée de
+   cet import, comme une association vers une colonne qui n'existe plus dans
+   la table ou qui y est calculée. Le modèle enregistré n'est pas modifié. */
+function reconcilierMappingModele(m, colonnes, colonnesGrist, nomTable) {
+    var presentes = {};
+    var parCle = {};
+    colonnes.forEach(function (c) {
+        presentes[c] = true;
+        var k = cleNomColonne(c);
+        (parCle[k] = parCle[k] || []).push(c);
+    });
+    Object.keys(m).forEach(function (ancien) {
+        if (presentes[ancien]) {
+            return;
+        }
+        var v = m[ancien] || '';
+        delete m[ancien];
+        if (!v) {
+            return;
+        }
+        var cands = parCle[cleNomColonne(ancien)] || [];
+        if (cands.length === 1 && !m[cands[0]]) {
+            m[cands[0]] = v.indexOf('__creer_col__') === 0 ? '__creer_col__' + cands[0] : v;
+            logSecurite('INFO', 'Association du modèle reprise par une colonne renommée', { modele: ancien, fichier: cands[0] });
+        }
+        else {
+            logSecurite('INFO', 'Association du modèle écartée : colonne absente du fichier', { modele: ancien });
+        }
+    });
+    if (!nomTable || estTableACreer(nomTable)) {
+        return;
+    }
+    Object.keys(m).forEach(function (k) {
+        var v = m[k] || '';
+        if (v && v.indexOf('__') !== 0 && colonnesGrist.indexOf(v) === -1) {
+            m[k] = '';
+            logSecurite('INFO', 'Association du modèle écartée : colonne absente ou calculée dans la table', { fichier: k, colonne: v });
+        }
+    });
+}
 async function construireMapping(tablesAMappingAuto) {
     retirerVueImport();
     var container = document.getElementById('mappingContainer');
@@ -3605,6 +3650,7 @@ async function construireMapping(tablesAMappingAuto) {
             });
         }
         else {
+            reconcilierMappingModele(etat.mappings[representante.nom], groupe.colonnes, colonnesGrist, groupe.tableAssociee);
             groupe.colonnes.forEach(function (colExcel) {
                 if (!(colExcel in etat.mappings[representante.nom]))
                     etat.mappings[representante.nom][colExcel] = '';
@@ -5143,6 +5189,21 @@ async function creerColonnesManquantes() {
         colonnes.forEach(function (c) { existants[String(c.colId).toUpperCase()] = c.colId; });
         if (!etat.colonnesCreees[nomTable])
             etat.colonnesCreees[nomTable] = {};
+        /* Colonnes de la table déjà prises dans cet import : associées directement
+           à une colonne du fichier, ou créées juste avant pour une autre. Deux
+           colonnes du fichier aux noms proches (« Ile » et « Île ») donnent le
+           même identifiant : la seconde reçoit alors sa propre colonne. */
+        var prises = {};
+        feuillesActives.forEach(function (fp) {
+            if (fp.tableAssociee !== nomTable)
+                return;
+            var mp = etat.mappings[fp.nom] || {};
+            Object.keys(mp).forEach(function (k) {
+                var vp = mp[k] || '';
+                if (vp && vp.indexOf('__') !== 0)
+                    prises[vp.toUpperCase()] = true;
+            });
+        });
         for (var di = 0; di < demandes[nomTable].length; di++) {
             var d = demandes[nomTable][di];
             var colIdVoulu = convertirColonneExcel(d.colExcel);
@@ -5164,6 +5225,10 @@ async function creerColonnesManquantes() {
                     logSecurite('INFO', 'Champ homonyme calculé, non réutilisé : un champ distinct est créé', { table: nomTable, colonneFichier: d.colExcel, champCalcule: colIdReel });
                     colIdReel = null;
                 }
+            }
+            if (colIdReel && prises[colIdReel.toUpperCase()]) {
+                logSecurite('INFO', 'Champ homonyme déjà pris dans cet import : un champ distinct est créé', { table: nomTable, colonneFichier: d.colExcel, champPris: colIdReel });
+                colIdReel = null;
             }
             if (colIdReel) {
                 logSecurite('INFO', 'Champ déjà présent, réutilisé', { table: nomTable, colonneFichier: d.colExcel, champ: colIdReel });
@@ -5206,7 +5271,11 @@ async function creerColonnesManquantes() {
                     return false;
                 }
                 try {
-                    await ecrireDocument([['ModifyColumn', nomTable, colIdReel, { type: typeDetecte, label: d.colExcel }]]);
+                    var modif = { type: typeDetecte, label: d.colExcel };
+                    if (colIdReel !== colIdVoulu) {
+                        modif.untieColIdFromLabel = true;
+                    }
+                    await ecrireDocument([['ModifyColumn', nomTable, colIdReel, modif]]);
                 }
                 catch (eMod) {
                     logSecurite('AVERTISSEMENT', 'Champ ' + colIdReel + ' créé mais laissé en texte, type ' + typeDetecte + ' non appliqué', eMod);
@@ -5218,6 +5287,7 @@ async function creerColonnesManquantes() {
                 logSecurite('INFO', 'Champ créé', { table: nomTable, colonneFichier: d.colExcel, champ: colIdReel, type: typeDetecte });
             }
             etat.colonnesCreees[nomTable][d.colExcel] = colIdReel;
+            prises[String(colIdReel).toUpperCase()] = true;
             if (etat.colonnesParTable[nomTable] && etat.colonnesParTable[nomTable].indexOf(colIdReel) === -1) {
                 etat.colonnesParTable[nomTable].push(colIdReel);
                 etat.colonnesParTable[nomTable].sort(function (a, b) { return a.localeCompare(b, 'fr', { sensitivity: 'base' }); });
@@ -5794,6 +5864,24 @@ function convertirValeurPourGrist(val, colGrist, nomTable) {
     return (val !== null && val !== undefined) ? String(val) : '';
 }
 var MAX_VALEURS_RAPPORT = 8;
+/* Raison d'un refus d'écriture, dite simplement ; le détail technique reste
+   dans la console. */
+function raisonRejetLigne(err) {
+    var m = String(err && err.message || err || '');
+    if (/UniqueReference|UNIQUE/.test(m)) {
+        return 'une colonne de type Référence vise un enregistrement déjà lié à une autre ligne (relation exclusive)';
+    }
+    if (/formula/i.test(m)) {
+        return 'une colonne associée est calculée par une formule et ne peut pas recevoir de valeur ; décochez-la ou associez-la à une autre colonne';
+    }
+    if (/access|denied|permission|not allowed|blocked/i.test(m)) {
+        return 'vos droits ne permettent pas d\'ajouter des lignes dans cette table';
+    }
+    if (/invalid col|no such col|KeyError|unknown col|does not exist/i.test(m)) {
+        return 'une colonne associée n\'existe plus dans la table ; rechargez la page et refaites l\'association';
+    }
+    return 'le document a refusé l\'écriture (détail : ' + m.replace(/[\u0000-\u001f]/g, ' ').slice(0, 160) + ')';
+}
 function construireMessageAvertissementsRef(nomTable) {
     var msgs = [];
     var det = (etat.detailsRef && etat.detailsRef[nomTable]) || null;
@@ -5951,6 +6039,7 @@ async function construirePayloadBulk(feuille, mappingRef, nomTable, lignesExcel)
     var BATCH_SIZE = 500;
     var totalLignes = 0;
     var erreurLignes = 0;
+    var raisonRejet = '';
     var colsGrist = Object.keys(colonnesMapping);
     Object.keys(colonnesValFixe).forEach(function (cvf) {
         if (Object.prototype.hasOwnProperty.call(colonnesMapping, cvf)) {
@@ -5996,6 +6085,9 @@ async function construirePayloadBulk(feuille, mappingRef, nomTable, lignesExcel)
                     if (msgLigne.indexOf('UniqueReference') !== -1 || msgLigne.indexOf('UNIQUE') !== -1) {
                         msgLigne = 'Cette ligne référence un enregistrement déjà lié à une autre ligne (relation exclusive)';
                     }
+                    if (!raisonRejet) {
+                        raisonRejet = raisonRejetLigne(lineErr);
+                    }
                     logSecurite('AVERTISSEMENT', 'Ligne ' + (start + li + 1) + ' rejetee : ' + msgLigne);
                 }
             }
@@ -6004,7 +6096,7 @@ async function construirePayloadBulk(feuille, mappingRef, nomTable, lignesExcel)
     var msgRef = construireMessageAvertissementsRef(nomTable);
     var msgFinal = (erreurLignes > 0 ? 'import partiel, ' : 'import réussi, ') + totalLignes + ' ligne' + (totalLignes > 1 ? 's' : '') + ' importée' + (totalLignes > 1 ? 's' : '');
     if (erreurLignes > 0)
-        msgFinal += ', ' + erreurLignes + ' ligne' + (erreurLignes > 1 ? 's' : '') + ' rejetée' + (erreurLignes > 1 ? 's' : '') + ' - vérifiez les colonnes de type Référence (un enregistrement cible ne peut être lié qu\'à une seule ligne)';
+        msgFinal += ', ' + erreurLignes + ' ligne' + (erreurLignes > 1 ? 's' : '') + ' rejetée' + (erreurLignes > 1 ? 's' : '') + ' : ' + (raisonRejet || 'le document a refusé l\'écriture');
     if (msgRef)
         msgFinal += '\n' + msgRef;
     var statut = erreurLignes > 0 ? 'warning' : (msgRef ? 'info' : 'success');
