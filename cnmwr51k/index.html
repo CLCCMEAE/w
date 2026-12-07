@@ -520,7 +520,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.0.12';
+var VERSION_WIDGET = '1.0.13';
 var HOMOLOGUE = false;
 function couleurChoixSure(v) {
     var x = String(v || '').trim();
@@ -599,6 +599,8 @@ var MEMO_REGLE = 'Diplohistorique';
 var DELAI_API_MS = 30000;
 var DELAI_RELEVE_MS = 60000;
 var LOT_ECRITURE = 400;
+var SEUIL_TEXTE_LONG = 2000;
+var LOT_ALLEGEMENT_CAR = 4000000;
 var MAX_DEFAUT = 200;
 var CONSERVATION_DEFAUT = 1095;
 var CLE_AIDE = 'diplohistorique:aide';
@@ -684,14 +686,15 @@ var AIDE = {
     questions: [
         { q: 'Comment inviter les utilisateurs ?', r: 'Bouton « Partager », en haut à droite du document, puis « Gérer les utilisateurs » : un courriel et un rôle par personne, puis « Confirmer ». L\'accès public doit rester désactivé. Le détail est à l\'étape « La protection du journal » du paramétrage.' },
         { q: 'Quels droits donner ?', r: 'Propriétaire pour les administrateurs, Éditeur pour les personnes qui saisissent, Lecteur pour celles qui consultent. Le journal reste réservé aux propriétaires et aux personnes ajoutées dans « Qui peut lire le journal » : posez les règles d\'accès de l\'étape « La protection du journal », cliquez sur « Enregistrer », puis vérifiez avec « Voir en tant que ».' },
-        { q: 'Puis-je ne suivre que certaines colonnes ?', r: 'Oui : sous chaque table, « Choisir les colonnes ». Une colonne décochée n\'est plus notée à partir de ce moment ; ce qui a déjà été noté reste dans le journal. Une colonne ajoutée plus tard à la table est suivie d\'office.' },
+        { q: 'Puis-je ne suivre que certaines colonnes ?', r: 'Oui : sous chaque table, « Choisir les colonnes ». Une colonne décochée n\'est plus notée à partir de ce moment ; ce qui a déjà été noté reste dans le journal. Une colonne ajoutée plus tard à la table est suivie d\'office, sauf si elle contient du code ou de très longs textes.' },
+        { q: 'Pourquoi une colonne est-elle « non suivie par défaut » ?', r: 'Elle contient du code (une page, un widget) ou surtout de très longs textes. Les recopier dans le journal de chaque ligne alourdirait le document au point de le bloquer. Vous pouvez la cocher quand même : au-delà de 2 000 caractères, le journal note seulement que le texte a changé et sa taille, sans le recopier.' },
         { q: 'Qui peut lire le journal ?', r: 'Les propriétaires du document, et les personnes ajoutées dans « Qui peut lire le journal » des paramétrages. Pour les autres, la colonne de journal et la table de l\'historique sont masquées par des règles d\'accès posées par le widget.' },
         { q: 'Pourquoi la personne n\'est-elle pas indiquée pour une suppression ?', r: 'Le document ne dit pas qui a supprimé une ligne ou changé une colonne. Le widget le constate en comparant deux relevés : il indique la période pendant laquelle c\'est arrivé.' },
         { q: 'Une suppression de ligne peut-elle manquer ?', r: 'Oui, si le widget est resté fermé longtemps pendant une forte activité : les suppressions se retrouvent dans l\'historique interne de Grist, et cet historique ne garde que les dernières modifications. Les ajouts et les modifications, eux, sont toujours dans le journal de chaque ligne. Laisser la page de l\'historique ouverte par un propriétaire suffit à ne rien perdre.' },
         { q: 'Le journal peut-il être modifié ?', r: 'Les propriétaires gardent la main sur le document : ils pourraient modifier une cellule de journal. Le journal sert à suivre l\'activité, ce n\'est pas une preuve infalsifiable.' },
         { q: 'Rétablir une valeur efface-t-il le journal ?', r: 'Non. Rétablir une ancienne valeur est une modification comme une autre : elle est notée dans le journal, avec votre nom. Vous pouvez l\'annuler juste après.' },
         { q: 'Que devient une ligne restaurée ?', r: 'Elle est recréée avec ses dernières valeurs connues et son historique, sous un nouveau numéro. Les colonnes calculées se recalculent d\'elles-mêmes.' },
-        { q: 'Une nouvelle colonne est-elle suivie ?', r: 'Oui, dès qu\'un propriétaire ouvre le widget : il met à jour le suivi de chaque table.' }
+        { q: 'Une nouvelle colonne est-elle suivie ?', r: 'Oui, dès qu\'un propriétaire ouvre le widget : il met à jour le suivi de chaque table. Une colonne qui contient du code ou de très longs textes n\'est pas suivie par défaut.' }
     ]
 };
 function chargerAccesWidget(niveau) {
@@ -810,9 +813,12 @@ function formuleJournal(tid, max) {
     var cols = colonnesSuivies(tid).filter(function (c) { return /^[A-Za-z_][A-Za-z0-9_]*$/.test(String(c.colId)); });
     return [
         'import json',
+        'import hashlib',
+        'p = lambda v: ({"_long": len(v), "_h": hashlib.sha256(v.encode("utf-8", "replace")).hexdigest()[:16]} if hasattr(v, "encode") and len(v) > ' + SEUIL_TEXTE_LONG + ' else v)',
         'e = json.loads(json.dumps({'
     ].concat(cols.map(function (c) { return '  "' + c.colId + '": ' + exprColonne(c) + ','; })).concat([
         '}, default=str))',
+        'e = dict((k, p(v)) for k, v in e.items())',
         'try:',
         '  h = json.loads(value) if value else {}',
         'except Exception:',
@@ -828,10 +834,160 @@ function formuleJournal(tid, max) {
         '  j.append({"t": "c", "q": q, "n": n, "l": l})',
         'else:',
         '  for k, v in e.items():',
-        '    if k in avant and avant[k] != v:',
-        '      j.append({"t": "m", "c": k, "de": avant[k], "a": v, "q": q, "n": n, "l": l})',
+        '    a = p(avant[k]) if k in avant else v',
+        '    if a != v:',
+        '      j.append({"t": "m", "c": k, "de": a, "a": v, "q": q, "n": n, "l": l})',
         'return json.dumps({"e": e, "j": j[-' + (parseInt(max, 10) || MAX_DEFAUT) + ':]}, ensure_ascii=False, default=str)'
     ]).join('\n');
+}
+/* Textes longs : au-delà de SEUIL_TEXTE_LONG caractères, le journal ne recopie
+   pas le texte. Il garde un repère { _long: nombre de caractères, _h: empreinte }
+   qui suffit à voir qu'il a changé. Le même repère est calculé par la formule
+   du journal (Python, hashlib.sha256) et ici (crypto.subtle) : longueur en
+   caractères Unicode et 16 premiers signes de l'empreinte SHA-256 en UTF-8. */
+function estTexteLong(v) {
+    return !!v && typeof v === 'object' && !Array.isArray(v) && typeof v._long === 'number';
+}
+function longueurCar(t) {
+    var n = 0;
+    for (var i = 0; i < t.length; i++) {
+        var u = t.charCodeAt(i);
+        if (u >= 0xD800 && u <= 0xDBFF && i + 1 < t.length) {
+            var w = t.charCodeAt(i + 1);
+            if (w >= 0xDC00 && w <= 0xDFFF) {
+                i++;
+            }
+        }
+        n++;
+    }
+    return n;
+}
+async function empreinteTexte(t) {
+    var octets = new TextEncoder().encode(t);
+    try {
+        if (window.crypto && crypto.subtle) {
+            var o = await crypto.subtle.digest('SHA-256', octets);
+            return hexOctets(new Uint8Array(o)).slice(0, 16);
+        }
+    }
+    catch (e) {
+        logSecurite('INFO', 'Empreinte native indisponible : calcul local', e);
+    }
+    return hexOctets(sha256Local(octets)).slice(0, 16);
+}
+function hexOctets(o) {
+    return Array.prototype.map.call(o, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+}
+/* SHA-256 (FIPS 180-4) pour les navigateurs sans crypto.subtle. */
+function sha256Local(m) {
+    var K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+        0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+        0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+        0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+    var H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    var l = m.length, n = ((l + 9 + 63) >> 6) << 6;
+    var b = new Uint8Array(n);
+    b.set(m);
+    b[l] = 0x80;
+    var bits = l * 8;
+    for (var i = 0; i < 8; i++) {
+        b[n - 1 - i] = i < 4 ? (bits >>> (8 * i)) & 0xff : Math.floor(bits / Math.pow(2, 8 * i)) & 0xff;
+    }
+    var w = new Array(64);
+    var rot = function (x, r) { return (x >>> r) | (x << (32 - r)); };
+    for (var o = 0; o < n; o += 64) {
+        for (var t = 0; t < 64; t++) {
+            if (t < 16) {
+                w[t] = (b[o + 4 * t] << 24) | (b[o + 4 * t + 1] << 16) | (b[o + 4 * t + 2] << 8) | b[o + 4 * t + 3];
+            }
+            else {
+                var s0 = rot(w[t - 15], 7) ^ rot(w[t - 15], 18) ^ (w[t - 15] >>> 3);
+                var s1 = rot(w[t - 2], 17) ^ rot(w[t - 2], 19) ^ (w[t - 2] >>> 10);
+                w[t] = (w[t - 16] + s0 + w[t - 7] + s1) | 0;
+            }
+        }
+        var a = H[0], c = H[1], d = H[2], e = H[3], f = H[4], g = H[5], h = H[6], k = H[7];
+        for (var u = 0; u < 64; u++) {
+            var t1 = (k + (rot(f, 6) ^ rot(f, 11) ^ rot(f, 25)) + ((f & g) ^ (~f & h)) + K[u] + w[u]) | 0;
+            var t2 = ((rot(a, 2) ^ rot(a, 13) ^ rot(a, 22)) + ((a & c) ^ (a & d) ^ (c & d))) | 0;
+            k = h;
+            h = g;
+            g = f;
+            f = (e + t1) | 0;
+            e = d;
+            d = c;
+            c = a;
+            a = (t1 + t2) | 0;
+        }
+        H[0] = (H[0] + a) | 0;
+        H[1] = (H[1] + c) | 0;
+        H[2] = (H[2] + d) | 0;
+        H[3] = (H[3] + e) | 0;
+        H[4] = (H[4] + f) | 0;
+        H[5] = (H[5] + g) | 0;
+        H[6] = (H[6] + h) | 0;
+        H[7] = (H[7] + k) | 0;
+    }
+    var r = new Uint8Array(32);
+    for (var z = 0; z < 8; z++) {
+        r[4 * z] = (H[z] >>> 24) & 0xff;
+        r[4 * z + 1] = (H[z] >>> 16) & 0xff;
+        r[4 * z + 2] = (H[z] >>> 8) & 0xff;
+        r[4 * z + 3] = H[z] & 0xff;
+    }
+    return r;
+}
+async function plafonner(v) {
+    if (typeof v === 'string' && v.length > SEUIL_TEXTE_LONG) {
+        var n = longueurCar(v);
+        if (n > SEUIL_TEXTE_LONG) {
+            return { _long: n, _h: await empreinteTexte(v) };
+        }
+    }
+    return v;
+}
+/* Allège un journal de ligne déjà enregistré : textes longs remplacés par leur
+   repère, valeurs de référence des colonnes qui ne sont plus suivies retirées.
+   Les mouvements sont tous gardés. Rend null si rien n'est à changer. */
+async function allegerJournal(brut, suivies) {
+    var h = lireJson(brut);
+    if (!h || Array.isArray(h)) {
+        return null;
+    }
+    var change = false;
+    if (h.e && typeof h.e === 'object' && !Array.isArray(h.e)) {
+        var cles = Object.keys(h.e);
+        for (var i = 0; i < cles.length; i++) {
+            var k = cles[i];
+            if (suivies && suivies.indexOf(k) === -1) {
+                delete h.e[k];
+                change = true;
+                continue;
+            }
+            var v = await plafonner(h.e[k]);
+            if (v !== h.e[k]) {
+                h.e[k] = v;
+                change = true;
+            }
+        }
+    }
+    if (Array.isArray(h.j)) {
+        for (var n = 0; n < h.j.length; n++) {
+            var x = h.j[n];
+            if (!x || typeof x !== 'object') {
+                continue;
+            }
+            var de = await plafonner(x.de), a = await plafonner(x.a);
+            if (de !== x.de || a !== x.a) {
+                x.de = de;
+                x.a = a;
+                change = true;
+            }
+        }
+    }
+    return change ? JSON.stringify(h) : null;
 }
 function normaliserBrut(c, v) {
     var g = genreType(c.type);
@@ -984,7 +1140,15 @@ function configValide(c) {
                 } });
             }
             return o;
-        })() };
+        })(), colonnesLourdes: (function () {
+            var o = {}, x = c.colonnesLourdes;
+            if (x && typeof x === 'object') {
+                Object.keys(x).forEach(function (t) { if (Array.isArray(x[t])) {
+                    o[t] = x[t].filter(function (v) { return typeof v === 'string'; });
+                } });
+            }
+            return o;
+        })(), journauxAlleges: c.journauxAlleges === true };
 }
 async function ecrireConfig() {
     var valeur = JSON.stringify(etat.config);
@@ -1140,7 +1304,10 @@ async function initialiserLignes(tid) {
             continue;
         }
         var e = {};
-        cols.forEach(function (c) { e[c.colId] = normaliserBrut(c, d[c.colId] ? d[c.colId][i] : null); });
+        for (var n = 0; n < cols.length; n++) {
+            var c = cols[n];
+            e[c.colId] = await plafonner(normaliserBrut(c, d[c.colId] ? d[c.colId][i] : null));
+        }
         ids.push(d.id[i]);
         valeurs.push(JSON.stringify({ e: e, j: [] }));
     }
@@ -1224,6 +1391,138 @@ async function mettreAJourJournaux() {
             }
         }
     }
+}
+/* Une seule fois par document : allège les journaux remplis avant le plafond
+   des textes longs (versions antérieures à 1.0.13). Lecture et écriture par
+   paquets, pour ne pas charger d'un coup un document déjà lourd. */
+async function detecterLourdesDepart() {
+    try {
+        await detecterLourdes(tablesDonnees(), true);
+    }
+    catch (e) {
+        logSecurite('INFO', 'Repérage des colonnes lourdes non abouti', e);
+    }
+}
+async function allegerJournaux() {
+    if (!etat.proprietaire || !etat.config || etat.config.journauxAlleges) {
+        return 0;
+    }
+    var total = 0;
+    var complet = true;
+    var tables = etat.config.tables.filter(function (t) { return !!etat.meta.tables[t] && !!infoColonne(t, COL_JOURNAL); });
+    for (var i = 0; i < tables.length; i++) {
+        try {
+            total += await allegerTable(tables[i]);
+        }
+        catch (e) {
+            complet = false;
+            logSecurite('AVERTISSEMENT', 'Journaux de ' + tables[i] + ' non allégés', e);
+        }
+    }
+    try {
+        total += await allegerSuppressions();
+    }
+    catch (e) {
+        complet = false;
+        logSecurite('AVERTISSEMENT', 'Suppressions de l\'historique non allégées', e);
+    }
+    if (complet) {
+        etat.config.journauxAlleges = true;
+        await ecrireConfig();
+    }
+    if (total) {
+        await noterSuivi('Journaux allégés : textes longs remplacés par leur taille', '', nbre(total, 'ligne', 'lignes'));
+    }
+    return total;
+}
+async function allegerTable(tid) {
+    var suivies = colonnesSuivies(tid).map(function (c) { return c.colId; });
+    var J = identSql(COL_JOURNAL), T = identSql(tid);
+    var paquets = null;
+    if (!etat.sqlIndisponible) {
+        try {
+            var r = await requeteSql('SELECT id, LENGTH(' + J + ') AS n FROM ' + T + ' WHERE LENGTH(' + J + ') > ' + SEUIL_TEXTE_LONG);
+            paquets = [];
+            var cour = [], taille = 0;
+            (r && Array.isArray(r.records) ? r.records : []).forEach(function (x) {
+                var f = x && x.fields ? x.fields : {};
+                var n = Number(f.n) || 0;
+                if (cour.length && taille + n > LOT_ALLEGEMENT_CAR) {
+                    paquets.push(cour);
+                    cour = [];
+                    taille = 0;
+                }
+                cour.push(Number(f.id));
+                taille += n;
+            });
+            if (cour.length) {
+                paquets.push(cour);
+            }
+        }
+        catch (e) {
+            if (e && e.definitif) {
+                etat.sqlIndisponible = true;
+            }
+            paquets = null;
+            logSecurite('INFO', 'Repérage SQL des journaux lourds de ' + tid + ' indisponible : lecture complète', e);
+        }
+    }
+    var n = 0;
+    if (paquets === null) {
+        var d = await lireColonnes(tid, [COL_JOURNAL]);
+        n += await ecrireAllegements(tid, d.id, d[COL_JOURNAL] || [], suivies);
+        return n;
+    }
+    for (var p = 0; p < paquets.length; p++) {
+        var q = await requeteSql('SELECT id, ' + J + ' FROM ' + T + ' WHERE id IN (' + paquets[p].filter(function (x) { return Number.isInteger(x); }).join(',') + ')');
+        var ids = [], vals = [];
+        (q && Array.isArray(q.records) ? q.records : []).forEach(function (x) {
+            var f = x && x.fields ? x.fields : {};
+            ids.push(f.id);
+            vals.push(f[COL_JOURNAL]);
+        });
+        n += await ecrireAllegements(tid, ids, vals, suivies);
+    }
+    return n;
+}
+async function ecrireAllegements(tid, ids, vals, suivies) {
+    var aIds = [], aVals = [];
+    for (var i = 0; i < ids.length; i++) {
+        var brut = vals[i];
+        if (typeof brut !== 'string' || brut.length <= SEUIL_TEXTE_LONG) {
+            continue;
+        }
+        var nv = await allegerJournal(brut, suivies);
+        if (nv !== null && nv.length < brut.length) {
+            aIds.push(ids[i]);
+            aVals.push(nv);
+        }
+    }
+    for (var k = 0; k < aIds.length; k += 50) {
+        var o = {};
+        o[COL_JOURNAL] = aVals.slice(k, k + 50);
+        await agir([['BulkUpdateRecord', tid, aIds.slice(k, k + 50), o]]);
+    }
+    return aIds.length;
+}
+async function allegerSuppressions() {
+    var ids = [], vals = [];
+    var lignes = etat.lignesHisto || [];
+    for (var i = 0; i < lignes.length; i++) {
+        var l = lignes[i];
+        if (l.type !== 'SUPPRESSION' || typeof l.detail !== 'string' || l.detail.length <= SEUIL_TEXTE_LONG) {
+            continue;
+        }
+        var nv = await allegerJournal(l.detail, null);
+        if (nv !== null && nv.length < l.detail.length) {
+            ids.push(l.id);
+            vals.push(nv);
+        }
+    }
+    for (var k = 0; k < ids.length; k += 50) {
+        await agir([['BulkUpdateRecord', etat.histo, ids.slice(k, k + 50), { DETAIL: vals.slice(k, k + 50) }]]);
+    }
+    return ids.length;
 }
 async function obtenirJeton() {
     var j = etat.jeton;
@@ -1489,6 +1788,11 @@ async function releverSuppressions(quand) {
             evts.push({ table: tid, ligne: rid, objet: 'Ligne ' + rid, avant: JSON.stringify(valeurs), apres: '', detail: journal });
         });
     });
+    for (var i = 0; i < evts.length; i++) {
+        if (evts[i].detail && evts[i].detail.length > SEUIL_TEXTE_LONG) {
+            evts[i].detail = (await allegerJournal(evts[i].detail, null)) || evts[i].detail;
+        }
+    }
     return { actions: ecrireEvenements('SUPPRESSION', evts, depuis, quand), releve: nouveau };
 }
 async function releverLignes(quand) {
@@ -1654,6 +1958,9 @@ function texteValeur(tid, colId, v) {
     var g = c ? genreType(c.type) : 'texte';
     if (v === null || v === undefined || v === '') {
         return '';
+    }
+    if (estTexteLong(v)) {
+        return 'Texte long non recopié (' + v._long.toLocaleString('fr-FR') + ' caractères)';
     }
     var dAny = dateAnyGrist(v);
     if (dAny) {
@@ -1930,20 +2237,114 @@ function personnes() {
     } });
     return Object.keys(vues).sort().map(function (k) { return { valeur: k, libelle: vues[k] !== k ? vues[k] + ' (' + k + ')' : k }; });
 }
-/* Règle spéciale : une colonne nommée « HTML » contient en général du code
-   (pages, widgets) ; la suivre recopierait ce code dans le journal de chaque
-   ligne à chaque modification, au risque de saturer la mémoire du document.
-   Elle est exclue du suivi par défaut ; un admin peut la cocher quand même. */
-function exclueParDefaut(c) {
-    return /^html$/i.test(String(c.colId || '').replace(/_+$/, '')) || /^html$/i.test(String(c.label || '').trim());
+/* Colonnes lourdes : une colonne de texte qui contient du code (pages,
+   widgets) ou surtout de très longs textes n'est pas suivie par défaut. La
+   suivre recopierait ces textes dans le journal de chaque ligne et pourrait
+   saturer la mémoire du document. Le repérage se fait sur le contenu réel,
+   jamais sur le nom de la colonne. Une colonne repérée le reste (réglages) ;
+   un admin peut la cocher quand même. */
+var MOTIFS_CODE = ['<script', '<!doctype', '<html', '<style', '<div', 'function(', 'function ('];
+function colonnesLourdes(tid) {
+    var c = (etat.config && etat.config.colonnesLourdes && etat.config.colonnesLourdes[tid]) || [];
+    return c.concat((etat.lourdesDetectees && etat.lourdesDetectees[tid]) || []);
 }
-function colonneExclue(c, exclues, forcees) {
-    return exclues.indexOf(c.colId) !== -1 || (exclueParDefaut(c) && forcees.indexOf(c.colId) === -1);
+function exclueParDefaut(tid, c) {
+    return colonnesLourdes(tid).indexOf(c.colId) !== -1;
+}
+function colonneExclue(tid, c, exclues, forcees) {
+    return exclues.indexOf(c.colId) !== -1 || (exclueParDefaut(tid, c) && forcees.indexOf(c.colId) === -1);
+}
+function verdictLourde(nonVides, longs, code) {
+    return code > 0 || (nonVides > 0 && longs * 2 >= nonVides);
+}
+async function analyserColonnes(tid, sansRepli) {
+    var cols = colonnesSuivables(tid).filter(function (c) { return c.type === 'Text' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(String(c.colId)); });
+    if (!cols.length) {
+        return [];
+    }
+    if (!etat.sqlIndisponible) {
+        try {
+            var parts = [];
+            cols.forEach(function (c, i) {
+                var x = identSql(c.colId);
+                parts.push('SUM(CASE WHEN LENGTH(' + x + ') > 0 THEN 1 ELSE 0 END) AS n' + i);
+                parts.push('SUM(CASE WHEN LENGTH(' + x + ') > ' + SEUIL_TEXTE_LONG + ' THEN 1 ELSE 0 END) AS l' + i);
+                parts.push('SUM(CASE WHEN ' + MOTIFS_CODE.map(function (m) { return x + ' LIKE \'%' + m + '%\''; }).join(' OR ') + ' THEN 1 ELSE 0 END) AS k' + i);
+            });
+            var r = await requeteSql('SELECT ' + parts.join(', ') + ' FROM ' + identSql(tid));
+            var f = r && Array.isArray(r.records) && r.records[0] && r.records[0].fields ? r.records[0].fields : {};
+            return cols.filter(function (c, i) { return verdictLourde(Number(f['n' + i]) || 0, Number(f['l' + i]) || 0, Number(f['k' + i]) || 0); }).map(function (c) { return c.colId; });
+        }
+        catch (e) {
+            if (e && e.definitif) {
+                etat.sqlIndisponible = true;
+            }
+            logSecurite('INFO', 'Analyse SQL des colonnes de ' + tid + ' indisponible : lecture des valeurs', e);
+        }
+    }
+    if (sansRepli) {
+        return [];
+    }
+    var d = await lireColonnes(tid, cols.map(function (c) { return c.colId; }));
+    return cols.filter(function (c) {
+        var vals = d[c.colId] || [];
+        var n = 0, l = 0, k = 0;
+        vals.forEach(function (v) {
+            if (typeof v !== 'string' || !v) {
+                return;
+            }
+            n++;
+            if (longueurCar(v) > SEUIL_TEXTE_LONG) {
+                l++;
+            }
+            var b = v.toLowerCase();
+            if (MOTIFS_CODE.some(function (m) { return b.indexOf(m) !== -1; })) {
+                k++;
+            }
+        });
+        return verdictLourde(n, l, k);
+    }).map(function (c) { return c.colId; });
+}
+/* Analyse les tables données et retient les colonnes lourdes. Avec des
+   réglages, les nouvelles colonnes repérées y sont ajoutées (jamais retirées) ;
+   rend true si les réglages ont changé. Une table illisible est passée. */
+async function detecterLourdes(tids, sansRepli) {
+    etat.lourdesDetectees = etat.lourdesDetectees || {};
+    var change = false;
+    var file = tids.filter(function (t) { return !!etat.meta.tables[t]; });
+    var travailler = async function () {
+        while (file.length) {
+            var t = file.shift();
+            var res;
+            try {
+                res = await analyserColonnes(t, sansRepli);
+            }
+            catch (e) {
+                logSecurite('INFO', 'Colonnes de ' + t + ' non analysées', e);
+                continue;
+            }
+            etat.lourdesDetectees[t] = res;
+            if (etat.config && res.length) {
+                etat.config.colonnesLourdes = etat.config.colonnesLourdes || {};
+                var l = etat.config.colonnesLourdes[t] = etat.config.colonnesLourdes[t] || [];
+                res.forEach(function (c) { if (l.indexOf(c) === -1) {
+                    l.push(c);
+                    change = true;
+                } });
+            }
+        }
+    };
+    var ouvriers = [];
+    for (var i = 0; i < 4; i++) {
+        ouvriers.push(travailler());
+    }
+    await Promise.all(ouvriers);
+    return change;
 }
 function colonnesSuivies(tid) {
     var ex = (etat.config && etat.config.colonnesExclues && etat.config.colonnesExclues[tid]) || [];
     var fo = (etat.config && etat.config.colonnesForcees && etat.config.colonnesForcees[tid]) || [];
-    return colonnesSuivables(tid).filter(function (c) { return !colonneExclue(c, ex, fo); });
+    return colonnesSuivables(tid).filter(function (c) { return !colonneExclue(tid, c, ex, fo); });
 }
 var PICTOS_DONNEES = {
     table: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><rect x="1.5" y="2.5" width="13" height="11" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M1.5 6h13M1.5 9.5h13M6 6v7.5M10.5 6v7.5" stroke="currentColor" stroke-width="1.2" fill="none"/></svg>',
@@ -1961,22 +2362,22 @@ function choixColonnes(tid, prefixe, exclues, surChange, forcees) {
     var cols = colonnesSuivables(tid);
     forcees = forcees || [];
     var resume = creer('span', { classe: 'fr-hint-text' });
-    var nbSuivies = function () { return cols.filter(function (c) { return !colonneExclue(c, exclues, forcees); }).length; };
+    var nbSuivies = function () { return cols.filter(function (c) { return !colonneExclue(tid, c, exclues, forcees); }).length; };
     var majResume = function () { vider(resume); resume.appendChild(picto('colonne')); resume.appendChild(document.createTextNode(nbre(nbSuivies(), 'colonne suivie', 'colonnes suivies') + ' sur ' + cols.length)); };
     majResume();
     var zone = creer('div', { classe: 'h-colonnes', id: prefixe + '_cols', attrs: { hidden: true } });
     cols.forEach(function (c, k) {
         var id = prefixe + '_c' + k;
-        var cb = creer('input', { attrs: { type: 'checkbox', id: id }, coche: !colonneExclue(c, exclues, forcees) });
+        var cb = creer('input', { attrs: { type: 'checkbox', id: id }, coche: !colonneExclue(tid, c, exclues, forcees) });
         cb.addEventListener('change', function () {
             var i = exclues.indexOf(c.colId);
             if (cb.checked && i !== -1) {
                 exclues.splice(i, 1);
             }
-            if (!cb.checked && i === -1 && !exclueParDefaut(c)) {
+            if (!cb.checked && i === -1 && !exclueParDefaut(tid, c)) {
                 exclues.push(c.colId);
             }
-            if (exclueParDefaut(c)) {
+            if (exclueParDefaut(tid, c)) {
                 var f = forcees.indexOf(c.colId);
                 if (cb.checked && f === -1) {
                     forcees.push(c.colId);
@@ -1991,7 +2392,7 @@ function choixColonnes(tid, prefixe, exclues, surChange, forcees) {
             }
         });
         zone.appendChild(creer('div', { classe: 'fr-checkbox-group fr-checkbox-group--sm' }, [cb, creer('label', { classe: 'fr-label', attrs: { 'for': id } }, [picto('colonne'), c.label || c.colId,
-                exclueParDefaut(c) ? creer('span', { classe: 'fr-hint-text', texte: 'Non suivie par défaut : elle contient en général du code, trop lourd à recopier dans le journal.' }) : null])]));
+                exclueParDefaut(tid, c) ? creer('span', { classe: 'fr-hint-text', texte: 'Non suivie par défaut : elle contient du code ou de très longs textes, trop lourds à recopier dans le journal.' }) : null])]));
     });
     var b = bouton('Choisir les colonnes', 'discret', 'arrow-down-s-line', function () {
         var ouvert = !zone.hidden;
@@ -2817,7 +3218,7 @@ async function creerHistorique(tables) {
         }
         etat.histo = existant;
         await lireHisto();
-        etat.config = configValide({ tables: tables, lecteurs: [], max: MAX_DEFAUT, conservation: CONSERVATION_DEFAUT, colonnesExclues: _exclDepart, colonnesForcees: _forcDepart });
+        etat.config = configValide({ tables: tables, lecteurs: [], max: MAX_DEFAUT, conservation: CONSERVATION_DEFAUT, colonnesExclues: _exclDepart, colonnesForcees: _forcDepart, colonnesLourdes: etat.lourdesDetectees || {}, journauxAlleges: true });
         await ecrireConfig();
         for (var k = 0; k < tables.length; k++) {
             afficherLoader('Suivi de « ' + libelleTable(tables[k]) + ' »…');
@@ -3275,7 +3676,7 @@ function optionsColonne(t) {
 }
 function valeurFil(e, brut, texte) {
     var col = e && e.type === 'modification' && e.table && e.colonne ? infoColonne(e.table, e.colonne) : null;
-    var n = col && brut !== undefined ? valeurAvecCouleurs(col, brut, null) : null;
+    var n = col && brut !== undefined && !estTexteLong(brut) ? valeurAvecCouleurs(col, brut, null) : null;
     return n || creer('span', { texte: texte || '(vide)' });
 }
 function memeValeur(a, b) { return JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b); }
@@ -3285,7 +3686,7 @@ function actionsFiche(e) {
     }
     var c = infoColonne(e.table, e.colonne);
     var actuels = (etat.actuels[e.table] || {})[e.ligne];
-    if (!c || c.formule || !actuels || memeValeur(actuels[e.colonne], e.de)) {
+    if (!c || c.formule || !actuels || memeValeur(actuels[e.colonne], e.de) || estTexteLong(e.de)) {
         return null;
     }
     var v = texteValeur(e.table, e.colonne, e.de) || '(vide)';
@@ -3305,6 +3706,10 @@ async function retablirValeur(e) {
     var actuels = (etat.actuels[e.table] || {})[e.ligne];
     if (!c || c.formule || !actuels) {
         afficherErreur('Cette valeur ne peut plus être rétablie : la ligne ou la colonne n\'existe plus.');
+        return;
+    }
+    if (estTexteLong(e.de)) {
+        afficherErreur('Ce texte est trop long pour avoir été gardé dans le journal : il ne peut pas être rétabli.');
         return;
     }
     var avant = texteValeur(e.table, e.colonne, e.de) || '(vide)';
@@ -3346,7 +3751,7 @@ async function restaurerLigne(e) {
     var vals = {};
     Object.keys(e.valeurs || {}).forEach(function (k) {
         var c = infoColonne(e.table, k);
-        if (c && !c.formule && !c.declencheur && k !== COL_JOURNAL && k !== 'manualSort' && IDS_META.indexOf(k) === -1) {
+        if (c && !c.formule && !c.declencheur && k !== COL_JOURNAL && k !== 'manualSort' && IDS_META.indexOf(k) === -1 && !estTexteLong(e.valeurs[k])) {
             vals[k] = e.valeurs[k];
         }
     });
@@ -3570,6 +3975,12 @@ async function changerSuivi(t, suivre, idFocus, cb) {
         if (suivre) {
             if (etat.config.tables.indexOf(t) === -1) {
                 etat.config.tables.push(t);
+            }
+            try {
+                await detecterLourdes([t]);
+            }
+            catch (e) {
+                logSecurite('INFO', 'Repérage des colonnes lourdes de ' + t + ' non abouti', e);
             }
             await ecrireConfig();
             await assurerJournal(t);
@@ -3895,6 +4306,7 @@ async function initialiser() {
         relayer(chargerLogo(), 'Chargement du logo impossible');
         etat.histo = trouverHisto();
         if (!etat.histo) {
+            await detecterLourdesDepart();
             masquerLoader();
             afficherVue('depart');
             return;
@@ -3910,6 +4322,9 @@ async function initialiser() {
         }
         if (!etat.config) {
             await determinerProprietaire();
+            if (etat.proprietaire) {
+                await detecterLourdesDepart();
+            }
             masquerLoader();
             afficherVue(etat.proprietaire ? 'depart' : 'reserve');
             return;
@@ -3917,7 +4332,21 @@ async function initialiser() {
         await determinerProprietaire();
         if (etat.proprietaire) {
             await ignorerTablesBruyantes();
+            try {
+                if (await detecterLourdes(etat.config.tables)) {
+                    await ecrireConfig();
+                }
+            }
+            catch (e) {
+                logSecurite('AVERTISSEMENT', 'Repérage des colonnes lourdes non abouti', e);
+            }
             await mettreAJourJournaux();
+            try {
+                await allegerJournaux();
+            }
+            catch (e) {
+                logSecurite('AVERTISSEMENT', 'Allègement des journaux non abouti', e);
+            }
             await releverTout();
         }
         await chargerJournal();
@@ -4371,6 +4800,22 @@ function gristAvecTimeout(promesse, delaiMs) {
         })]);
 }
 var _jetonSql = null;
+async function requeteSql(q) {
+    if (!_jetonSql || Date.now() > _jetonSql.expire) {
+        var j = await gristAvecTimeout(grist.docApi.getAccessToken({ readOnly: true }), 10000);
+        if (!j || !j.token || !/^https:\/\//i.test(String(j.baseUrl || ''))) {
+            throw new Error('Jeton de lecture indisponible');
+        }
+        _jetonSql = { token: j.token, baseUrl: j.baseUrl, expire: Date.now() + Math.max(10000, (j.ttlMsecs || 300000) - 30000) };
+    }
+    var rep = await fetchDelai(_jetonSql.baseUrl + '/sql?q=' + encodeURIComponent(q) + '&auth=' + encodeURIComponent(_jetonSql.token), {}, DELAI_API_MS);
+    if (!rep.ok) {
+        var err = new Error('Réponse ' + rep.status);
+        err.definitif = [401, 403, 404].indexOf(rep.status) !== -1;
+        throw err;
+    }
+    return rep.json();
+}
 function identSql(x) {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(x || ''))) {
         throw new Error('Identifiant refusé : ' + x);
@@ -4400,21 +4845,8 @@ async function lireColonnes(tid, cols) {
     var utiles = (cols || []).filter(function (c, i, l) { return c && c !== 'id' && l.indexOf(c) === i && infoColonne(tid, c); });
     if (!etat.sqlIndisponible) {
         try {
-            if (!_jetonSql || Date.now() > _jetonSql.expire) {
-                var j = await gristAvecTimeout(grist.docApi.getAccessToken({ readOnly: true }), 10000);
-                if (!j || !j.token || !/^https:\/\//i.test(String(j.baseUrl || ''))) {
-                    throw new Error('Jeton de lecture indisponible');
-                }
-                _jetonSql = { token: j.token, baseUrl: j.baseUrl, expire: Date.now() + Math.max(10000, (j.ttlMsecs || 300000) - 30000) };
-            }
             var q = 'SELECT id' + utiles.map(function (c) { return ', ' + identSql(c); }).join('') + ' FROM ' + identSql(tid);
-            var rep = await fetchDelai(_jetonSql.baseUrl + '/sql?q=' + encodeURIComponent(q) + '&auth=' + encodeURIComponent(_jetonSql.token), {}, DELAI_API_MS);
-            if (!rep.ok) {
-                var err = new Error('Réponse ' + rep.status);
-                err.definitif = [401, 403, 404].indexOf(rep.status) !== -1;
-                throw err;
-            }
-            var json = await rep.json();
+            var json = await requeteSql(q);
             var d = { id: [] };
             utiles.forEach(function (c) { d[c] = []; });
             (json && Array.isArray(json.records) ? json.records : []).forEach(function (r) {
