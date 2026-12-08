@@ -704,7 +704,7 @@ async function nettoyerEmailsDocument(tablesEnPlus) {
         etat.nettoyageEmailsEnCours = false;
     }
 }
-var VERSION_WIDGET = '1.1.1';
+var VERSION_WIDGET = '1.1.2';
 var HOMOLOGUE = false;
 function validerNombre(valeur, min, max, defaut) {
     var n = parseFloat(valeur);
@@ -2946,15 +2946,71 @@ async function assurerColonnesExpirationAdmin() {
         return false;
     }
 }
+/* La colonne MODE_ADMIN_VALIDE utilise NOW(), que la plateforme ne recalcule que si la ligne change
+   ou quand le document est rouvert : passée l'heure de fin, elle peut rester à vrai. Le widget
+   compare donc lui-même l'heure de fin à l'heure actuelle. */
+function modeAdminExpire(r) {
+    return expirationAdminEnPlace() && r.MODE_ADMIN === true && typeof r.MODE_ADMIN_FIN === 'number' && r.MODE_ADMIN_FIN > 0 && r.MODE_ADMIN_FIN * 1000 <= Date.now();
+}
 function modeAdminEnVigueur(r) {
-    if (expirationAdminEnPlace())
+    if (expirationAdminEnPlace()) {
+        if (r.MODE_ADMIN !== true || modeAdminExpire(r))
+            return false;
+        if (typeof r.MODE_ADMIN_FIN === 'number' && r.MODE_ADMIN_FIN > 0)
+            return true;
         return r.MODE_ADMIN_VALIDE === true;
+    }
     return r.MODE_ADMIN === true;
+}
+/* Décoche dans la table les modes structure dont l'heure de fin est passée : MODE_ADMIN_VALIDE
+   est alors recalculée et la règle d'accès referme réellement la structure. */
+var _fermetureModeAdmin = null;
+async function refermerModesAdminExpires() {
+    if (!accesComplet() || !existingCols.has('MODE_ADMIN'))
+        return 0;
+    var expires = records.filter(function (r) { return r.EMAIL !== '__PARAM__' && modeAdminExpire(r); });
+    var n = 0;
+    for (var i = 0; i < expires.length; i++) {
+        try {
+            await apiUpdate(expires[i].id, { MODE_ADMIN: false });
+            expires[i].MODE_ADMIN = false;
+            n++;
+        }
+        catch (e) {
+            logSecurite('INFO', 'Mode structure expiré non refermé (droits insuffisants ?)', e);
+        }
+    }
+    if (n) {
+        logSecurite('INFO', n + ' mode(s) structure expiré(s) refermé(s)');
+        await rechargerRecords();
+    }
+    return n;
+}
+/* Si le widget reste ouvert, referme le mode structure à l'heure de fin la plus proche. */
+function planifierFermetureModeAdmin() {
+    if (_fermetureModeAdmin) {
+        clearTimeout(_fermetureModeAdmin);
+        _fermetureModeAdmin = null;
+    }
+    if (!expirationAdminEnPlace())
+        return;
+    var fins = records.filter(function (r) { return r.MODE_ADMIN === true && typeof r.MODE_ADMIN_FIN === 'number' && r.MODE_ADMIN_FIN * 1000 > Date.now(); })
+        .map(function (r) { return r.MODE_ADMIN_FIN * 1000; });
+    if (!fins.length)
+        return;
+    var delai = Math.min(Math.max(1000, Math.min.apply(null, fins) - Date.now() + 1000), 2147000000);
+    _fermetureModeAdmin = setTimeout(function () {
+        _fermetureModeAdmin = null;
+        refermerModesAdminExpires().then(function () {
+            majAlerteModeAdmin();
+            renderAll();
+        }).catch(function (e) { logSecurite('INFO', 'Fermeture programmée du mode structure', e); });
+    }, delai);
 }
 function texteFinModeAdmin(r) {
     if (!expirationAdminEnPlace() || r.MODE_ADMIN !== true)
         return '';
-    if (r.MODE_ADMIN_VALIDE !== true)
+    if (!modeAdminEnVigueur(r))
         return 'expiré';
     if (typeof r.MODE_ADMIN_FIN !== 'number' || r.MODE_ADMIN_FIN <= 0)
         return '';
@@ -2977,7 +3033,7 @@ function majAlerteModeAdmin() {
     if (!bloc || !texte)
         return;
     var expiration = expirationAdminEnPlace();
-    var actifs = records.filter(function (r) { return r.EMAIL !== '__PARAM__' && r.MODE_ADMIN === true && (!expiration || r.MODE_ADMIN_VALIDE === true); });
+    var actifs = records.filter(function (r) { return r.EMAIL !== '__PARAM__' && modeAdminEnVigueur(r); });
     if (!actifs.length) {
         bloc.hidden = true;
         texte.textContent = '';
@@ -3078,6 +3134,15 @@ async function refreshUsers(silent) {
             await rechargerRecords();
         }
         await migrerStatutAutorise();
+        if (existingCols.has('MODE_ADMIN') && expirationAdminEnPlace()) {
+            try {
+                await refermerModesAdminExpires();
+            }
+            catch (eF) {
+                logSecurite('INFO', 'Fermeture des modes structure expirés non aboutie', eF);
+            }
+            planifierFermetureModeAdmin();
+        }
         majAlerteModeAdmin();
         renderAll();
     }
@@ -3641,6 +3706,7 @@ function renderTableBody() {
                             sp.textContent = texteFinModeAdmin(maj);
                             sp.hidden = !sp.textContent;
                             majAlerteModeAdmin();
+                            planifierFermetureModeAdmin();
                         });
                     }).catch(function (e) {
                         cb.checked = !etat;
