@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitKanban
-  Version : 1.3.1 - 07/12/2026
+  Version : 1.3.2 - 07/12/2026
   Description : tableaux Kanban de suivi, cartes et fiches tirées d'une table.
 -->
 <head>
@@ -112,6 +112,16 @@
     .w-outils__champ .fr-label { font-size: .75rem; color: var(--text-mention-grey); }
     .w-outils__champ .fr-input, .w-outils__champ .fr-select { margin-top: .25rem; }
     .w-tableau { display: flex; gap: .75rem; align-items: flex-start; overflow-x: auto; padding-bottom: .75rem; }
+    /* Barre de défilement horizontale toujours visible (les barres flottantes disparaissent sinon jusqu'au survol) */
+    .w-tableau::-webkit-scrollbar { height: .75rem; width: .75rem; }
+    .w-tableau::-webkit-scrollbar-track { background: var(--background-contrast-grey); }
+    .w-tableau::-webkit-scrollbar-thumb { background: var(--border-plain-grey); border-radius: 999px; border: 2px solid var(--background-contrast-grey); }
+    .w-tableau::-webkit-scrollbar-thumb:hover { background: var(--text-mention-grey); }
+    @supports (-moz-appearance: none) { .w-tableau { scrollbar-width: auto; scrollbar-color: var(--border-plain-grey) var(--background-contrast-grey); } }
+    .w-ajout-colonne { flex: 0 0 12rem; align-self: flex-start; display: flex; align-items: center; justify-content: center; gap: .375rem; min-height: 3.5rem; padding: .75rem;
+      border: 1px dashed var(--border-plain-grey); background: transparent; color: var(--text-action-high-blue-france); font: inherit; font-size: .875rem; font-weight: 500; cursor: pointer; }
+    .w-ajout-colonne:hover { background: var(--background-alt-grey); }
+    .w-ajout-colonne:focus-visible { outline: 2px solid var(--border-active-blue-france); outline-offset: 2px; }
     .w-contenu--kanban .w-tableau.w-tableau--couloirs, .w-tableau.w-tableau--couloirs { flex-direction: column; align-items: stretch; overflow: auto; gap: .5rem; }
     .w-couloir { border-top: 2px solid var(--border-default-grey); padding-top: .25rem; color: var(--text-default-grey); }
     .w-couloir__titre { margin: 0 0 .25rem; font-size: .875rem; }
@@ -256,7 +266,7 @@
     .w-colonne { flex: 0 0 17rem; background: var(--background-alt-grey); color: var(--text-default-grey); padding: .75rem; display: flex; flex-direction: column; gap: .625rem;
       border-top: 3px solid transparent; }
     .w-compact .w-colonne { flex-basis: 14rem; }
-    .w-colonne__tete { display: flex; align-items: flex-start; gap: .5rem; }
+    .w-colonne__tete { display: flex; align-items: flex-start; gap: .5rem; position: sticky; top: 0; z-index: 2; background: inherit; }
     .w-colonne__titre { margin: 0; font-size: .9rem; font-weight: 700; flex: 0 1 auto; min-width: 0; overflow-wrap: break-word; }
     .w-colonne__tete .w-plus { flex-shrink: 0; }
     .w-colonne__compte { font-size: .75rem; color: var(--text-mention-grey); flex-shrink: 0; line-height: 1.5rem; }
@@ -837,7 +847,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.3.1';
+var VERSION_WIDGET = '1.3.2';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -1108,7 +1118,7 @@ function blocPageVolet() {
     }
     var e = etiquettesPage(etat.page, true);
     if (etat.page.lectureSeule) {
-        e.push('Lecture seule');
+        e.push('Consultation seulement');
     }
     if (!e.length && !etat.page.orpheline) {
         return null;
@@ -1397,7 +1407,7 @@ function resumePage(x) {
         e.push(m > 1 ? m + ' colonnes masquées' : '1 colonne masquée');
     }
     parts.push(e.length ? 'Montre : ' + e.join(' ; ') : 'Toutes les cartes');
-    parts.push(p.lectureSeule ? 'Lecture seule' : (p.ajouter && p.modifier ? 'Ajout et modification des cartes' : (p.ajouter ? 'Ajout de cartes seulement' : 'Modification des cartes, sans ajout')));
+    parts.push(p.lectureSeule ? 'Consultation seulement' : (p.ajouter && p.modifier ? 'Ajout et modification des cartes' : (p.ajouter ? 'Ajout de cartes seulement' : 'Modification des cartes, sans ajout')));
     return parts.join('. ');
 }
 async function etapesDuKanban(t) {
@@ -1607,21 +1617,21 @@ function formulairePage() {
     });
     noeuds.push(creer('fieldset', { classe: 'w-page-filtre' }, [creer('legend', { texte: 'Kanbans montrés' }), boite,
         creer('p', { classe: 'w-mention', texte: 'Avec plusieurs Kanbans, les personnes passent de l\'un à l\'autre par des onglets.' })]));
+    var actions = creer('div', { classe: 'w-page-sous-actions', id: 'aPageActions' }, [
+        casePage('aPageAjouter', 'Ajouter des cartes', ed.ajouter, function (v) { ed.ajouter = v; }),
+        casePage('aPageModifier', 'Déplacer et modifier les cartes', ed.modifier, function (v) { ed.modifier = v; }, 'Avec les commentaires et les pièces jointes.')]);
+    actions.hidden = ed.lectureSeule;
+    noeuds.push(creer('fieldset', { classe: 'w-page-filtre' }, [creer('legend', { texte: 'Que pourront faire les personnes sur cette page ?' }),
+        radioPage('aPageDroits', 'aPageLecture', 'Consulter seulement', ed.lectureSeule, function () { ed.lectureSeule = true; actions.hidden = true; }, 'Elles voient les cartes. Rien ne se modifie depuis cette page.'),
+        radioPage('aPageDroits', 'aPageEcriture', 'Travailler dans le Kanban', !ed.lectureSeule, function () { ed.lectureSeule = false; actions.hidden = false; }, 'Elles peuvent :'),
+        actions,
+        creer('p', { classe: 'w-mention', texte: 'Ce choix ne donne aucun droit : une personne en lecture seule sur le document ne modifie jamais rien, même sur une page où l\'on travaille.' })]));
     var montre = [creer('p', { classe: 'w-page-sous-titre', texte: 'Ce que cette page montre' }),
         creer('p', { classe: 'w-mention', texte: 'Des réglages fixes, que les personnes ne peuvent pas retirer. Ce ne sont pas des droits : pour la confidentialité, posez des règles d\'accès sur la table des cartes.' })]
         .concat(blocsColonnesPage(ed));
     montre.push(creer('fieldset', { classe: 'w-page-filtre' }, [creer('legend', { texte: 'Cartes montrées' }), editeurConditionsPage(ed),
         c.colEcheance ? casePage('aPageRetard', 'En retard seulement', ed.retard, function (v) { ed.retard = v; }, 'Seulement les cartes dont l\'échéance est dépassée.') : null]));
     noeuds.push(creer('div', { classe: 'w-page-bloc' }, montre));
-    var actions = creer('div', { classe: 'w-page-sous-actions', id: 'aPageActions' }, [
-        casePage('aPageAjouter', 'Ajouter des cartes', ed.ajouter, function (v) { ed.ajouter = v; }),
-        casePage('aPageModifier', 'Déplacer et modifier les cartes', ed.modifier, function (v) { ed.modifier = v; }, 'Avec les commentaires et les pièces jointes.')]);
-    actions.hidden = ed.lectureSeule;
-    noeuds.push(creer('fieldset', { classe: 'w-page-filtre' }, [creer('legend', { texte: 'Ce que les personnes peuvent faire sur la page' }),
-        radioPage('aPageDroits', 'aPageLecture', 'Lecture seule', ed.lectureSeule, function () { ed.lectureSeule = true; actions.hidden = true; }, 'Rien ne se modifie depuis cette page, quels que soient les droits sur le document.'),
-        radioPage('aPageDroits', 'aPageEcriture', 'Selon les droits du document', !ed.lectureSeule, function () { ed.lectureSeule = false; actions.hidden = false; }, 'Les personnes autorisées sur le document peuvent :'),
-        actions,
-        creer('p', { classe: 'w-mention', texte: 'Ces choix ne donnent aucun droit : une personne en lecture seule sur le document ne modifie jamais rien.' })]));
     noeuds.push(creer('div', { classe: 'w-page-bloc' }, [creer('p', { classe: 'w-page-sous-titre', texte: 'Filtres laissés aux utilisateurs' }),
         creer('p', { classe: 'w-mention', texte: 'Un élément coché reste dans le panneau de gauche de la page ; décoché, il disparaît.' })].concat(blocsLecteursPage(ed))));
     noeuds.push(creer('div', { classe: 'w-page-actions' }, [
@@ -1659,7 +1669,7 @@ async function enregistrerPage() {
         return;
     }
     if (!ed.lectureSeule && !ed.ajouter && !ed.modifier) {
-        marquerInvalide('aPageAjouter', 'Cochez au moins une action, ou choisissez « Lecture seule ».');
+        marquerInvalide('aPageAjouter', 'Cochez au moins une action, ou choisissez « Consulter seulement ».');
         return;
     }
     var valeur = valeurPage(ed);
@@ -7733,12 +7743,13 @@ var AIDE = {
             ] },
         'Partager': { titre: 'donner accès à ce Kanban à d\'autres personnes, sur une page à part.', points: [
                 '« Partager la page » crée une page qui montre ce Kanban sans les paramétrages : son nom, le titre du bandeau, les colonnes et cartes montrées, ce que les personnes peuvent y faire et les filtres laissés dans le panneau.',
+                'Vous choisissez ce que les personnes y font : « Consulter seulement », ou « Travailler dans le Kanban » (ajouter, déplacer et modifier les cartes, selon leurs droits sur le document).',
                 'Chaque page se modifie, se duplique ou se retire depuis la liste.',
                 'L\'étiquette Personnel ou Partagé, à côté du nom du Kanban, ouvre cette étape.'
             ] },
         'Les colonnes': { titre: 'les étapes du travail, de gauche à droite.', points: [
                 'Renommez une colonne directement dans la liste ; changez l\'ordre par la poignée ou avec les flèches.',
-                '« Ajouter une colonne » ajoute une étape à la fin.',
+                '« Ajouter une colonne », ici ou à droite du Kanban, ajoute une étape à la fin.',
                 'Supprimer une colonne qui contient des cartes demande où les déplacer.',
                 '« Colonne Archives à la fin du Kanban » range les cartes terminées sans les supprimer.'
             ] },
@@ -8537,6 +8548,12 @@ function redessinerColonnes() {
         }
     }
     cles.forEach(function (cle) { zone.appendChild(rendreColonne(cle)); });
+    if (ajoutColonneSurKanban()) {
+        var ajout = creer('button', { classe: 'w-ajout-colonne', id: 'kAjoutColKanban', attrs: { type: 'button' } }, [
+            creer('span', { classe: 'fr-icon-add-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), creer('span', { texte: 'Ajouter une colonne' })]);
+        ajout.addEventListener('click', ajouterColonneDepuisKanban);
+        zone.appendChild(ajout);
+    }
     Array.prototype.forEach.call(zone.querySelectorAll('.w-colonne__liste'), function (l) {
         brancherGlisser(l, l.getAttribute('data-cle'));
         if (defilements[l.getAttribute('data-cle')]) {
@@ -8545,6 +8562,28 @@ function redessinerColonnes() {
     });
     zone.scrollLeft = defilementX;
     brancherGlisserColonnes(zone);
+}
+function ajoutColonneSurKanban() {
+    var b = etat.brouillon;
+    return !etat.badge && etat.peutParametrer && !etat.regroupement && !!b && b.mode === 'personnalisation' && !!b.colonnesModifiables && Array.isArray(b.colonnes);
+}
+function ajouterColonneDepuisKanban() {
+    var b = etat.brouillon;
+    if (!b || !Array.isArray(b.colonnes)) {
+        return;
+    }
+    if (b.etape !== 2 && b.etape < 7 && !validerEtape(b.etape)) {
+        return;
+    }
+    b.colonnes.push({ uid: uid(), cle: null, nom: '', nomInitial: null, supprimee: false, dest: null, nb: 0 });
+    majAttente();
+    etat.defileAtelier = 0;
+    allerEtape(2);
+    var champ = document.getElementById('kCol' + (b.colonnes.length - 1));
+    if (champ) {
+        champ.scrollIntoView({ block: 'nearest' });
+        champ.focus();
+    }
 }
 function redessinerCouloirs(zone, defilements) {
     var cles = etat.etapes.map(function (e) { return e.cle; });
