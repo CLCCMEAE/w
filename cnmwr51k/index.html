@@ -527,7 +527,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.1.0';
+var VERSION_WIDGET = '1.1.1';
 var HOMOLOGUE = false;
 function couleurChoixSure(v) {
     var x = String(v || '').trim();
@@ -607,9 +607,11 @@ var DELAI_API_MS = 30000;
 var DELAI_RELEVE_MS = 60000;
 var LOT_ECRITURE = 400;
 var SEUIL_TEXTE_LONG = 2000;
-var LOT_ACTIONS_DOC = 100;
-var PAGES_MAX_ACTIONS_DOC = 15;
-var OCTETS_MAX_ACTION = 60000;
+var LOT_ACTIONS_DOC = 200;
+var PAGES_MAX_ACTIONS_DOC = 5;
+var OCTETS_MAX_ACTION = 4000;
+var DELAI_ACTIONS_DOC_MS = 10000;
+var BUDGET_ACTIONS_DOC_MS = 15000;
 var MARGE_DATATION_MS = 5000;
 var LOT_ALLEGEMENT_CAR = 4000000;
 var MAX_DEFAUT = 200;
@@ -1920,14 +1922,6 @@ async function releverTout() {
             await agirParLots(actions);
         }
         await lireHisto();
-        try {
-            if (await daterAnciennesLignes()) {
-                await lireHisto();
-            }
-        }
-        catch (eD) {
-            logSecurite('INFO', 'Datation des anciennes lignes non aboutie', eD);
-        }
         etat.erreurReleve = null;
     }
     catch (e) {
@@ -4440,6 +4434,7 @@ async function initialiser() {
         masquerLoader();
         afficherVue(vueJournal());
         demarrerReleves();
+        relayer(daterEnArrierePlan(), 'Datation des changements constatés');
     }
     catch (e) {
         masquerLoader();
@@ -4449,6 +4444,30 @@ async function initialiser() {
     }
     finally {
         etat.initEnCours = false;
+    }
+}
+/* Après l'affichage, sans le retarder : date les lignes « constatées » déjà écrites, puis rafraîchit le fil si besoin. */
+async function daterEnArrierePlan() {
+    if (etat.anciennesDatees || !etat.proprietaire || etat.releveEnCours) {
+        return;
+    }
+    etat.releveEnCours = true;
+    var n = 0;
+    try {
+        n = await daterAnciennesLignes();
+    }
+    catch (e) {
+        logSecurite('INFO', 'Datation des anciennes lignes non aboutie', e);
+    }
+    finally {
+        etat.releveEnCours = false;
+    }
+    if (n) {
+        await lireHisto();
+        await chargerJournal();
+        if (etat.vue === vueJournal()) {
+            afficherVue(vueJournal(), true);
+        }
     }
 }
 function demarrerReleves() {
@@ -5045,11 +5064,18 @@ async function actionsDocDepuis(depuisMs) {
     if (_actionsDoc && _actionsDoc.lu > Date.now() - 20000 && (_actionsDoc.complet || _actionsDoc.plusAncienne <= depuisMs)) {
         return _actionsDoc.liste;
     }
-    var liste = [], borne = null, plusAncienne = Infinity, complet = false;
+    var liste = [], borne = null, plusAncienne = Infinity, complet = false, debut = Date.now();
+    /* Seules les actions qui touchent la structure, les règles ou suppriment des lignes sont lues,
+       et seulement le début de leur contenu : la lecture reste légère même sur un gros document. */
+    var seg = 'substr(body, instr(body, X\'7504000000696E666F\'), ' + Number(OCTETS_MAX_ACTION) + ')';
+    var filtre = '(instr(' + seg + ', CAST(\'_grist_\' AS BLOB)) > 0 OR instr(' + seg + ', CAST(\'Column\' AS BLOB)) > 0 OR instr(' + seg + ', CAST(\'Table\' AS BLOB)) > 0 OR instr(' + seg + ', CAST(\'RemoveRecord\' AS BLOB)) > 0)';
     for (var page = 0; page < PAGES_MAX_ACTIONS_DOC; page++) {
-        var q = 'SELECT actionNum AS n, hex(substr(body, instr(body, X\'7504000000696E666F\'), ' + Number(OCTETS_MAX_ACTION) + ')) AS h FROM _gristsys_ActionHistory'
-            + (borne !== null ? ' WHERE actionNum < ' + Number(borne) : '') + ' ORDER BY actionNum DESC LIMIT ' + Number(LOT_ACTIONS_DOC);
-        var rep = await requeteSql(q);
+        if (Date.now() - debut > BUDGET_ACTIONS_DOC_MS) {
+            break;
+        }
+        var q = 'SELECT actionNum AS n, hex(' + seg + ') AS h FROM _gristsys_ActionHistory WHERE ' + filtre
+            + (borne !== null ? ' AND actionNum < ' + Number(borne) : '') + ' ORDER BY actionNum DESC LIMIT ' + Number(LOT_ACTIONS_DOC);
+        var rep = await requeteSql(q, DELAI_ACTIONS_DOC_MS);
         var lignes = (rep && Array.isArray(rep.records) ? rep.records : []).map(function (x) { return x && x.fields ? x.fields : {}; });
         if (!lignes.length) {
             complet = true;
@@ -5111,7 +5137,7 @@ async function daterEvenements(evts, depuisSec, quandSec) {
     }
     catch (e) {
         etat.historiqueActionsIndisponible = true;
-        logSecurite('INFO', 'Historique des actions illisible : heures exactes des changements de structure indisponibles', e);
+        logSecurite('INFO', 'Historique des actions illisible ou trop lent : heures exactes des changements de structure indisponibles pour cette session', e);
         return 0;
     }
     var n = 0;
@@ -5197,7 +5223,7 @@ async function daterAnciennesLignes() {
     }
     return actions.length;
 }
-async function requeteSql(q) {
+async function requeteSql(q, delai) {
     if (!_jetonSql || Date.now() > _jetonSql.expire) {
         var j = await gristAvecTimeout(grist.docApi.getAccessToken({ readOnly: true }), 10000);
         if (!j || !j.token || !/^https:\/\//i.test(String(j.baseUrl || ''))) {
@@ -5205,7 +5231,7 @@ async function requeteSql(q) {
         }
         _jetonSql = { token: j.token, baseUrl: j.baseUrl, expire: Date.now() + Math.max(10000, (j.ttlMsecs || 300000) - 30000) };
     }
-    var rep = await fetchDelai(_jetonSql.baseUrl + '/sql?q=' + encodeURIComponent(q) + '&auth=' + encodeURIComponent(_jetonSql.token), {}, DELAI_API_MS);
+    var rep = await fetchDelai(_jetonSql.baseUrl + '/sql?q=' + encodeURIComponent(q) + '&auth=' + encodeURIComponent(_jetonSql.token), {}, delai || DELAI_API_MS);
     if (!rep.ok) {
         var err = new Error('Réponse ' + rep.status);
         err.definitif = [401, 403, 404].indexOf(rep.status) !== -1;
