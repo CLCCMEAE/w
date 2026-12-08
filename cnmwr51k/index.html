@@ -246,9 +246,15 @@
     .w-vide { color: var(--text-mention-grey); }
     .w-fil { display: flex; flex-direction: column; gap: 1.25rem; }
     .w-fil__jour { display: flex; flex-direction: column; gap: .5rem; }
-    .w-fil__date { margin: 0; font-size: .9rem; font-weight: 700; color: var(--text-title-grey); }
+    /* La date du jour reste visible en haut pendant le défilement */
+    .w-fil__date { position: sticky; top: 0; z-index: 2; margin: 0; padding: .375rem 0; font-size: .9rem; font-weight: 700; color: var(--text-title-grey); background: var(--background-default-grey); border-bottom: 1px solid var(--border-default-grey); }
+    /* Collée au bord du cadre qui défile, par-dessus sa marge intérieure */
+    .w-contenu .w-fil__date { top: -1rem; }
+    .w-constr__resultat .w-fil .w-fil__date { top: -.25rem; }
+    @media (max-width: 48em) { .w-contenu .w-fil__date { top: -.75rem; } }
+    .w-fil__jour-court { display: block; font-size: .75rem; color: var(--text-mention-grey); }
     .w-fil__liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--border-default-grey); }
-    .w-fil__item { display: grid; grid-template-columns: 4rem 1.25rem minmax(0, 1fr); gap: .25rem .5rem; align-items: start; padding: .5rem 0; border-bottom: 1px solid var(--border-default-grey); }
+    .w-fil__item { display: grid; grid-template-columns: 4.5rem 1.25rem minmax(0, 1fr); gap: .25rem .5rem; align-items: start; padding: .5rem 0; border-bottom: 1px solid var(--border-default-grey); }
     .w-fil__heure { font-size: .8125rem; color: var(--text-mention-grey); padding-top: .125rem; }
     .w-fil__ico { color: var(--text-action-high-blue-france); padding-top: .125rem; }
     .w-fil__item--suppression .w-fil__ico { color: var(--text-default-error); }
@@ -262,7 +268,7 @@
     .w-fil__avant > span:last-child { color: var(--text-mention-grey); text-decoration: line-through; }
     .w-fil__etiq { font-size: .75rem; font-weight: 700; color: var(--text-mention-grey); }
     .w-fil__meta { margin: 0; font-size: .75rem; color: var(--text-mention-grey); }
-    .w-fil__liste--fiche .w-fil__item { grid-template-columns: 4rem 1.25rem minmax(0, 1fr); }
+    .w-fil__liste--fiche .w-fil__item { grid-template-columns: 4.5rem 1.25rem minmax(0, 1fr); }
     .w-lecteurs { list-style: none; margin: 0 0 .5rem; padding: 0; display: flex; flex-direction: column; gap: .25rem; }
     .w-lecteurs__item { display: flex; align-items: center; justify-content: space-between; gap: .5rem; font-size: .875rem; overflow-wrap: break-word; }
     .w-ligne-saisie { display: flex; gap: .5rem; align-items: center; }
@@ -527,7 +533,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.1.1';
+var VERSION_WIDGET = '1.1.2';
 var HOMOLOGUE = false;
 function couleurChoixSure(v) {
     var x = String(v || '').trim();
@@ -723,6 +729,15 @@ function deuxChiffres(n) { return (n < 10 ? '0' : '') + n; }
 function dateLongue(ms) {
     var d = new Date(ms);
     return JOURS[d.getDay()] + ' ' + d.getDate() + ' ' + MOIS_LONGS[d.getMonth()] + ' ' + d.getFullYear();
+}
+function jourCourt(ms) {
+    var d = new Date(ms);
+    return d.getDate() + ' ' + MOIS_COURTS[d.getMonth()] + (d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : '');
+}
+/* Case de l'heure d'un mouvement : l'heure puis la date courte en dessous, pour la lire à tout endroit du fil. */
+function caseHeure(ms, constate) {
+    return creer('span', { classe: 'w-fil__heure' }, [heure(ms), creer('span', { classe: 'w-fil__jour-court', texte: jourCourt(ms) }),
+        constate ? creer('span', { classe: 'w-fil__constate', texte: 'constaté' }) : null]);
 }
 function heure(ms) {
     var d = new Date(ms);
@@ -3484,7 +3499,7 @@ function rendreGroupe(g) {
         btn.textContent = ouvert ? 'Masquer le détail' : 'Voir le détail';
     }, { petit: true, attrs: { 'aria-expanded': 'false', 'aria-controls': id } });
     return creer('li', { classe: 'w-fil__item w-fil__item--' + e.type }, [
-        creer('span', { classe: 'w-fil__heure' }, [heure(e.quand), creer('span', { classe: 'w-fil__constate', texte: 'constaté' })]),
+        caseHeure(e.quand, true),
         creer('span', { classe: 'w-fil__ico w-fil__ico--' + sy.action + ' fr-icon-' + sy.icone + ' fr-icon--sm', attrs: { 'aria-hidden': 'true' } }),
         creer('div', { classe: 'w-fil__corps' }, [
             creer('p', { classe: 'w-fil__titre' }, [neuf ? creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon fr-badge--new w-fil__neuf', texte: 'Non vu' }) : null, creer('span', { classe: 'w-fil__phrase', texte: resumeGroupe(g) })]),
@@ -3694,7 +3709,7 @@ function rendreEvenement(e, sansLien, dansGroupe) {
     }
     var neuf = !sansLien && !dansGroupe && estNouveau(e);
     var li = creer('li', { classe: 'w-fil__item w-fil__item--' + e.type }, [
-        dansGroupe ? creer('span', { classe: 'w-fil__heure' }) : heureInconnue(e) ? creer('span', { classe: 'w-fil__heure' }, [heure(e.quand), creer('span', { classe: 'w-fil__constate', texte: 'constaté' })]) : creer('span', { classe: 'w-fil__heure', texte: heure(e.quand) }),
+        dansGroupe ? creer('span', { classe: 'w-fil__heure' }) : caseHeure(e.quand, heureInconnue(e)),
         (function () { var sy = symboleEvenement(e); return creer('span', { classe: 'w-fil__ico w-fil__ico--' + sy.action + ' fr-icon-' + sy.icone + ' fr-icon--sm', attrs: { 'aria-hidden': 'true' } }); })(),
         creer('div', { classe: 'w-fil__corps' }, [
             creer('p', { classe: 'w-fil__titre' }, [neuf ? creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon fr-badge--new w-fil__neuf', texte: 'Non vu' }) : null,
