@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitFormulaire
-  Version : 1.1.22 - 24/11/2026
+  Version : 1.1.23 - 24/11/2026
   Description : formulaires avec logique conditionnelle, réponses et instruction de dossiers.
 -->
 <head>
@@ -935,7 +935,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.1.22';
+var VERSION_WIDGET = '1.1.23';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -3553,6 +3553,7 @@ DF.colonnes = (function () {
         ctx = ctx || {};
         var instr = def.instruction && def.instruction.actif;
         var u = ctx.utilisateurs || { table: ID_UTILISATEURS, email: 'EMAIL' };
+        var formuleDepotConforme = instr ? 'return $STATUT_DOSSIER in ["Brouillon", "Déposé", "À corriger"] and (not $GROUPE_INSTRUCTEUR or $GROUPE_INSTRUCTEUR.FORMULAIRE == ' + py(def.id) + ')' : 'return $STATUT_DOSSIER in ["Brouillon", "Déposé"]';
         var cols = [
             { id: 'N_DOSSIER', type: 'Int', label: 'N° DOSSIER', formula: '$id', isFormula: true, description: 'Numéro du dossier (numéro de la ligne), calculé automatiquement.' },
             { id: 'STATUT_DOSSIER', type: 'Choice', label: 'STATUT DOSSIER', widgetOptions: { choices: instr ? STATUTS : ['Brouillon', 'Déposé'] }, description: 'Brouillon tant que la personne n\'a pas envoyé, puis Déposé' + (instr ? ', En instruction, À corriger, Accepté, Refusé ou Classé sans suite.' : '.') },
@@ -3561,7 +3562,7 @@ DF.colonnes = (function () {
             { id: 'EMAIL_COMPTE', type: 'Text', label: 'EMAIL COMPTE', formula: 'user.Email', recalcWhen: 0, declencheur: true, description: 'Compte qui a créé la réponse, renseigné automatiquement ; sert aux règles d\'accès (chacun ne voit que ses réponses).' },
             { id: 'ADRESSE_AUTORISEE', type: 'Bool', label: 'ADRESSE AUTORISÉE', formula: formuleAdresseAutorisee(def.reglages), isFormula: true, description: 'Vrai si l\'adresse respecte les règles d\'adresses acceptées et refusées du formulaire ; contrôlé par les règles d\'accès.' },
             { id: 'DEPOT_CONFORME', type: 'Bool', label: 'DÉPÔT CONFORME', isFormula: true,
-                formula: instr ? 'return $STATUT_DOSSIER in ["Brouillon", "Déposé", "À corriger"] and (not $GROUPE_INSTRUCTEUR or $GROUPE_INSTRUCTEUR.FORMULAIRE == ' + py(def.id) + ')' : 'return $STATUT_DOSSIER in ["Brouillon", "Déposé"]',
+                formula: formuleDepotConforme,
                 description: 'Vrai si un répondant peut enregistrer la ligne dans cet état ; contrôlé par les règles d\'accès.' },
             { id: 'FIN_ATTEINTE', type: 'Text', label: 'FIN ATTEINTE', description: 'Page de fin atteinte par la personne (formulaires à plusieurs fins).' },
             { id: 'VERSION_FORMULAIRE', type: 'Int', label: 'VERSION FORMULAIRE', description: 'Version du formulaire au moment de l\'envoi.' }
@@ -3573,8 +3574,10 @@ DF.colonnes = (function () {
             var annots = colonnesAnnotations(def);
             var vides = ['$SUIVI', '$ETIQUETTES', '$MOTIVATION', '$JUSTIFICATIF', '$EN_INSTRUCTION_LE', '$DECIDE_LE', '$ARCHIVE', '$CORBEILLE'].concat(annots.map(function (a) { return '$' + idPy(a); }));
             var duree = +((def.reglages || {}).dureeConservationMois) || 0;
+            var formuleFinConservation = duree ? 'd = $DECIDE_LE or $DEPOSE_LE\nreturn DATEADD(d, months=' + duree + ') if d else None' : 'return None';
+            var formuleInstructionVide = 'return not any([' + vides.join(', ') + '])';
             cols = cols.concat([
-                { id: 'INSTRUCTION_VIDE', type: 'Bool', label: 'INSTRUCTION VIDE', isFormula: true, formula: 'return not any([' + vides.join(', ') + '])', description: 'Vrai tant qu\'aucun champ d\'instruction n\'est rempli ; un répondant ne peut pas créer un dossier déjà instruit.' },
+                { id: 'INSTRUCTION_VIDE', type: 'Bool', label: 'INSTRUCTION VIDE', isFormula: true, formula: formuleInstructionVide, description: 'Vrai tant qu\'aucun champ d\'instruction n\'est rempli ; un répondant ne peut pas créer un dossier déjà instruit.' },
                 { id: 'DECISION_CONFORME', type: 'Bool', label: 'DÉCISION CONFORME', isFormula: true, formula: 'return $STATUT_DOSSIER not in ["Refusé", "Classé sans suite"] or bool(($MOTIVATION or "").strip())', description: 'Faux si le dossier est refusé ou classé sans suite sans motivation ; contrôlé par les règles d\'accès.' },
                 { id: 'GROUPE_INSTRUCTEUR', type: 'Ref:' + tableGroupes, label: 'GROUPE INSTRUCTEUR', refAffichage: 'NOM', description: 'Groupe d\'instructeurs chargé du dossier, choisi à l\'envoi par les règles de fléchage, modifiable par les instructeurs.' },
                 { id: 'SUIVI', type: 'RefList:' + u.table, label: 'SUIVI PAR', refAffichage: u.nom || u.email, description: 'Instructeurs qui suivent le dossier.' },
@@ -3587,7 +3590,7 @@ DF.colonnes = (function () {
                 { id: 'CORBEILLE', type: 'Bool', label: 'CORBEILLE', description: 'Dossier mis à la corbeille (restaurable par un gestionnaire).' },
                 { id: 'CORBEILLE_LE', type: 'DateTime:Europe/Paris', label: 'CORBEILLE LE', widgetOptions: DT, description: 'Date de mise à la corbeille.' },
                 { id: 'EXPIRE_LE', type: 'Date', label: 'EXPIRE LE', isFormula: true, widgetOptions: { dateFormat: 'DD/MM/YYYY', isCustomDateFormat: true },
-                    formula: duree ? 'd = $DECIDE_LE or $DEPOSE_LE\nreturn DATEADD(d, months=' + duree + ') if d else None' : 'return None',
+                    formula: formuleFinConservation,
                     description: duree ? 'Fin de la durée de conservation (' + duree + ' mois après la décision ou le dépôt).' : 'Sans durée de conservation.' },
                 { id: 'ACCES_EMAILS', type: 'ChoiceList', label: 'ACCÈS INSTRUCTEURS', isFormula: true, formula: formuleAccesEmails(u, def.id), description: 'Adresses des instructeurs du groupe, des gestionnaires et des personnes qui suivent ; lue par les règles d\'accès.' },
                 { id: 'ACCES_GESTION', type: 'ChoiceList', label: 'ACCÈS GESTIONNAIRES', isFormula: true, formula: formuleAccesGestion(u, def.id), description: 'Adresses des gestionnaires du formulaire ; lue par les règles d\'accès.' },
@@ -3659,10 +3662,11 @@ DF.colonnes = (function () {
                     { id: 'PIECES', type: 'Attachments', label: 'PIÈCES JOINTES', description: 'Pièces jointes au message.' },
                     { id: 'LU_LE', type: 'DateTime:Europe/Paris', label: 'LU LE', widgetOptions: DT, description: 'Date de lecture par le destinataire (vide : non lu).' },
                     proprio, acces, compte].concat(META) });
+            var formuleEmailExpert = 'return ($EXPERT.' + idPy(u.email) + ' or "").strip().lower()';
             specs.push({ cle: 'avis_' + def.id, tableId: (def.instruction.tables || {}).avis || '', idPropose: base + '_AVIS',
                 label: libelleTable('🗳', def.nom + ' : avis d\'experts'), description: 'Avis demandés à des experts du document sur les dossiers.',
                 colonnes: [lien, { id: 'EXPERT', type: 'Ref:' + u.table, label: 'EXPERT', refAffichage: u.nom || u.email, description: 'Personne sollicitée.' },
-                    { id: 'EMAIL_EXPERT', type: 'Text', label: 'EMAIL EXPERT', isFormula: true, formula: 'return ($EXPERT.' + idPy(u.email) + ' or "").strip().lower()', description: 'Adresse de l\'expert ; lue par les règles d\'accès.' },
+                    { id: 'EMAIL_EXPERT', type: 'Text', label: 'EMAIL EXPERT', isFormula: true, formula: formuleEmailExpert, description: 'Adresse de l\'expert ; lue par les règles d\'accès.' },
                     { id: 'QUESTION', type: 'Text', label: 'QUESTION', widgetOptions: { wrap: true }, description: 'Question posée à l\'expert.' },
                     { id: 'AVIS', type: 'Choice', label: 'AVIS', widgetOptions: { choices: ['Favorable', 'Défavorable', 'Sans avis'] }, description: 'Réponse de l\'expert (oui ou non).' },
                     { id: 'COMMENTAIRE', type: 'Text', label: 'COMMENTAIRE', widgetOptions: { wrap: true }, description: 'Commentaire de l\'expert.' },
@@ -5273,6 +5277,11 @@ function fermerToast() {
 function afficherErreur(message, erreur) {
     logSecurite('ERREUR', message, erreur);
     toast(message || 'Une erreur est survenue.', { type: 'erreur' });
+}
+function masquerErreur() {
+    if (_toast.type === 'erreur') {
+        fermerToast();
+    }
 }
 function afficherSucces(message) { toast(message, { type: 'succes' }); }
 function annoncer(message) {
@@ -13844,6 +13853,7 @@ async function demarrerWidget() {
             var avantBadge = etat.badge;
             etat.badge = badge;
             if (avantBadge !== null && etat.vue !== 'chargement') {
+                masquerErreur();
                 relayer(chargerTout(), 'Changement du réglage de la page');
             }
         }
@@ -13859,6 +13869,7 @@ async function demarrerWidget() {
         afficherVue('acces');
         return;
     }
+    masquerErreur();
     await chargerTout();
     setTimeout(function () {
         window.addEventListener('unhandledrejection', function (evt) { logSecurite('ERREUR', 'Promesse rejetée non capturée', evt ? evt.reason : undefined); });
