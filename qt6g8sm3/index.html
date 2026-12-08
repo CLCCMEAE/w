@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitFusion
-  Version : 1.7.1 - 04/12/2026
+  Version : 1.7.2 - 04/12/2026
   Description : documents à imprimer (courriers, notes, fiches) fusionnés avec une table.
 -->
 <head>
@@ -913,7 +913,7 @@
     @media (max-width: 36rem) { .w-fiche-fond { padding: .5rem; } .p-fz { display: block; } .p-fz .w-fz-ctl.fr-input, .p-fz .w-fz-ctl.fr-select, .p-fz .w-combo { display: block; width: 100%; min-width: 0; } }
     .w-fiche-corps { position: relative; }
     .w-fiche-corps > .p-u:last-child { margin-bottom: 0; }
-    .w-fiche-saut { border-top: 1px dashed var(--border-default-grey); margin: 0 0 9pt; }
+    .w-fiche-saut { margin: 0 0 9pt; padding: 2pt 0; border-top: 1px dashed var(--border-plain-grey); font-size: 7.5pt; color: var(--text-mention-grey); text-align: center; }
     .w-fiche-droits td, .w-fiche-droits th { vertical-align: middle; }
     .w-fiche-droits .fr-select { min-width: 11rem; margin: 0; }
     .w-fiche-droits .w-cen { text-align: center; }
@@ -958,6 +958,10 @@
     .w-ec-saut { margin: 0 0 9pt; padding: 2pt 0; border-top: 1px dashed var(--border-plain-grey); font-size: 7.5pt; color: var(--text-mention-grey); text-align: center; }
     .w-hors-ecran { position: absolute; left: -200000px; top: 0; }
     .w-ec-el { position: relative; }
+    .w-ec-coupure { position: relative; height: 0; border-top: 3px dashed var(--border-action-high-blue-france); pointer-events: none; z-index: 3; }
+    .w-ec-coupure--dedans { position: absolute; }
+    .w-ec-coupure__libelle { position: absolute; left: .5rem; top: 0; transform: translateY(-50%); padding: 0 .375rem; background: var(--background-default-grey);
+      color: var(--text-action-high-blue-france); font-family: Marianne, arial, sans-serif; font-size: 1rem; font-weight: 700; line-height: 1.5rem; white-space: nowrap; }
     .w-ec-larg { position: absolute; top: 50%; right: -.5rem; width: .625rem; height: 2.25rem; margin-top: -1.125rem; background: var(--background-action-high-blue-france); color: var(--text-inverted-blue-france); cursor: ew-resize; z-index: 27; opacity: 0; touch-action: none; }
     .w-ec-larg::before { content: ""; position: absolute; left: 50%; top: 50%; width: 2px; height: 1rem; margin: -.5rem 0 0 -1px; background: var(--background-default-grey); }
     .w-ec-larg--gauche { right: auto; left: -.5rem; }
@@ -1338,7 +1342,7 @@
   </div>
   <div id="pPrint" aria-hidden="true"></div>
 <script>'use strict';
-var VERSION_WIDGET = '1.7.1';
+var VERSION_WIDGET = '1.7.2';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -7287,7 +7291,12 @@ function paginerDocument(cfg, rc, cible, opts) {
     var pied = piedDuModele(cfg, rc);
     var unites = [];
     (cfg.blocks || []).forEach(function (b) { if (b.type !== 'footer') {
-        unites = unites.concat(unitesBloc(b, rc));
+        var ub = unitesBloc(b, rc);
+        ub.forEach(function (u, k) { if (u.el && b.id) {
+            u.el.setAttribute('data-bloc-src', String(b.id));
+            u.el.setAttribute('data-bloc-n', String(k));
+        } });
+        unites = unites.concat(ub);
     } });
     var pages = [];
     var page = null, corps = null, basPied = null;
@@ -7332,6 +7341,10 @@ function paginerDocument(cfg, rc, cible, opts) {
         if (u.coupe && (corps.childNodes.length === 1 || u.deplacee || u.coupe.queue || u.coupe.minimum)) {
             var suite = couperUnite(u, tient);
             if (suite) {
+                if (suite.el && u.el && u.el.getAttribute('data-bloc-src')) {
+                    suite.el.setAttribute('data-bloc-src', u.el.getAttribute('data-bloc-src'));
+                    suite.el.setAttribute('data-bloc-suite', '1');
+                }
                 ouvrir();
                 unites.splice(k + 1, 0, suite);
                 continue;
@@ -9388,7 +9401,7 @@ function dessinerFiche(zone, cfg, fond) {
                     corps.appendChild(u.el);
                 }
                 else if (u.saut) {
-                    corps.appendChild(creer('div', { classe: 'w-fiche-saut', attrs: { 'aria-hidden': 'true' } }));
+                    corps.appendChild(creer('div', { classe: 'w-fiche-saut', texte: 'Nouvelle page à l\'impression', attrs: { 'aria-hidden': 'true' } }));
                 }
             });
         }
@@ -17078,12 +17091,118 @@ function planifierCompteCourrier() {
             var cfg = normaliserConfig(cfgBrouillon(b));
             var n = rendreDocuments(tmp, cfg, [indexDe(b.table, b.sampleId)], { tid: b.table, apercu: false, editeur: false, logos: logosApercu(b) }, {});
             info.textContent = pluriel(n, 'page') + ' à l\'impression';
+            marquerCoupuresCourrier(tmp, geometrie(cfg));
         }
         catch (e) {
             logSecurite('AVERTISSEMENT', 'Pages du courrier non comptees', e);
         }
         document.body.removeChild(tmp);
     }, 350);
+}
+/* Montre dans l'écran de modification où commence chaque page imprimée :
+   on lit le découpage réel (fait hors écran, comme pour le PDF) et on pose un repère
+   avant l'élément qui ouvre la page, ou dans l'élément quand la page commence en son milieu. */
+function lireCoupures(zone) {
+    var res = [];
+    var pages = zone.querySelectorAll('.p-page');
+    for (var n = 1; n < pages.length; n++) {
+        var premier = pages[n].querySelector('.p-body > [data-bloc-src]');
+        if (!premier) {
+            continue;
+        }
+        var id = premier.getAttribute('data-bloc-src');
+        var c = { page: n + 1, bloc: id, suite: premier.getAttribute('data-bloc-suite') === '1' || (premier.getAttribute('data-bloc-n') || '0') !== '0', part: 0,
+            debut: String(premier.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 24) };
+        if (c.suite) {
+            var avant = 0, total = 0;
+            for (var k = 0; k < pages.length; k++) {
+                Array.prototype.forEach.call(pages[k].querySelectorAll('.p-body > [data-bloc-src]'), function (el) {
+                    if (el.getAttribute('data-bloc-src') !== id) {
+                        return;
+                    }
+                    var cs = getComputedStyle(el);
+                    var h = el.offsetHeight + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+                    total += h;
+                    if (k < n) {
+                        avant += h;
+                    }
+                });
+            }
+            c.part = total > 0 ? Math.min(0.98, Math.max(0.02, avant / total)) : 0.5;
+        }
+        res.push(c);
+    }
+    return res;
+}
+/* Hauteur (en % de l'élément) de la ligne où commence ce texte dans l'écran de modification, ou 0 si introuvable. */
+function positionTexte(el, debut) {
+    if (!debut || debut.length < 6) {
+        return 0;
+    }
+    var cadre = el.getBoundingClientRect();
+    if (!cadre.height) {
+        return 0;
+    }
+    var marche = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    var n, cle = debut.slice(0, 16);
+    while ((n = marche.nextNode())) {
+        var t = n.nodeValue.replace(/\s/g, ' ');
+        var i = t.indexOf(cle);
+        if (i === -1) {
+            continue;
+        }
+        var r = document.createRange();
+        r.setStart(n, i);
+        r.setEnd(n, Math.min(n.nodeValue.length, i + 1));
+        var b = r.getBoundingClientRect();
+        if (!b.height) {
+            continue;
+        }
+        return Math.max(0, Math.min(100, Math.round((b.top - cadre.top - 3) / cadre.height * 1000) / 10));
+    }
+    return 0;
+}
+function marquerCoupuresCourrier(zone, geo) {
+    var cont = document.getElementById('pCourrier');
+    var corps = cont ? cont.querySelector('.w-ec-corps') : null;
+    if (!corps) {
+        return;
+    }
+    Array.prototype.forEach.call(corps.querySelectorAll('.w-ec-coupure'), function (x) { x.parentNode.removeChild(x); });
+    Array.prototype.forEach.call(corps.querySelectorAll('.w-ec-saut[data-page]'), function (x) { x.textContent = 'Nouvelle page'; x.removeAttribute('data-page'); });
+    lireCoupures(zone).forEach(function (c) {
+        var cible = null;
+        Array.prototype.forEach.call(corps.children, function (el) { if (!cible && el.getAttribute('data-el') === c.bloc) {
+            cible = el;
+        } });
+        if (!cible) {
+            return;
+        }
+        var libelle = 'Page ' + c.page;
+        if (!c.suite) {
+            var prec = cible.previousElementSibling;
+            var saut = prec && prec.classList.contains('w-ec-el') ? prec.querySelector('.w-ec-saut') : null;
+            if (saut) {
+                saut.textContent = 'Nouvelle page : ' + libelle.toLowerCase();
+                saut.setAttribute('data-page', String(c.page));
+                return;
+            }
+        }
+        var m = creer('div', { classe: 'w-ec-coupure' + (c.suite ? ' w-ec-coupure--dedans' : ''), attrs: { 'aria-hidden': 'true' } }, [
+            creer('span', { classe: 'w-ec-coupure__libelle', texte: libelle })]);
+        m.style.marginLeft = (-geo.m) + 'px';
+        m.style.marginRight = (-geo.m) + 'px';
+        if (c.suite) {
+            m.style.left = (-geo.m) + 'px';
+            m.style.right = (-geo.m) + 'px';
+            m.style.margin = '0';
+            m.style.top = (positionTexte(cible, c.debut) || Math.round(c.part * 1000) / 10) + '%';
+            cible.appendChild(m);
+        }
+        else {
+            corps.insertBefore(m, cible);
+        }
+    });
 }
 function blocsEnteteCourrier(blocs) {
     var r = { emetteur: null, lieu: null, signature: null };
