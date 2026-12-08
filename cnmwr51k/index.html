@@ -275,7 +275,11 @@
     .w-ligne-saisie .fr-input { flex: 1 1 auto; }
     @media (max-width: 36em) { .w-fil__item { grid-template-columns: 3.25rem 1.25rem minmax(0, 1fr); } }
     @media print { .w-fil__lien { color: var(--text-default-grey); text-decoration: none; } }
-    .w-fil__neuf { margin-right: .375rem; vertical-align: middle; }
+    .w-charge { display: flex; align-items: center; gap: .5rem 1rem; flex-wrap: wrap; }
+    .w-charge__texte { margin: 0; font-size: .8125rem; color: var(--text-mention-grey); }
+    .w-charge--filtre { padding: .5rem .75rem; background: var(--background-contrast-info); }
+    .w-charge--filtre .w-charge__texte { color: var(--text-default-info); }
+    .w-charge--pied { justify-content: center; flex-direction: column; padding: 1rem 0 .5rem; }
     .w-fil__constate { display: block; font-size: .75rem; color: var(--text-mention-grey); }
     .w-fil__regle { margin: 0; font-size: .8125rem; display: grid; gap: .125rem; }
     .w-fil__regle .w-fil__etiq { font-weight: 700; margin-right: .375rem; }
@@ -293,10 +297,8 @@
     .w-fil__groupe .w-fil__item { padding-left: .5rem; }
     .w-fil__explication { margin: 0 0 .75rem; font-size: .8125rem; color: var(--text-mention-grey); }
     .w-fil__actions { margin: .125rem 0 0; }
-    .w-nouv { display: flex; align-items: center; gap: .25rem; flex-wrap: wrap; }
-    .w-nouv[hidden] { display: none; }
     @media print { 
- .w-nouv, .w-fil__neuf, .w-fil__actions { display: none !important; } }
+ .w-fil__actions { display: none !important; } }
     .w-fil__item--commentaire .w-fil__valeurs > span { white-space: pre-wrap; }
   .w-wuit { color: var(--blue-france-main-525); }
     :is(.w-section) > .fr-btn { display: flex; width: fit-content; margin-left: auto; }
@@ -465,7 +467,7 @@
     .w-cadre-outils .w-barre-vue__compteurs { margin: 0; }
     @media print {
       .w-contenu--cadre { overflow: visible; display: block; }
-      .w-constr__panneau, .w-cadre-filtres, .w-cadre-outils .fr-btn, .w-cadre-outils .w-nouv { display: none !important; }
+      .w-constr__panneau, .w-cadre-filtres, .w-cadre-outils .fr-btn { display: none !important; }
       .w-constr, .w-constr__corps { display: block !important; overflow: visible !important; }
       .w-constr__resultat, .w-constr__resultat .w-fil { color: inherit; overflow: visible !important; background: none; border: 0; }
     }
@@ -533,7 +535,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.1.2';
+var VERSION_WIDGET = '1.2.0';
 var HOMOLOGUE = false;
 function couleurChoixSure(v) {
     var x = String(v || '').trim();
@@ -656,6 +658,9 @@ var TYPES_EVT = {
     partage: { libelle: 'Partage', icone: 'user-line', filtre: 'Partage du document' },
     suivi: { libelle: 'Suivi', icone: 'time-line', filtre: 'Suivi de l\'historique' }
 };
+/* Chargement par périodes : le journal ne lit d'abord que les lignes qui ont bougé récemment. */
+var PALIERS_CHARGEMENT = [{ jours: 2, bouton: '' }, { jours: 7, bouton: 'Charger les 7 derniers jours' }, { jours: 30, bouton: 'Charger les 30 derniers jours' }, { jours: 0, bouton: 'Charger tout l\'historique' }];
+var MIN_MOUVEMENTS_DEPART = 20;
 var PERIODES = [{ valeur: '', libelle: 'Toutes les dates' }, { valeur: '1', libelle: 'Aujourd\'hui' }, { valeur: '7', libelle: '7 derniers jours' }, { valeur: '30', libelle: '30 derniers jours' }, { valeur: '365', libelle: '12 derniers mois' }];
 var MAXIMA = [100, 200, 500, 1000];
 var CONSERVATIONS = [{ valeur: 365, libelle: '1 an' }, { valeur: 1095, libelle: '3 ans' }, { valeur: 3650, libelle: '10 ans' }, { valeur: 0, libelle: 'Sans limite' }];
@@ -677,7 +682,7 @@ var etat = {
     recherche: '', filtres: { type: '', table: '', qui: '', periode: '' },
     vue: 'chargement', voletMobile: false, voletReplie: false, modaleOuverte: false,
     jeton: null, nomDoc: null, releveEnCours: false, erreurReleve: null, partagesIndisponibles: false, suppressionsIndisponibles: false,
-    actuels: {}, vuDepuis: null, nouveautesSeules: false, nouvAnnoncees: false, protectionEchec: false
+    actuels: {}, protectionEchec: false, palier: 0, chargeDepuis: 0, tousEvenements: []
 };
 var AIDE = {
     resume: 'WuitHistorique garde la trace des mouvements du document : lignes ajoutées, modifiées ou supprimées, tables, colonnes et pages créées ou changées, règles d\'accès et partages. Le journal est réservé aux propriétaires du document et aux personnes qu\'ils autorisent.',
@@ -686,7 +691,7 @@ var AIDE = {
         'Chercher, et filtrer par sorte de mouvement, par table, par personne et par période.',
         'Ouvrir l\'histoire complète d\'une ligne, même après sa suppression.',
         'Depuis la fiche d\'une ligne : rétablir une ancienne valeur, ou restaurer une ligne supprimée avec son historique.',
-        'Repérer les mouvements nouveaux depuis votre dernier passage.',
+        'Ouvrir vite, même sur un gros document : les 48 dernières heures d\'abord, puis les périodes plus anciennes à la demande.',
         'Exporter les mouvements affichés en CSV, imprimer ou enregistrer en PDF.',
         'Choisir les tables suivies et les personnes autorisées à lire le journal.'
     ],
@@ -710,6 +715,7 @@ var AIDE = {
         { q: 'Qui peut lire le journal ?', r: 'Les propriétaires du document, et les personnes ajoutées dans « Qui peut lire le journal » des paramétrages. Pour les autres, la colonne de journal et la table de l\'historique sont masquées par des règles d\'accès posées par le widget.' },
         { q: 'Pourquoi la personne n\'est-elle pas toujours indiquée pour une suppression ou un changement de structure ?', r: 'Le widget constate ces changements en comparant deux relevés, puis cherche dans l\'historique du document qui les a faits et à quelle heure. Le document ne garde qu\'un nombre limité d\'actions récentes : pour un changement plus ancien, il indique seulement la période pendant laquelle c\'est arrivé. Un changement de partage n\'y figure jamais.' },
         { q: 'Une suppression de ligne peut-elle manquer ?', r: 'Oui, si le widget est resté fermé longtemps pendant une forte activité : les suppressions se retrouvent dans l\'historique interne de Grist, et cet historique ne garde que les dernières modifications. Les ajouts et les modifications, eux, sont toujours dans le journal de chaque ligne. Laisser la page de l\'historique ouverte par un propriétaire suffit à ne rien perdre.' },
+        { q: 'Pourquoi le journal ne montre-t-il que les derniers jours ?', r: 'Pour s\'ouvrir vite, il ne charge d\'abord que les 48 dernières heures (ou plus, s\'il y a peu de mouvements). Le bouton en bas du journal charge les périodes plus anciennes ; « Tout charger » charge tout l\'historique. La recherche et les filtres portent sur ce qui est chargé ; choisir une période plus longue la charge automatiquement.' },
         { q: 'Le journal peut-il être modifié ?', r: 'Les propriétaires gardent la main sur le document : ils pourraient modifier une cellule de journal. Le journal sert à suivre l\'activité, ce n\'est pas une preuve infalsifiable.' },
         { q: 'Rétablir une valeur efface-t-il le journal ?', r: 'Non. Rétablir une ancienne valeur est une modification comme une autre : elle est notée dans le journal, avec votre nom. Vous pouvez l\'annuler juste après.' },
         { q: 'Que devient une ligne restaurée ?', r: 'Elle est recréée avec ses dernières valeurs connues et son historique, sous un nouveau numéro. Les colonnes calculées se recalculent d\'elles-mêmes.' },
@@ -2065,7 +2071,7 @@ function msDepuisIso(s) {
     var t = Date.parse(s);
     return isNaN(t) ? 0 : t;
 }
-async function construireEvenements() {
+async function construireEvenements(depuis) {
     etat.refs = {};
     etat.actuels = {};
     var evts = [];
@@ -2082,7 +2088,7 @@ async function construireEvenements() {
         var d;
         var ct = colonneTitre(tid);
         try {
-            d = await lireColonnes(tid, [ct, COL_JOURNAL, COL_KANBAN]);
+            d = await lireColonnes(tid, [ct, COL_JOURNAL, COL_KANBAN], depuis ? { journalDepuis: new Date(depuis).toISOString().slice(0, 19) } : null);
         }
         catch (e) {
             logSecurite('INFO', 'Table ' + tid + ' illisible', e);
@@ -2142,7 +2148,9 @@ async function construireEvenements() {
         e.qui = courriels[e.nom.toLowerCase()];
     } });
     evts.sort(function (a, b) { return b.quand - a.quand || (a.id < b.id ? 1 : -1); });
-    etat.evenements = evts;
+    etat.tousEvenements = evts;
+    etat.chargeDepuis = depuis || 0;
+    etat.evenements = depuis ? evts.filter(function (e) { return e.quand >= depuis; }) : evts;
 }
 function texteBrut(v) {
     if (v === null || v === undefined) {
@@ -2243,9 +2251,6 @@ function texteRecherche(e) {
 }
 function correspond(e) {
     var f = etat.filtres;
-    if (etat.nouveautesSeules && !estNouveau(e)) {
-        return false;
-    }
     if (f.type && e.type !== f.type) {
         return false;
     }
@@ -2270,7 +2275,7 @@ function correspond(e) {
 }
 function nombreFiltres() {
     var f = etat.filtres;
-    return (f.type ? 1 : 0) + (f.table ? 1 : 0) + (f.qui ? 1 : 0) + (f.periode ? 1 : 0) + (etat.recherche ? 1 : 0) + (etat.nouveautesSeules ? 1 : 0);
+    return (f.type ? 1 : 0) + (f.table ? 1 : 0) + (f.qui ? 1 : 0) + (f.periode ? 1 : 0) + (etat.recherche ? 1 : 0);
 }
 function personnes() {
     var vues = {};
@@ -3170,7 +3175,6 @@ function barreJournalCadre() {
             bouton('Effacer les filtres', 'discret', null, function () {
                 etat.filtres = { type: '', table: '', qui: '', periode: '' };
                 etat.recherche = '';
-                etat.nouveautesSeules = false;
                 afficherVue(vueJournal(), true);
                 annoncer('Filtres effacés : tous les mouvements sont affichés.');
                 var f = document.getElementById('tRecherche');
@@ -3179,8 +3183,7 @@ function barreJournalCadre() {
                 }
             }, { petit: true, id: 'tEffacer' }),
             creer('span', { classe: 'w-pousse' }),
-            creer('div', { classe: 'w-nouv', id: 'tNouv', attrs: { role: 'group', 'aria-label': 'Nouveautés', hidden: true } }),
-            boutonIcone('Actualiser', 'refresh-line', actualiserJournal, { id: 'tActualiser' }),
+                        boutonIcone('Actualiser', 'refresh-line', actualiserJournal, { id: 'tActualiser' }),
             boutonIcone('Imprimer', 'printer-line', imprimerVue, { id: 'tImprimer' }),
             boutonIcone('Enregistrer en PDF', 'file-pdf-line', imprimerPdf, { id: 'tPdf' }),
             boutonIcone('Exporter en CSV', 'download-line', exporterCsv, { id: 'tCsv' })
@@ -3273,7 +3276,6 @@ async function creerHistorique(tables) {
         await lireHisto();
         await releverTout();
         await chargerJournal();
-        preparerVu();
         masquerLoader();
         afficherVue(vueJournal());
         afficherSucces('Votre historique est prêt.');
@@ -3288,8 +3290,65 @@ async function creerHistorique(tables) {
         }
     }
 }
-async function chargerJournal() {
-    await construireEvenements();
+/* Charge la période en cours ; au premier chargement, élargit tant qu'il y a trop peu de mouvements à montrer.
+   Sans relevé des suppressions par l'historique de la plateforme, tout est lu : les valeurs des lignes servent alors à les retrouver. */
+async function chargerJournal(sansElargir) {
+    var jp = parseInt(etat.filtres && etat.filtres.periode, 10);
+    if (jp) {
+        etat.palier = Math.max(etat.palier, palierPourJours(jp));
+    }
+    for (;;) {
+        var p = PALIERS_CHARGEMENT[Math.min(etat.palier, PALIERS_CHARGEMENT.length - 1)];
+        var depuis = p.jours && !etat.suppressionsIndisponibles ? Date.now() - p.jours * 86400000 : 0;
+        await construireEvenements(depuis);
+        if (sansElargir || !depuis || etat.evenements.length >= MIN_MOUVEMENTS_DEPART || etat.palier >= PALIERS_CHARGEMENT.length - 1) {
+            return;
+        }
+        etat.palier++;
+    }
+}
+function toutCharge() { return !etat.chargeDepuis; }
+function libelleCharge() { return 'depuis le ' + dateHeure(etat.chargeDepuis); }
+async function chargerPalier(n) {
+    if (n <= etat.palier && etat.chargeDepuis) {
+        n = etat.palier + 1;
+    }
+    etat.palier = Math.min(n, PALIERS_CHARGEMENT.length - 1);
+    afficherLoader('Chargement de l\'historique…');
+    try {
+        await chargerJournal(true);
+    }
+    finally {
+        masquerLoader();
+    }
+    afficherVue(vueJournal(), true);
+    annoncer(toutCharge() ? 'Tout l\'historique est chargé : ' + nbre(etat.evenements.length, 'mouvement', 'mouvements') + '.' : nbre(etat.evenements.length, 'mouvement', 'mouvements') + ' ' + libelleCharge() + '.');
+}
+function palierPourJours(j) {
+    for (var i = 0; i < PALIERS_CHARGEMENT.length; i++) {
+        if (PALIERS_CHARGEMENT[i].jours && PALIERS_CHARGEMENT[i].jours >= j) {
+            return i;
+        }
+    }
+    return PALIERS_CHARGEMENT.length - 1;
+}
+function blocCharge(filtre) {
+    if (toutCharge()) {
+        return null;
+    }
+    var texte = filtre ? 'La recherche et les filtres portent sur les mouvements chargés, ' + libelleCharge() + '.' : 'Mouvements ' + libelleCharge() + '.';
+    return creer('div', { classe: 'w-charge' + (filtre ? ' w-charge--filtre' : '') }, [creer('p', { classe: 'w-charge__texte', texte: texte }),
+        filtre ? bouton('Chercher dans tout l\'historique', 'secondaire', 'search-line', function () { return chargerPalier(PALIERS_CHARGEMENT.length - 1); }, { petit: true, id: 'tChargeTout' })
+            : bouton('Tout charger', 'discret', 'download-line', function () { return chargerPalier(PALIERS_CHARGEMENT.length - 1); }, { petit: true, id: 'tChargeTout' })]);
+}
+function piedCharge() {
+    if (toutCharge()) {
+        return null;
+    }
+    var suivant = PALIERS_CHARGEMENT[Math.min(etat.palier + 1, PALIERS_CHARGEMENT.length - 1)];
+    return creer('div', { classe: 'w-charge w-charge--pied' }, [
+        bouton(suivant.bouton, 'secondaire', 'arrow-down-line', function () { return chargerPalier(etat.palier + 1); }, { id: 'tChargePlus' }),
+        creer('p', { classe: 'w-charge__texte', texte: 'Plus anciens : non chargés, pour que le journal s\'ouvre vite.' })]);
 }
 function rendreJournal(zone) {
     var replie = voletReplie();
@@ -3312,7 +3371,6 @@ function rendreJournal(zone) {
         bouton('Effacer les filtres', 'discret', null, function () {
             etat.filtres = { type: '', table: '', qui: '', periode: '' };
             etat.recherche = '';
-            etat.nouveautesSeules = false;
             afficherVue(vueJournal(), true);
             annoncer('Filtres effacés : tous les mouvements sont affichés.');
             var f = document.getElementById('tRecherche');
@@ -3339,8 +3397,7 @@ function rendreJournal(zone) {
     principal.appendChild(creer('div', { classe: 'w-barre-mobile' }, [
         bouton('Recherche et filtres', 'secondaire', 'filter-line', function () { ouvrirVoletMobile(true); }, { petit: true, id: 'tVoletMobile' })
     ]));
-    principal.appendChild(barreVue('Historique du document', [], [creer('div', { classe: 'w-nouv', id: 'tNouv', attrs: { role: 'group', 'aria-label': 'Nouveautés', hidden: true } }),
-        bouton('Actualiser', 'secondaire', 'refresh-line', actualiserJournal, { petit: true, id: 'tActualiser' }), boutonPleinEcran()]));
+    principal.appendChild(barreVue('Historique du document', [], [        bouton('Actualiser', 'secondaire', 'refresh-line', actualiserJournal, { petit: true, id: 'tActualiser' }), boutonPleinEcran()]));
     alertesJournal().forEach(function (a) { principal.appendChild(a); });
     principal.appendChild(creer('div', { classe: 'w-fil', id: 'tFil' }));
     zone.appendChild(creer('div', { classe: 'w-disposition' }, [volet, principal]));
@@ -3349,7 +3406,21 @@ function rendreJournal(zone) {
 function ajouterChampsFiltres(filtres) {
     var champFiltre = function (id, libelle, options, cle) {
         var s = liste(id, options, etat.filtres[cle]);
-        s.addEventListener('change', function () { etat.filtres[cle] = s.value; redessinerFil(); });
+        s.addEventListener('change', function () {
+            etat.filtres[cle] = s.value;
+            var j = cle === 'periode' ? parseInt(s.value, 10) : 0;
+            if (j && etat.chargeDepuis) {
+                var debut = new Date();
+                debut.setHours(0, 0, 0, 0);
+                if (debut.getTime() - (j - 1) * 86400000 < etat.chargeDepuis) {
+                    relayer(chargerPalier(palierPourJours(j)).then(function () { var f = document.getElementById(id); if (f) {
+                        f.focus();
+                    } }), 'Chargement de la période choisie');
+                    return;
+                }
+            }
+            redessinerFil();
+        });
         filtres.appendChild(creer('div', { classe: 'w-outils__champ' }, [creer('label', { classe: 'fr-label', attrs: { 'for': id } }, [].concat(libelle)), s]));
     };
     champFiltre('tFType', 'Sorte de mouvement', [{ valeur: '', libelle: 'Toutes' }].concat(Object.keys(TYPES_EVT).map(function (k) { return { valeur: k, libelle: TYPES_EVT[k].filtre }; })), 'type');
@@ -3416,11 +3487,10 @@ function redessinerFil() {
     if (!fil) {
         return;
     }
-    majNouveautes();
     vider(fil);
     var l = filtrees();
     var total = etat.evenements.length;
-    majCompteurs([nbre(l.length, 'mouvement', 'mouvements')].concat(total > l.length ? [(total - l.length) + ' masqué' + (total - l.length > 1 ? 's' : '')] : [])
+    majCompteurs([nbre(l.length, 'mouvement', 'mouvements') + (toutCharge() ? '' : ' ' + libelleCharge())].concat(total > l.length ? [(total - l.length) + ' masqué' + (total - l.length > 1 ? 's' : '')] : [])
         .concat([nbre(((etat.config && etat.config.tables) || []).filter(function (t) { return !!etat.meta.tables[t]; }).length, 'table suivie', 'tables suivies')]));
     var p = document.getElementById('tFiltresCompte');
     if (p) {
@@ -3430,12 +3500,25 @@ function redessinerFil() {
     if (eff) {
         eff.hidden = nombreFiltres() === 0;
     }
+    var bandeau = blocCharge(nombreFiltres() > 0);
+    if (bandeau) {
+        fil.appendChild(bandeau);
+    }
+    if (!total && !toutCharge()) {
+        fil.appendChild(creer('p', { classe: 'w-texte w-vide', texte: 'Aucun mouvement ' + libelleCharge() + '.' }));
+        fil.appendChild(piedCharge());
+        return;
+    }
     if (!total) {
         fil.appendChild(creer('p', { classe: 'w-texte w-vide', texte: 'Aucun mouvement pour l\'instant. Le journal se remplira dès la première modification dans une table suivie.' }));
         return;
     }
     if (!l.length) {
         fil.appendChild(creer('p', { classe: 'w-texte w-vide', texte: 'Aucun mouvement ne correspond à vos filtres.' }));
+        var pv = piedCharge();
+        if (pv) {
+            fil.appendChild(pv);
+        }
         return;
     }
     if (l.some(heureInconnue)) {
@@ -3455,6 +3538,10 @@ function redessinerFil() {
         }
         ul.appendChild(g.length > 1 ? rendreGroupe(g) : rendreEvenement(e));
     });
+    var pied = piedCharge();
+    if (pied) {
+        fil.appendChild(pied);
+    }
 }
 var SEUIL_GROUPE = 4;
 function regrouperMouvements(l) {
@@ -3491,7 +3578,6 @@ function rendreGroupe(g) {
     var sy = symboleEvenement(e);
     var id = 'tGr' + e.type + e.quand;
     var detail = creer('ul', { classe: 'w-fil__groupe', id: id, attrs: { hidden: true } }, g.map(function (x) { return rendreEvenement(x, false, true); }));
-    var neuf = g.some(estNouveau);
     var btn = bouton('Voir le détail', 'discret', 'arrow-down-s-line', function () {
         var ouvert = detail.hidden;
         detail.hidden = !ouvert;
@@ -3502,7 +3588,7 @@ function rendreGroupe(g) {
         caseHeure(e.quand, true),
         creer('span', { classe: 'w-fil__ico w-fil__ico--' + sy.action + ' fr-icon-' + sy.icone + ' fr-icon--sm', attrs: { 'aria-hidden': 'true' } }),
         creer('div', { classe: 'w-fil__corps' }, [
-            creer('p', { classe: 'w-fil__titre' }, [neuf ? creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon fr-badge--new w-fil__neuf', texte: 'Non vu' }) : null, creer('span', { classe: 'w-fil__phrase', texte: resumeGroupe(g) })]),
+            creer('p', { classe: 'w-fil__titre' }, [creer('span', { classe: 'w-fil__phrase', texte: resumeGroupe(g) })]),
             creer('p', { classe: 'w-fil__meta' }, [periodeInconnue(e)]),
             btn, detail])
     ]);
@@ -3707,13 +3793,11 @@ function rendreEvenement(e, sansLien, dansGroupe) {
     if (e.supprimee) {
         meta.push(creer('span', { texte: 'ligne supprimée depuis' }));
     }
-    var neuf = !sansLien && !dansGroupe && estNouveau(e);
     var li = creer('li', { classe: 'w-fil__item w-fil__item--' + e.type }, [
         dansGroupe ? creer('span', { classe: 'w-fil__heure' }) : caseHeure(e.quand, heureInconnue(e)),
         (function () { var sy = symboleEvenement(e); return creer('span', { classe: 'w-fil__ico w-fil__ico--' + sy.action + ' fr-icon-' + sy.icone + ' fr-icon--sm', attrs: { 'aria-hidden': 'true' } }); })(),
         creer('div', { classe: 'w-fil__corps' }, [
-            creer('p', { classe: 'w-fil__titre' }, [neuf ? creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon fr-badge--new w-fil__neuf', texte: 'Non vu' }) : null,
-                creer('span', { classe: 'fr-sr-only', texte: t.libelle + ' : ' }), titre]),
+            creer('p', { classe: 'w-fil__titre' }, [creer('span', { classe: 'fr-sr-only', texte: t.libelle + ' : ' }), titre]),
             e.type === 'droits' && aa && (aa.avant || aa.apres) ? blocRegle(aa) : estChangementFormule(e) && aa && (aa.avant || aa.apres) ? blocFormule(aa) : aa && (aa.avant || aa.apres) && !(e.type === 'structure' && !aa.apres && String(phrase(e)).indexOf(aa.avant) !== -1) ? creer('p', { classe: 'w-fil__valeurs' }, e.type !== 'modification' && !aa.avant ? [creer('span', { texte: aa.apres })] : [
                 creer('span', { classe: 'w-fil__avant' }, [creer('span', { classe: 'w-fil__etiq', texte: 'Avant' }), valeurFil(e, e.de, aa.avant)]),
                 creer('span', { classe: 'w-fil__apres' }, [creer('span', { classe: 'w-fil__etiq', texte: 'Après' }), valeurFil(e, e.a, aa.apres)])
@@ -3737,7 +3821,7 @@ function resumeValeurs(tid, valeurs) {
     }).join(' ; ');
 }
 function ouvrirLigne(tid, rid) {
-    var evts = etat.evenements.filter(function (e) { return e.table === tid && e.ligne === rid && (e.type === 'creation' || e.type === 'modification' || e.type === 'commentaire' || e.type === 'suppression'); });
+    var evts = (etat.tousEvenements && etat.tousEvenements.length ? etat.tousEvenements : etat.evenements).filter(function (e) { return e.table === tid && e.ligne === rid && (e.type === 'creation' || e.type === 'modification' || e.type === 'commentaire' || e.type === 'suppression'); });
     var titre = '';
     evts.some(function (e) { if (e.titre) {
         titre = e.titre;
@@ -3871,77 +3955,6 @@ async function restaurerLigne(e) {
     catch (err) {
         masquerLoader();
         afficherErreur(estRefusDroits(err) || estRefusGeneral(err) ? 'Vos droits ne permettent pas d\'ajouter une ligne dans « ' + tl + ' ».' : 'La ligne n\'a pas pu être restaurée.', err);
-    }
-}
-function cleVu() { return 'diplohistorique.vu.' + (etat.nomDoc || 'document'); }
-function preparerVu() {
-    if (etat.vuDepuis) {
-        return;
-    }
-    try {
-        var v = parseInt(window.localStorage.getItem(cleVu()) || '', 10);
-        if (v > 0) {
-            etat.vuDepuis = v;
-            return;
-        }
-        etat.vuDepuis = Date.now();
-        window.localStorage.setItem(cleVu(), String(etat.vuDepuis));
-    }
-    catch (e) {
-        etat.vuDepuis = Date.now();
-        logSecurite('INFO', 'Date du dernier passage non mémorisée', e);
-    }
-}
-function estNouveau(e) { return !!etat.vuDepuis && e.quand > etat.vuDepuis; }
-function majNouveautes() {
-    var z = document.getElementById('tNouv');
-    if (!z) {
-        return;
-    }
-    var n = etat.evenements.filter(estNouveau).length;
-    if (!n && etat.nouveautesSeules) {
-        etat.nouveautesSeules = false;
-    }
-    var actif = document.activeElement && z.contains(document.activeElement) ? document.activeElement.id : null;
-    vider(z);
-    z.hidden = !n;
-    if (!n) {
-        return;
-    }
-    var depuis = 'depuis le ' + dateHeure(etat.vuDepuis);
-    var texte = nbre(n, 'mouvement non vu', 'mouvements non vus');
-    z.appendChild(bouton(texte, etat.nouveautesSeules ? null : 'secondaire', 'notification-3-line', function () {
-        etat.nouveautesSeules = !etat.nouveautesSeules;
-        afficherVue(vueJournal(), true);
-        var b = document.getElementById('tNouvBtn');
-        if (b) {
-            b.focus();
-        }
-        annoncer(etat.nouveautesSeules ? 'Seuls les mouvements non vus sont affichés.' : 'Tous les mouvements sont affichés.');
-    }, { petit: true, id: 'tNouvBtn', classe: 'w-infobulle', aria: texte + ' ' + depuis + (etat.nouveautesSeules ? ' : seuls ces mouvements sont affichés. Revoir tout' : '. N\'afficher qu\'eux'),
-        attrs: { 'aria-pressed': etat.nouveautesSeules ? 'true' : 'false', 'data-infobulle': 'Non vus, arrivés ' + depuis } }));
-    z.appendChild(bouton('Tout marquer comme vu', 'discret', 'check-line', function () {
-        etat.vuDepuis = Date.now();
-        etat.nouveautesSeules = false;
-        try {
-            window.localStorage.setItem(cleVu(), String(etat.vuDepuis));
-        }
-        catch (e) {
-            logSecurite('INFO', 'Date du dernier passage non mémorisée', e);
-        }
-        afficherVue(vueJournal(), true);
-        var t = document.getElementById('titreVue');
-        if (t) {
-            t.focus();
-        }
-        annoncer('Tous les mouvements sont marqués comme vus.');
-    }, { petit: true, id: 'tNouvVu' }));
-    if (actif && document.getElementById(actif)) {
-        document.getElementById(actif).focus();
-    }
-    if (!etat.nouvAnnoncees) {
-        etat.nouvAnnoncees = true;
-        annoncer(texte + ' ' + depuis + '.');
     }
 }
 function csvCellule(v) {
@@ -4445,7 +4458,6 @@ async function initialiser() {
             await releverTout();
         }
         await chargerJournal();
-        preparerVu();
         masquerLoader();
         afficherVue(vueJournal());
         demarrerReleves();
@@ -5279,11 +5291,11 @@ function valeurSqlVersGrist(col, v) {
     }
     return v;
 }
-async function lireColonnes(tid, cols) {
+async function lireColonnes(tid, cols, opts) {
     var utiles = (cols || []).filter(function (c, i, l) { return c && c !== 'id' && l.indexOf(c) === i && infoColonne(tid, c); });
     if (!etat.sqlIndisponible) {
         try {
-            var q = 'SELECT id' + utiles.map(function (c) { return ', ' + identSql(c); }).join('') + ' FROM ' + identSql(tid);
+            var q = 'SELECT id' + utiles.map(function (c) { return ', ' + identSql(c); }).join('') + ' FROM ' + identSql(tid) + filtreJournalSql(tid, opts);
             var json = await requeteSql(q);
             var d = { id: [] };
             utiles.forEach(function (c) { d[c] = []; });
@@ -5299,9 +5311,29 @@ async function lireColonnes(tid, cols) {
                 etat.sqlIndisponible = true;
             }
             logSecurite('INFO', 'Lecture SQL de ' + tid + ' indisponible : lecture complète', e);
+            if (opts && opts.journalDepuis) {
+                etat.filtreJournalIndisponible = true;
+            }
         }
     }
     return lireTable(tid);
+}
+/* Ne garde que les lignes dont le dernier mouvement du journal est postérieur à la date donnée
+   (et celles qui portent des commentaires). La date du journal est au format ISO, en UTC : elle se compare comme un texte. */
+function filtreJournalSql(tid, opts) {
+    var iso = opts && opts.journalDepuis ? String(opts.journalDepuis) : '';
+    if (!iso || etat.filtreJournalIndisponible || !infoColonne(tid, COL_JOURNAL)) {
+        return '';
+    }
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(iso)) {
+        throw new Error('Date de chargement non valide');
+    }
+    var J = identSql(COL_JOURNAL);
+    var cond = '(CASE WHEN json_valid(' + J + ') THEN json_extract(' + J + ', \'$.j[#-1].l\') END) >= \'' + iso + '\'';
+    if (infoColonne(tid, COL_KANBAN)) {
+        cond += ' OR (' + identSql(COL_KANBAN) + ' IS NOT NULL AND ' + identSql(COL_KANBAN) + ' <> \'\')';
+    }
+    return ' WHERE ' + cond;
 }
 async function lireTable(tid) {
     var delais = [10000, 20000, DELAI_API_MS];
