@@ -276,6 +276,13 @@
     .w-fil__code { font-size: .75rem; color: var(--text-mention-grey); }
     .w-fil__code > summary { cursor: pointer; color: var(--text-action-high-blue-france); }
     .w-fil__code code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: .25rem; }
+    .w-formule { margin: .25rem 0 0; padding: .5rem 0; max-height: 20rem; overflow: auto; background: var(--background-alt-grey); border-left: 3px solid var(--border-default-grey);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .75rem; line-height: 1.25rem; color: var(--text-default-grey); }
+    .w-formule__ligne { display: block; padding: 0 .75rem 0 .5rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .w-formule__ligne::before { content: attr(data-signe); display: inline-block; width: 1rem; color: var(--text-mention-grey); }
+    .w-formule__ligne--retiree { background: var(--background-contrast-error); color: var(--text-default-error); text-decoration: line-through; }
+    .w-formule__ligne--ajoutee { background: var(--background-contrast-success); color: var(--text-default-success); }
+    .w-formule__legende { margin: .25rem 0 0; font-size: .75rem; color: var(--text-mention-grey); }
     .w-fil__groupe { margin: .25rem 0 0; padding-left: 0; list-style: none; border-left: 2px solid var(--border-default-grey); }
     .w-fil__groupe .w-fil__item { padding-left: .5rem; }
     .w-fil__explication { margin: 0 0 .75rem; font-size: .8125rem; color: var(--text-mention-grey); }
@@ -520,7 +527,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.0.13';
+var VERSION_WIDGET = '1.1.0';
 var HOMOLOGUE = false;
 function couleurChoixSure(v) {
     var x = String(v || '').trim();
@@ -600,6 +607,10 @@ var DELAI_API_MS = 30000;
 var DELAI_RELEVE_MS = 60000;
 var LOT_ECRITURE = 400;
 var SEUIL_TEXTE_LONG = 2000;
+var LOT_ACTIONS_DOC = 100;
+var PAGES_MAX_ACTIONS_DOC = 15;
+var OCTETS_MAX_ACTION = 60000;
+var MARGE_DATATION_MS = 5000;
 var LOT_ALLEGEMENT_CAR = 4000000;
 var MAX_DEFAUT = 200;
 var CONSERVATION_DEFAUT = 1095;
@@ -689,7 +700,7 @@ var AIDE = {
         { q: 'Puis-je ne suivre que certaines colonnes ?', r: 'Oui : sous chaque table, « Choisir les colonnes ». Une colonne décochée n\'est plus notée à partir de ce moment ; ce qui a déjà été noté reste dans le journal. Une colonne ajoutée plus tard à la table est suivie d\'office, sauf si elle contient du code ou de très longs textes.' },
         { q: 'Pourquoi une colonne est-elle « non suivie par défaut » ?', r: 'Elle contient du code (une page, un widget) ou surtout de très longs textes. Les recopier dans le journal de chaque ligne alourdirait le document au point de le bloquer. Vous pouvez la cocher quand même : au-delà de 2 000 caractères, le journal note seulement que le texte a changé et sa taille, sans le recopier.' },
         { q: 'Qui peut lire le journal ?', r: 'Les propriétaires du document, et les personnes ajoutées dans « Qui peut lire le journal » des paramétrages. Pour les autres, la colonne de journal et la table de l\'historique sont masquées par des règles d\'accès posées par le widget.' },
-        { q: 'Pourquoi la personne n\'est-elle pas indiquée pour une suppression ?', r: 'Le document ne dit pas qui a supprimé une ligne ou changé une colonne. Le widget le constate en comparant deux relevés : il indique la période pendant laquelle c\'est arrivé.' },
+        { q: 'Pourquoi la personne n\'est-elle pas toujours indiquée pour une suppression ou un changement de structure ?', r: 'Le widget constate ces changements en comparant deux relevés, puis cherche dans l\'historique du document qui les a faits et à quelle heure. Le document ne garde qu\'un nombre limité d\'actions récentes : pour un changement plus ancien, il indique seulement la période pendant laquelle c\'est arrivé. Un changement de partage n\'y figure jamais.' },
         { q: 'Une suppression de ligne peut-elle manquer ?', r: 'Oui, si le widget est resté fermé longtemps pendant une forte activité : les suppressions se retrouvent dans l\'historique interne de Grist, et cet historique ne garde que les dernières modifications. Les ajouts et les modifications, eux, sont toujours dans le journal de chaque ligne. Laisser la page de l\'historique ouverte par un propriétaire suffit à ne rien perdre.' },
         { q: 'Le journal peut-il être modifié ?', r: 'Les propriétaires gardent la main sur le document : ils pourraient modifier une cellule de journal. Le journal sert à suivre l\'activité, ce n\'est pas une preuve infalsifiable.' },
         { q: 'Rétablir une valeur efface-t-il le journal ?', r: 'Non. Rétablir une ancienne valeur est une modification comme une autre : elle est notée dans le journal, avec votre nom. Vous pouvez l\'annuler juste après.' },
@@ -1572,18 +1583,24 @@ function typeLisible(ty) {
 function natureColonne(k) { return { f: 'formule', d: 'formule de déclenchement', v: 'donnée' }[k] || ''; }
 function compareStructure(av, ap) {
     var evts = [];
-    var ajout = function (table, objet, avant, apres) { evts.push({ table: table, objet: objet, avant: avant || '', apres: apres || '' }); };
+    var ajout = function (table, objet, avant, apres, cles) { evts.push({ table: table, objet: objet, avant: avant || '', apres: apres || '', cles: cles || [] }); };
+    var clesTable = function (r, ref) { return ['tableref:' + ref].concat(r.t[ref] ? ['table:' + r.t[ref].id] : []); };
+    var clesCol = function (r, ref, champs) {
+        var x = r.c[ref];
+        var base = ['colref:' + ref].concat(x && r.t[x.t] ? ['col:' + r.t[x.t].id + '.' + x.id] : []);
+        return champs ? base.reduce(function (acc, b) { return acc.concat(champs.map(function (f) { return b + '#' + f; })); }, []) : base;
+    };
     Object.keys(ap.t).forEach(function (ref) {
         var x = ap.t[ref], y = av.t[ref];
         if (!y) {
-            ajout(x.id, 'Table « ' + (x.l || x.id) + ' » créée', '', x.l || x.id);
+            ajout(x.id, 'Table « ' + (x.l || x.id) + ' » créée', '', x.l || x.id, clesTable(ap, ref));
         }
         else if (y.id !== x.id || y.l !== x.l) {
-            ajout(x.id, 'Table renommée', y.l || y.id, x.l || x.id);
+            ajout(x.id, 'Table renommée', y.l || y.id, x.l || x.id, ['table:' + x.id, 'table:' + y.id, 'tableref:' + ref + '#tableId']);
         }
     });
     Object.keys(av.t).forEach(function (ref) { if (!ap.t[ref]) {
-        ajout(av.t[ref].id, 'Table « ' + (av.t[ref].l || av.t[ref].id) + ' » supprimée', av.t[ref].l || av.t[ref].id, '');
+        ajout(av.t[ref].id, 'Table « ' + (av.t[ref].l || av.t[ref].id) + ' » supprimée', av.t[ref].l || av.t[ref].id, '', clesTable(av, ref));
     } });
     Object.keys(ap.c).forEach(function (ref) {
         var x = ap.c[ref], y = av.c[ref];
@@ -1593,39 +1610,39 @@ function compareStructure(av, ap) {
         }
         if (!y) {
             if (av.t[x.t]) {
-                ajout(tab, 'Colonne « ' + x.l + ' » ajoutée dans « ' + nomTableReleve(ap, x.t) + ' »', '', typeLisible(x.ty) + (x.k !== 'v' ? ', ' + natureColonne(x.k) : ''));
+                ajout(tab, 'Colonne « ' + x.l + ' » ajoutée dans « ' + nomTableReleve(ap, x.t) + ' »', '', typeLisible(x.ty) + (x.k !== 'v' ? ', ' + natureColonne(x.k) : ''), clesCol(ap, ref));
             }
             return;
         }
         if (y.l !== x.l || y.id !== x.id) {
-            ajout(tab, 'Colonne renommée dans « ' + nomTableReleve(ap, x.t) + ' »', y.l, x.l);
+            ajout(tab, 'Colonne renommée dans « ' + nomTableReleve(ap, x.t) + ' »', y.l, x.l, clesCol(ap, ref, ['label', 'colId']).concat(clesCol(av, ref, ['label', 'colId'])).concat(['col:' + tab + '.' + y.id, 'col:' + tab + '.' + x.id]));
         }
         if (y.ty !== x.ty) {
-            ajout(tab, 'Type de « ' + x.l + ' » changé', typeLisible(y.ty), typeLisible(x.ty));
+            ajout(tab, 'Type de « ' + x.l + ' » changé', typeLisible(y.ty), typeLisible(x.ty), clesCol(ap, ref, ['type']));
         }
         if (y.k !== x.k) {
-            ajout(tab, '« ' + x.l + ' » devient ' + natureColonne(x.k), natureColonne(y.k), natureColonne(x.k));
+            ajout(tab, '« ' + x.l + ' » devient ' + natureColonne(x.k), natureColonne(y.k), natureColonne(x.k), clesCol(ap, ref, ['isFormula', 'formula', 'recalcWhen']));
         }
         else if (y.f !== x.f && x.k !== 'v') {
-            ajout(tab, 'Formule de « ' + x.l + ' » modifiée', y.f, x.f);
+            ajout(tab, 'Formule de « ' + x.l + ' » modifiée', y.f, x.f, clesCol(ap, ref, ['formula']));
         }
     });
     Object.keys(av.c).forEach(function (ref) {
         var y = av.c[ref];
         if (!ap.c[ref] && ap.t[y.t]) {
-            ajout(av.t[y.t] ? av.t[y.t].id : '', 'Colonne « ' + y.l + ' » supprimée de « ' + nomTableReleve(av, y.t) + ' »', typeLisible(y.ty), '');
+            ajout(av.t[y.t] ? av.t[y.t].id : '', 'Colonne « ' + y.l + ' » supprimée de « ' + nomTableReleve(av, y.t) + ' »', typeLisible(y.ty), '', clesCol(av, ref));
         }
     });
     Object.keys(ap.v).forEach(function (id) {
         if (!(id in av.v)) {
-            ajout('', 'Page « ' + ap.v[id] + ' » créée', '', ap.v[id]);
+            ajout('', 'Page « ' + ap.v[id] + ' » créée', '', ap.v[id], ['vue:' + id]);
         }
         else if (av.v[id] !== ap.v[id]) {
-            ajout('', 'Page renommée', av.v[id], ap.v[id]);
+            ajout('', 'Page renommée', av.v[id], ap.v[id], ['vue:' + id + '#name']);
         }
     });
     Object.keys(av.v).forEach(function (id) { if (!(id in ap.v)) {
-        ajout('', 'Page « ' + av.v[id] + ' » supprimée', av.v[id], '');
+        ajout('', 'Page « ' + av.v[id] + ' » supprimée', av.v[id], '', ['vue:' + id]);
     } });
     return evts;
 }
@@ -1656,14 +1673,14 @@ function compareDroits(av, ap) {
     Object.keys(ap).forEach(function (id) {
         var x = ap[id], y = av[id];
         if (!y) {
-            evts.push({ table: x.cible.split('|')[0], objet: 'Règle ajoutée sur ' + cibleLisible(x.cible), avant: '', apres: texteRegle(x) });
+            evts.push({ table: x.cible.split('|')[0], objet: 'Règle ajoutée sur ' + cibleLisible(x.cible), avant: '', apres: texteRegle(x), cles: ['acl:' + id] });
         }
         else if (y.f !== x.f || y.p !== x.p || y.cible !== x.cible) {
-            evts.push({ table: x.cible.split('|')[0], objet: 'Règle modifiée sur ' + cibleLisible(x.cible), avant: texteRegle(y), apres: texteRegle(x) });
+            evts.push({ table: x.cible.split('|')[0], objet: 'Règle modifiée sur ' + cibleLisible(x.cible), avant: texteRegle(y), apres: texteRegle(x), cles: ['aclFormula', 'permissionsText', 'resource', 'permissions'].map(function (f) { return 'acl:' + id + '#' + f; }) });
         }
     });
     Object.keys(av).forEach(function (id) { if (!ap[id]) {
-        evts.push({ table: av[id].cible.split('|')[0], objet: 'Règle retirée sur ' + cibleLisible(av[id].cible), avant: texteRegle(av[id]), apres: '' });
+        evts.push({ table: av[id].cible.split('|')[0], objet: 'Règle retirée sur ' + cibleLisible(av[id].cible), avant: texteRegle(av[id]), apres: '', cles: ['acl:' + id] });
     } });
     return evts;
 }
@@ -1696,7 +1713,7 @@ async function lirePartages() {
 function ecrireEvenements(type, evts, depuis, quand, champsSup) {
     return evts.map(function (e) {
         var o = { WIDGET: NOM_WIDGET, TYPE: type, NOM_TABLE: e.table || '', OBJET: e.objet || '', AVANT: String(e.avant === undefined ? '' : e.avant), APRES: String(e.apres === undefined ? '' : e.apres),
-            QUI: e.qui || '', DEPUIS: depuis || null, QUAND: quand };
+            QUI: e.qui || '', DEPUIS: e.quandExact ? null : (depuis || null), QUAND: e.quandExact || quand };
         if (e.ligne) {
             o.LIGNE = e.ligne;
         }
@@ -1785,7 +1802,7 @@ async function releverSuppressions(quand) {
                     valeurs[col] = avantV;
                 }
             });
-            evts.push({ table: tid, ligne: rid, objet: 'Ligne ' + rid, avant: JSON.stringify(valeurs), apres: '', detail: journal });
+            evts.push({ table: tid, ligne: rid, objet: 'Ligne ' + rid, avant: JSON.stringify(valeurs), apres: '', detail: journal, cles: ['ligne:' + tid + ':' + rid] });
         });
     });
     for (var i = 0; i < evts.length; i++) {
@@ -1793,6 +1810,7 @@ async function releverSuppressions(quand) {
             evts[i].detail = (await allegerJournal(evts[i].detail, null)) || evts[i].detail;
         }
     }
+    await daterEvenements(evts, depuis, quand);
     return { actions: ecrireEvenements('SUPPRESSION', evts, depuis, quand), releve: nouveau };
 }
 async function releverLignes(quand) {
@@ -1826,10 +1844,11 @@ async function releverLignes(quand) {
                     return;
                 }
                 var val = (etat.actuels && etat.actuels[t] || {})[rid];
-                evts.push({ table: t, ligne: Number(rid), objet: 'Ligne ' + rid + (avant[t][rid] ? ' : ' + avant[t][rid] : ''), avant: val ? JSON.stringify(val) : '', apres: '', detail: '' });
+                evts.push({ table: t, ligne: Number(rid), objet: 'Ligne ' + rid + (avant[t][rid] ? ' : ' + avant[t][rid] : ''), avant: val ? JSON.stringify(val) : '', apres: '', detail: '', cles: ['ligne:' + t + ':' + rid] });
             });
         }
     }
+    await daterEvenements(evts, depuis, quand);
     return { actions: ecrireEvenements('SUPPRESSION', evts, depuis, quand), releve: nouveau };
 }
 async function releverTout() {
@@ -1838,6 +1857,7 @@ async function releverTout() {
     }
     etat.releveEnCours = true;
     var nb = 0;
+    _actionsDoc = null;
     try {
         var quand = maintenantSec();
         await chargerMeta();
@@ -1846,6 +1866,7 @@ async function releverTout() {
         var rs = etat.releves.structure;
         if (rs && rs.donnees) {
             var es = compareStructure(rs.donnees, s);
+            await daterEvenements(es, depuisReleve('structure'), quand);
             nb += es.length;
             actions = actions.concat(ecrireEvenements('STRUCTURE', es, depuisReleve('structure'), quand));
         }
@@ -1857,6 +1878,7 @@ async function releverTout() {
                 var rd = etat.releves.droits;
                 if (rd && rd.donnees) {
                     var ed = compareDroits(rd.donnees, d);
+                    await daterEvenements(ed, depuisReleve('droits'), quand);
                     nb += ed.length;
                     actions = actions.concat(ecrireEvenements('DROITS', ed, depuisReleve('droits'), quand));
                 }
@@ -1898,6 +1920,14 @@ async function releverTout() {
             await agirParLots(actions);
         }
         await lireHisto();
+        try {
+            if (await daterAnciennesLignes()) {
+                await lireHisto();
+            }
+        }
+        catch (eD) {
+            logSecurite('INFO', 'Datation des anciennes lignes non aboutie', eD);
+        }
         etat.erreurReleve = null;
     }
     catch (e) {
@@ -2177,6 +2207,9 @@ function phrase(e) {
     }
     if (e.type === 'suppression') {
         return e.ligne ? 'Ligne ' + obj + ' supprimée de « ' + tl + ' »' : e.objet;
+    }
+    if (e.type === 'structure' && e.table && /^(?:Formule de « |Type de « |« )/.test(String(e.objet || '')) && String(e.objet).indexOf(' dans « ') === -1) {
+        return e.objet + ' dans « ' + tl + ' »';
     }
     return e.objet;
 }
@@ -3397,7 +3430,7 @@ function redessinerFil() {
         return;
     }
     if (l.some(heureInconnue)) {
-        fil.appendChild(creer('p', { classe: 'w-fil__explication', texte: 'Heures : un changement de donnée porte l\'heure exacte et le nom de la personne. Un changement de structure, de règle d\'accès ou de partage n\'est pas daté par le document : le journal le constate à son ouverture, le range au jour où il l\'a constaté et indique la période pendant laquelle il a eu lieu.' }));
+        fil.appendChild(creer('p', { classe: 'w-fil__explication', texte: 'Heures : un changement de donnée porte l\'heure exacte et le nom de la personne. Un changement de structure, de règle d\'accès ou une suppression les porte aussi quand l\'historique du document les contient encore. Sinon, comme pour un changement de partage, le journal le constate à son ouverture, le range au jour où il l\'a constaté et indique la période pendant laquelle il a eu lieu.' }));
     }
     var jour = null;
     var ul = null;
@@ -3585,6 +3618,59 @@ function regleLisible(texte) {
     var c = conditionLisible(f);
     return c ? 'Quand ' + c + ' : ' + d : 'Selon une condition particulière (voir la règle telle qu\'écrite) : ' + d;
 }
+/* Différence ligne à ligne entre deux formules (plus longue sous-suite commune). */
+function diffLignes(a, b) {
+    var x = String(a || '').replace(/\s+$/, '').split('\n'), y = String(b || '').replace(/\s+$/, '').split('\n');
+    if (x.length * y.length > 250000) {
+        return x.map(function (l) { return { s: '-', t: l }; }).concat(y.map(function (l) { return { s: '+', t: l }; }));
+    }
+    var m = x.length, n = y.length, i, j;
+    var L = [];
+    for (i = 0; i <= m; i++) {
+        L.push(new Array(n + 1).fill(0));
+    }
+    for (i = m - 1; i >= 0; i--) {
+        for (j = n - 1; j >= 0; j--) {
+            L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+        }
+    }
+    var res = [];
+    i = 0;
+    j = 0;
+    while (i < m && j < n) {
+        if (x[i] === y[j]) {
+            res.push({ s: ' ', t: x[i] });
+            i++;
+            j++;
+        }
+        else if (L[i + 1][j] >= L[i][j + 1]) {
+            res.push({ s: '-', t: x[i++] });
+        }
+        else {
+            res.push({ s: '+', t: y[j++] });
+        }
+    }
+    while (i < m) {
+        res.push({ s: '-', t: x[i++] });
+    }
+    while (j < n) {
+        res.push({ s: '+', t: y[j++] });
+    }
+    return res;
+}
+function estChangementFormule(e) { return e.type === 'structure' && /^Formule de « /.test(String(e.objet || '')); }
+function blocFormule(aa) {
+    var lignes = diffLignes(aa.avant, aa.apres);
+    var pre = creer('div', { classe: 'w-formule', attrs: { role: 'group', 'aria-label': 'Formule, lignes retirées et ajoutées' } }, lignes.map(function (l) {
+        var cls = l.s === '-' ? ' w-formule__ligne--retiree' : (l.s === '+' ? ' w-formule__ligne--ajoutee' : '');
+        return creer('code', { classe: 'w-formule__ligne' + cls, attrs: { 'data-signe': l.s === ' ' ? '' : (l.s === '-' ? '−' : '+') } }, [
+            l.s !== ' ' ? creer('span', { classe: 'fr-sr-only', texte: l.s === '-' ? 'Ligne retirée : ' : 'Ligne ajoutée : ' }) : null,
+            creer('span', { texte: l.t || ' ' })]);
+    }));
+    var nbR = lignes.filter(function (l) { return l.s === '-'; }).length, nbA = lignes.filter(function (l) { return l.s === '+'; }).length;
+    return creer('div', {}, [pre, creer('p', { classe: 'w-formule__legende', texte: (nbR ? nbR + ' ligne' + (nbR > 1 ? 's' : '') + ' retirée' + (nbR > 1 ? 's' : '') : 'Aucune ligne retirée') + ', '
+        + (nbA ? nbA + ' ligne' + (nbA > 1 ? 's' : '') + ' ajoutée' + (nbA > 1 ? 's' : '') : 'aucune ligne ajoutée') + '.' })]);
+}
 function blocRegle(aa) {
     var lignes = [];
     if (aa.avant) {
@@ -3619,7 +3705,7 @@ function rendreEvenement(e, sansLien, dansGroupe) {
         creer('div', { classe: 'w-fil__corps' }, [
             creer('p', { classe: 'w-fil__titre' }, [neuf ? creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon fr-badge--new w-fil__neuf', texte: 'Non vu' }) : null,
                 creer('span', { classe: 'fr-sr-only', texte: t.libelle + ' : ' }), titre]),
-            e.type === 'droits' && aa && (aa.avant || aa.apres) ? blocRegle(aa) : aa && (aa.avant || aa.apres) && !(e.type === 'structure' && !aa.apres && String(phrase(e)).indexOf(aa.avant) !== -1) ? creer('p', { classe: 'w-fil__valeurs' }, e.type !== 'modification' && !aa.avant ? [creer('span', { texte: aa.apres })] : [
+            e.type === 'droits' && aa && (aa.avant || aa.apres) ? blocRegle(aa) : estChangementFormule(e) && aa && (aa.avant || aa.apres) ? blocFormule(aa) : aa && (aa.avant || aa.apres) && !(e.type === 'structure' && !aa.apres && String(phrase(e)).indexOf(aa.avant) !== -1) ? creer('p', { classe: 'w-fil__valeurs' }, e.type !== 'modification' && !aa.avant ? [creer('span', { texte: aa.apres })] : [
                 creer('span', { classe: 'w-fil__avant' }, [creer('span', { classe: 'w-fil__etiq', texte: 'Avant' }), valeurFil(e, e.de, aa.avant)]),
                 creer('span', { classe: 'w-fil__apres' }, [creer('span', { classe: 'w-fil__etiq', texte: 'Après' }), valeurFil(e, e.a, aa.apres)])
             ]) : null,
@@ -4800,6 +4886,317 @@ function gristAvecTimeout(promesse, delaiMs) {
         })]);
 }
 var _jetonSql = null;
+/* Lecture de l'historique des actions du document (table interne _gristsys_ActionHistory).
+   Chaque action y est enregistrée au format « marshal » de Python, version 2 : on décode
+   seulement la partie qui suit la clé « info » (heure, auteur, puis actions enregistrées). */
+function octetsDepuisHex(h) {
+    var t = String(h || '');
+    if (!/^(?:[0-9A-Fa-f]{2})*$/.test(t)) {
+        throw new Error('Contenu d\'action illisible');
+    }
+    var o = new Uint8Array(t.length / 2);
+    for (var i = 0; i < o.length; i++) {
+        o[i] = parseInt(t.substr(i * 2, 2), 16);
+    }
+    return o;
+}
+function lecteurMarshal(o) {
+    var pos = 0;
+    var vue = new DataView(o.buffer, o.byteOffset, o.byteLength);
+    var decodeur = new TextDecoder('utf-8');
+    var FIN = {};
+    function besoin(n) {
+        if (pos + n > o.length) {
+            throw FIN;
+        }
+    }
+    function entier() { besoin(4); var v = vue.getInt32(pos, true); pos += 4; return v; }
+    function texte() { var n = entier(); if (n < 0) {
+        throw new Error('Longueur négative');
+    } besoin(n); var v = decodeur.decode(o.subarray(pos, pos + n)); pos += n; return v; }
+    function valeur(prof) {
+        if (prof > 40) {
+            throw new Error('Imbrication trop profonde');
+        }
+        besoin(1);
+        var c = String.fromCharCode(o[pos++]);
+        var n, l, k;
+        switch (c) {
+            case 'N': return null;
+            case 'T': return true;
+            case 'F': return false;
+            case 'i': return entier();
+            case 'I': besoin(8); n = vue.getUint32(pos, true) + vue.getInt32(pos + 4, true) * 4294967296; pos += 8; return n;
+            case 'g': besoin(8); n = vue.getFloat64(pos, true); pos += 8; return n;
+            case 'f': besoin(1); n = o[pos++]; besoin(n); l = parseFloat(decodeur.decode(o.subarray(pos, pos + n))); pos += n; return l;
+            case 'l': n = entier(); l = 0; for (k = 0; k < Math.abs(n); k++) {
+                besoin(2); l += vue.getUint16(pos, true) * Math.pow(32768, k); pos += 2;
+            } return n < 0 ? -l : l;
+            case 'u': case 's': case 't': return texte();
+            case '[': case '(': case '<': case '>':
+                n = entier();
+                l = [];
+                for (k = 0; k < n; k++) {
+                    try {
+                        l.push(valeur(prof + 1));
+                    }
+                    catch (e) {
+                        if (e === FIN || (e && e.fin)) {
+                            throw { partiel: l, fin: true };
+                        }
+                        throw e;
+                    }
+                }
+                return l;
+            case '{':
+                l = {};
+                for (;;) {
+                    besoin(1);
+                    if (o[pos] === 0x30) {
+                        pos++;
+                        return l;
+                    }
+                    k = valeur(prof + 1);
+                    l[String(k)] = valeur(prof + 1);
+                }
+            default: throw new Error('Type inconnu dans l\'action');
+        }
+    }
+    return {
+        FIN: FIN,
+        valeur: function () { return valeur(0); },
+        position: function () { return pos; },
+        reste: function () { return o.length - pos; }
+    };
+}
+/* À partir de la clé « info » : lit info, puis stored (éventuellement tronqué). */
+function lireActionDoc(hex) {
+    var lect = lecteurMarshal(octetsDepuisHex(hex));
+    var res = { quand: 0, qui: '', stored: [] };
+    for (var n = 0; n < 6 && lect.reste() > 0; n++) {
+        var cle = null, val;
+        try {
+            cle = lect.valeur();
+            val = lect.valeur();
+        }
+        catch (e) {
+            if (e && e.fin && cle === 'stored' && Array.isArray(e.partiel)) {
+                res.stored = e.partiel;
+            }
+            break;
+        }
+        if (cle === 'info' && Array.isArray(val) && val[1] && typeof val[1] === 'object') {
+            res.quand = typeof val[1].time === 'number' ? val[1].time : 0;
+            res.qui = typeof val[1].user === 'string' ? val[1].user : '';
+        }
+        else if (cle === 'stored' && Array.isArray(val)) {
+            res.stored = val;
+            break;
+        }
+    }
+    return res;
+}
+/* Clés touchées par une action élémentaire du document, comparées à celles des événements. */
+function clesActionDoc(a) {
+    if (!Array.isArray(a) || typeof a[0] !== 'string') {
+        return [];
+    }
+    var nom = a[0], t = String(a[1] || ''), r = [];
+    var ids = Array.isArray(a[2]) ? a[2] : [a[2]];
+    var meta = { _grist_Tables_column: 'colref:', _grist_Tables: 'tableref:', _grist_Views: 'vue:', _grist_ACLRules: 'acl:' };
+    /* Une modification donne une clé par champ touché (colref:42#formula) ; un ajout ou une suppression, la clé seule. */
+    var champs = a[3] && typeof a[3] === 'object' && !Array.isArray(a[3]) ? Object.keys(a[3]) : [];
+    if (/^(?:Bulk)?(?:Add|Update|Remove)Record$/.test(nom)) {
+        if (meta[t]) {
+            ids.forEach(function (id) {
+                if (/UpdateRecord$/.test(nom)) {
+                    champs.forEach(function (f) { r.push(meta[t] + id + '#' + f); });
+                }
+                else {
+                    r.push(meta[t] + id);
+                }
+            });
+        }
+        else if (/RemoveRecord$/.test(nom) && t.indexOf('_grist') !== 0) {
+            ids.forEach(function (id) { r.push('ligne:' + t + ':' + id); });
+        }
+        return r;
+    }
+    if (nom === 'ModifyColumn') {
+        return champs.map(function (f) { return 'col:' + t + '.' + a[2] + '#' + f; });
+    }
+    if (nom === 'AddColumn' || nom === 'RemoveColumn') {
+        return ['col:' + t + '.' + a[2]];
+    }
+    if (nom === 'RenameColumn') {
+        return ['col:' + t + '.' + a[2], 'col:' + t + '.' + a[3]];
+    }
+    if (nom === 'AddTable' || nom === 'RemoveTable') {
+        return ['table:' + t];
+    }
+    if (nom === 'RenameTable') {
+        return ['table:' + t, 'table:' + a[2]];
+    }
+    return [];
+}
+var _actionsDoc = null;
+/* Actions du document postérieures à depuisMs, de la plus récente à la plus ancienne. */
+async function actionsDocDepuis(depuisMs) {
+    if (_actionsDoc && _actionsDoc.lu > Date.now() - 20000 && (_actionsDoc.complet || _actionsDoc.plusAncienne <= depuisMs)) {
+        return _actionsDoc.liste;
+    }
+    var liste = [], borne = null, plusAncienne = Infinity, complet = false;
+    for (var page = 0; page < PAGES_MAX_ACTIONS_DOC; page++) {
+        var q = 'SELECT actionNum AS n, hex(substr(body, instr(body, X\'7504000000696E666F\'), ' + Number(OCTETS_MAX_ACTION) + ')) AS h FROM _gristsys_ActionHistory'
+            + (borne !== null ? ' WHERE actionNum < ' + Number(borne) : '') + ' ORDER BY actionNum DESC LIMIT ' + Number(LOT_ACTIONS_DOC);
+        var rep = await requeteSql(q);
+        var lignes = (rep && Array.isArray(rep.records) ? rep.records : []).map(function (x) { return x && x.fields ? x.fields : {}; });
+        if (!lignes.length) {
+            complet = true;
+            break;
+        }
+        for (var i = 0; i < lignes.length; i++) {
+            var num = Number(lignes[i].n);
+            if (!isFinite(num)) {
+                continue;
+            }
+            borne = num;
+            try {
+                var a = lireActionDoc(lignes[i].h);
+                if (!a.quand) {
+                    continue;
+                }
+                var cles = [];
+                (a.stored || []).forEach(function (env) { cles = cles.concat(clesActionDoc(Array.isArray(env) ? env[1] : null)); });
+                liste.push({ num: num, quand: a.quand, qui: String(a.qui || '').toLowerCase(), cles: cles });
+                plusAncienne = Math.min(plusAncienne, a.quand);
+            }
+            catch (e) {
+                logSecurite('INFO', 'Action du document non décodée', { action: num });
+            }
+        }
+        if (lignes.length < LOT_ACTIONS_DOC) {
+            complet = true;
+            break;
+        }
+        if (plusAncienne <= depuisMs) {
+            break;
+        }
+    }
+    _actionsDoc = { lu: Date.now(), liste: liste, plusAncienne: plusAncienne, complet: complet };
+    return liste;
+}
+function actionPourCles(liste, cles, depuisMs, quandMs) {
+    for (var i = 0; i < liste.length; i++) {
+        var a = liste[i];
+        if (a.quand > quandMs + MARGE_DATATION_MS || a.quand < depuisMs - MARGE_DATATION_MS || !a.qui) {
+            continue;
+        }
+        if (a.cles.some(function (c) { return cles.indexOf(c) !== -1; })) {
+            return a;
+        }
+    }
+    return null;
+}
+/* Retrouve, pour chaque changement constaté, l'action du document qui l'a fait : heure exacte et auteur.
+   Sans historique lisible (droits, action trop ancienne), le changement garde sa période. */
+async function daterEvenements(evts, depuisSec, quandSec) {
+    var aDater = evts.filter(function (e) { return e.cles && e.cles.length && !e.qui; });
+    if (!aDater.length || !depuisSec || etat.historiqueActionsIndisponible) {
+        return 0;
+    }
+    var liste;
+    try {
+        liste = await actionsDocDepuis(depuisSec * 1000);
+    }
+    catch (e) {
+        etat.historiqueActionsIndisponible = true;
+        logSecurite('INFO', 'Historique des actions illisible : heures exactes des changements de structure indisponibles', e);
+        return 0;
+    }
+    var n = 0;
+    aDater.forEach(function (e) {
+        var a = actionPourCles(liste, e.cles, depuisSec * 1000, quandSec * 1000);
+        if (a) {
+            e.qui = a.qui;
+            e.quandExact = a.quand / 1000;
+            n++;
+        }
+    });
+    return n;
+}
+/* Clés d'une ligne déjà écrite sans heure exacte, retrouvées à partir de son texte et de la structure actuelle. */
+function clesLigneConstatee(l) {
+    var type = String(l.type || '').toUpperCase();
+    if (type === 'SUPPRESSION') {
+        return l.table && l.ligne ? ['ligne:' + l.table + ':' + l.ligne] : [];
+    }
+    if (type !== 'STRUCTURE') {
+        return [];
+    }
+    var o = String(l.objet || '');
+    var m = /^(?:Formule de|Type de|Colonne) « (.+?) » (?:modifiée|changé|ajoutée)/.exec(o) || /^« (.+?) » devient /.exec(o);
+    var libelle = m ? m[1] : (o.indexOf('Colonne renommée') === 0 ? String(l.apres || '') : '');
+    if (libelle && l.table) {
+        var meta = etat.meta && etat.meta.tables ? etat.meta.tables[l.table] : null;
+        var cols = ((etat.meta && etat.meta.colonnes) || {})[l.table] || [];
+        var trouvees = cols.filter(function (c) { return c.label === libelle; });
+        if (trouvees.length !== 1 || !meta) {
+            return [];
+        }
+        var champs = /^Formule de/.test(o) ? ['formula'] : /^Type de/.test(o) ? ['type'] : /^« /.test(o) ? ['isFormula', 'formula', 'recalcWhen'] : /^Colonne renommée/.test(o) ? ['label', 'colId'] : null;
+        var base = ['colref:' + trouvees[0].ref, 'col:' + l.table + '.' + trouvees[0].colId];
+        return champs ? base.reduce(function (acc, b) { return acc.concat(champs.map(function (f) { return b + '#' + f; })); }, []) : base;
+    }
+    if (/^Table (?:« .+ » créée|renommée)/.test(o) && l.table) {
+        return ['table:' + l.table];
+    }
+    var p = /^Page « (.+?) » créée/.exec(o);
+    var nomPage = p ? p[1] : (o === 'Page renommée' ? String(l.apres || '') : '');
+    if (nomPage) {
+        var vues = (etat.meta && etat.meta.vues) || {};
+        var ids = Object.keys(vues).filter(function (id) { return vues[id] === nomPage; });
+        return ids.length === 1 ? ['vue:' + ids[0] + (p ? '' : '#name')] : [];
+    }
+    return [];
+}
+/* Une fois par session : date et attribue les changements déjà écrits « constatés », quand l'historique du document les contient encore. */
+async function daterAnciennesLignes() {
+    if (etat.anciennesDatees || !etat.proprietaire || !etat.histo) {
+        return 0;
+    }
+    etat.anciennesDatees = true;
+    var cand = (etat.lignesHisto || []).filter(function (l) { return l.widget === NOM_WIDGET && l.depuis && !l.qui; })
+        .map(function (l) { return { l: l, cles: clesLigneConstatee(l) }; }).filter(function (x) { return x.cles.length; });
+    if (!cand.length) {
+        return 0;
+    }
+    var plusAncien = Math.min.apply(null, cand.map(function (x) { return x.l.depuis; }));
+    var evts = cand.map(function (x) { return { cles: x.cles, l: x.l }; });
+    var faits = 0;
+    var parPeriode = {};
+    evts.forEach(function (e) { var k = e.l.depuis + '|' + e.l.quand; (parPeriode[k] = parPeriode[k] || []).push(e); });
+    var periodes = Object.keys(parPeriode);
+    try {
+        await actionsDocDepuis(plusAncien * 1000);
+    }
+    catch (e) {
+        etat.historiqueActionsIndisponible = true;
+        logSecurite('INFO', 'Historique des actions illisible : anciennes lignes non datées', e);
+        return 0;
+    }
+    for (var i = 0; i < periodes.length; i++) {
+        var lot = parPeriode[periodes[i]];
+        faits += await daterEvenements(lot, lot[0].l.depuis, lot[0].l.quand);
+    }
+    var actions = evts.filter(function (e) { return e.quandExact; })
+        .map(function (e) { return ['UpdateRecord', etat.histo, e.l.id, { QUI: e.qui, QUAND: e.quandExact, DEPUIS: null }]; });
+    if (actions.length) {
+        await agirParLots(actions);
+        logSecurite('INFO', actions.length + ' changement(s) constaté(s) datés et attribués à partir de l\'historique du document');
+    }
+    return actions.length;
+}
 async function requeteSql(q) {
     if (!_jetonSql || Date.now() > _jetonSql.expire) {
         var j = await gristAvecTimeout(grist.docApi.getAccessToken({ readOnly: true }), 10000);
