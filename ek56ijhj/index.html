@@ -704,7 +704,7 @@ async function nettoyerEmailsDocument(tablesEnPlus) {
         etat.nettoyageEmailsEnCours = false;
     }
 }
-var VERSION_WIDGET = '1.1.2';
+var VERSION_WIDGET = '1.1.3';
 var HOMOLOGUE = false;
 function validerNombre(valeur, min, max, defaut) {
     var n = parseFloat(valeur);
@@ -2465,7 +2465,9 @@ async function lireColonnesCentrale() {
                 label: String((cols.label || [])[c] || ''),
                 type: String((cols.type || [])[c] || ''),
                 formule: String((cols.formula || [])[c] || '').trim(),
-                estFormule: Boolean((cols.isFormula || [])[c])
+                estFormule: Boolean((cols.isFormula || [])[c]),
+                recalcWhen: (cols.recalcWhen || [])[c],
+                recalcDeps: (cols.recalcDeps || [])[c]
             });
         }
         return sortie.length ? sortie : null;
@@ -2882,6 +2884,19 @@ async function assurerColonneDateAutorisation() {
     }
 }
 var _colonnesExpirationTentees = false;
+/* Vrai si la colonne de déclenchement se recalcule bien quand la case MODE STRUCTURE change :
+   une colonne créée sans dépendance (ou rattachée à une ancienne colonne) garde une heure de départ
+   vide ou ancienne, et le mode structure apparaît aussitôt expiré. */
+function declenchementCorrect(colonne, refModeAdmin) {
+    if (colonne.estFormule)
+        return false;
+    if (colonne.recalcWhen !== 0 && colonne.recalcWhen !== undefined && colonne.recalcWhen !== null)
+        return false;
+    var deps = colonne.recalcDeps;
+    if (!Array.isArray(deps))
+        return false;
+    return deps.slice(deps[0] === 'L' ? 1 : 0).indexOf(refModeAdmin) !== -1;
+}
 async function assurerColonnesExpirationAdmin() {
     if (_colonnesExpirationTentees)
         return false;
@@ -2902,7 +2917,7 @@ async function assurerColonnesExpirationAdmin() {
                 logSecurite('AVERTISSEMENT', col.id + ' présente sous l’identifiant ' + trouvee.colId + ' : laissée en l’état, renommer son ID à la main');
                 continue;
             }
-            if (trouvee && trouvee.formule)
+            if (trouvee && trouvee.formule && !(col.declenchement && !declenchementCorrect(trouvee, refModeAdmin)))
                 continue;
             if (!trouvee) {
                 try {
@@ -3006,6 +3021,18 @@ function planifierFermetureModeAdmin() {
             renderAll();
         }).catch(function (e) { logSecurite('INFO', 'Fermeture programmée du mode structure', e); });
     }, delai);
+}
+/* Ouverture refusée aussitôt (heure de fin vide ou passée) : répare la colonne de déclenchement
+   puis rouvre le mode structure, pour que l'heure de départ soit bien posée maintenant. */
+async function reparerEtRouvrirModeAdmin(rowId) {
+    _colonnesExpirationTentees = false;
+    var repare = await assurerColonnesExpirationAdmin();
+    if (!repare)
+        return;
+    await apiUpdate(rowId, { MODE_ADMIN: false });
+    await apiUpdate(rowId, { MODE_ADMIN: true });
+    await rechargerRecords();
+    await loadColumnMeta();
 }
 function texteFinModeAdmin(r) {
     if (!expirationAdminEnPlace() || r.MODE_ADMIN !== true)
@@ -3702,6 +3729,12 @@ function renderTableBody() {
                         flashSaved(cb);
                         return rechargerRecords().then(function () {
                             var maj = records.find(function (x) { return x.id === rowId; }) || rec;
+                            if (etat && !modeAdminEnVigueur(maj))
+                                return reparerEtRouvrirModeAdmin(rowId).then(function () {
+                                    return records.find(function (x) { return x.id === rowId; }) || maj;
+                                });
+                            return maj;
+                        }).then(function (maj) {
                             cb.checked = modeAdminEnVigueur(maj);
                             sp.textContent = texteFinModeAdmin(maj);
                             sp.hidden = !sp.textContent;
