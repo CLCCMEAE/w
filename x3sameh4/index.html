@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitSalles
-  Version : 1.2.9 - 04/12/2026
+  Version : 1.2.10 - 10/12/2026
   Description : réservation de salles, règles, validation et pages des agents.
 -->
 <head>
@@ -1041,6 +1041,7 @@
     .s-depart__titre { margin: 0; font-size: 1rem; }
     .s-depart__points { margin: 0; padding-left: 1.25rem; }
     .s-depart__bouton { margin-top: .5rem; font-size: 1rem; padding: .75rem 1.5rem; }
+    .w-reserve { display: flex; align-items: flex-start; gap: .25rem; margin: .25rem 0 0; font-size: .75rem; color: var(--text-default-warning); }
     .s-depart__autre { text-align: center; margin: 1rem auto 0; max-width: 40rem; }
     @media print {
       /* !important : impression : surcharge les règles d'écran et celles du DSFR, plus spécifiques */
@@ -1336,7 +1337,7 @@ async function nettoyerEmailsDocument(tablesEnPlus) {
         etat.nettoyageEmailsEnCours = false;
     }
 }
-var VERSION_WIDGET = '1.2.9';
+var VERSION_WIDGET = '1.2.10';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -1804,7 +1805,7 @@ async function publierPageTraitement() {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier la structure du document.' : 'La page est créée, mais elle n\'a pas pu être cachée aux agents. Réessayez avec « Cacher la page » depuis la page de traitement.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de modifier la structure du document.', 'La page est créée, mais elle n\'a pas pu être cachée aux agents. Réessayez avec « Cacher la page » depuis la page de traitement.', true), e);
     }
     redessinerEtape('aPageTraitement');
 }
@@ -1995,9 +1996,12 @@ function formulairePage() {
         creer('p', { classe: 'w-mention', texte: 'Ces choix ne donnent aucun droit : une personne en lecture seule sur le document ne modifie jamais rien.' })]));
     noeuds.push(creer('div', { classe: 'w-page-bloc' }, [creer('p', { classe: 'w-page-sous-titre', texte: 'Filtres laissés aux utilisateurs' }),
         creer('p', { classe: 'w-mention', texte: 'Un élément coché reste dans le panneau de gauche de la page ; décoché, il disparaît.' })].concat(blocsLecteursPage(ed))));
+    if (!ed.badge) {
+        noeuds.push(mentionReserveSa('aPageReserveForm', reserveSa('publier crée une page dans le document.')));
+    }
     noeuds.push(creer('div', { classe: 'w-page-actions' }, [
         bouton('Annuler', 'tertiaire', null, function () { etat.editionPage = null; redessinerEtape('aPageConsultation'); }, { petit: true, id: 'aPageAnnuler' }),
-        bouton(ed.badge ? 'Enregistrer la page' : 'Publier', null, 'check-line', enregistrerPage, { petit: true, id: 'aPageEnregistrer' })
+        appliquerReserveSa(bouton(ed.badge ? 'Enregistrer la page' : 'Publier', null, 'check-line', enregistrerPage, { petit: true, id: 'aPageEnregistrer' }), ed.badge ? null : reserveSa('publier crée une page dans le document.'), 'aPageReserveForm')
     ]));
     return noeuds;
 }
@@ -2052,7 +2056,7 @@ async function enregistrerPage() {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier cette page.' : 'La page n\'a pas été enregistrée. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de modifier cette page.', 'La page n\'a pas été enregistrée. Réessayez.', true), e);
     }
 }
 async function creerPageConsultation(nom, valeur, premier, silencieux) {
@@ -2106,7 +2110,7 @@ async function creerPageConsultation(nom, valeur, premier, silencieux) {
         if (annuler.length) {
             await agir(annuler).catch(function (eA) { logSecurite('AVERTISSEMENT', 'Création de page non annulée', eA); });
         }
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de créer une page dans ce document.' : 'La page n\'a pas été créée. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de créer une page dans ce document.', 'La page n\'a pas été créée. Réessayez.', true), e);
         return false;
     }
 }
@@ -2133,7 +2137,7 @@ async function supprimerPageConsultation(badge) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de supprimer cette page.' : 'La page n\'a pas été supprimée. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de supprimer cette page.', 'La page n\'a pas été supprimée. Réessayez.', true), e);
     }
 }
 async function referenceWidget() {
@@ -2359,7 +2363,7 @@ async function cacherPage() {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier la structure du document.' : 'La page n\'a pas pu être cachée. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de modifier la structure du document.', 'La page n\'a pas pu être cachée. Réessayez.', true), e);
     }
 }
 async function badgesDesVues() {
@@ -3230,6 +3234,45 @@ function estRefusDroits(e) {
     var m = String((e && (e.message || e)) || '');
     return /blocked by|access rules|acl_deny|permission|not allowed|insufficient|read.?only|viewer|refus|droits/i.test(m);
 }
+function estRefusGeneral(e) {
+    var m = String((e && (e.message || e)) || '');
+    return /no write access|read.?only|viewer|cannot edit|non accord/i.test(m);
+}
+var ACTIONS_STRUCTURE = ['AddTable', 'AddEmptyTable', 'RemoveTable', 'RenameTable', 'AddColumn', 'AddVisibleColumn', 'ModifyColumn', 'RemoveColumn', 'RenameColumn', 'CreateViewSection'];
+function estActionStructure(a) {
+    return Array.isArray(a) && (ACTIONS_STRUCTURE.indexOf(a[0]) !== -1 || (typeof a[1] === 'string' && a[1].indexOf('_grist_') === 0));
+}
+function texteRefus(e, texteDroits, texteAutre, structure) {
+    if (!estRefusDroits(e) && !estRefusGeneral(e)) {
+        return texteAutre;
+    }
+    return structure && !estRefusGeneral(e) ? texteDroits + ' Demandez à un propriétaire du document.' : texteDroits;
+}
+function reserveSa(texte) {
+    return { texte: 'Réservé aux propriétaires : ' + texte, bloque: !!etat.refusStructure };
+}
+function mentionReserveSa(id, reserve) {
+    return creer('p', { classe: 'w-reserve', id: id }, [creer('span', { classe: 'fr-icon-lock-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), creer('span', { texte: reserve.texte })]);
+}
+function appliquerReserveSa(b, reserve, id) {
+    if (!reserve) {
+        return b;
+    }
+    if (id) {
+        b.setAttribute('aria-describedby', id);
+    }
+    if (reserve.bloque) {
+        b.disabled = true;
+    }
+    return b;
+}
+function griserReservesSa() {
+    document.querySelectorAll('.w-reserve').forEach(function (n) {
+        if (n.id) {
+            document.querySelectorAll('[aria-describedby="' + n.id + '"]').forEach(function (b) { b.disabled = true; });
+        }
+    });
+}
 async function agir(actions) {
     if (!accesComplet()) {
         logSecurite('AVERTISSEMENT', 'Écriture refusée : accès complet non accordé au widget (niveau : ' + etat.niveauAcces + ')');
@@ -3239,11 +3282,19 @@ async function agir(actions) {
         return await gristAvecTimeout(grist.docApi.applyUserActions(actions), DELAI_API_MS);
     }
     catch (e) {
-        if (estRefusDroits(e) && etat.peutModifier && !enParametrage()) {
-            etat.peutModifier = false;
-            etat.peutParametrer = false;
-            logSecurite('INFO', 'Écriture refusée : passage en consultation seule', e);
-            setTimeout(appliquerLectureSeule, 0);
+        if (estRefusGeneral(e)) {
+            etat.ecritureRefusee = true;
+            if (etat.peutModifier && !enParametrage()) {
+                etat.peutModifier = false;
+                etat.peutParametrer = false;
+                logSecurite('INFO', 'Écriture refusée : passage en consultation seule', e);
+                setTimeout(appliquerLectureSeule, 0);
+            }
+        }
+        else if (estRefusDroits(e) && actions.some(estActionStructure)) {
+            etat.refusStructure = true;
+            logSecurite('INFO', 'Modification de structure refusée', e);
+            griserReservesSa();
         }
         throw e;
     }
@@ -4944,8 +4995,8 @@ function apercuContenu(nom) {
 }
 async function determinerDroits() {
     if (!etat.biblio) {
-        etat.peutModifier = true;
-        etat.peutParametrer = true;
+        etat.peutModifier = !etat.ecritureRefusee;
+        etat.peutParametrer = !etat.ecritureRefusee;
         return;
     }
     var manque = [];
@@ -10036,12 +10087,13 @@ function etapeDepart() {
         creer('h3', { classe: 's-depart__titre', texte: deja ? 'Vos tables sont créées' : 'Vos salles, prêtes en quelques minutes' }),
         creer('p', { classe: 'w-texte', texte: deja ? 'Continuez avec vos salles : nom, bâtiment, capacité, équipements.' : 'WuitSalles crée la table des salles et la table des réservations, avec une première salle à nommer. Vous réglez ensuite vos salles, les règles et le formulaire de réservation dans le paramétrage.' }),
         creer('ul', { classe: 's-depart__points' }, ['Une salle « Salle 1 » pour commencer, à renommer', 'Les règles de votre poste : jours, horaires, validation', 'La page « Réserver une salle » des agents, à publier quand tout est prêt'].map(function (x) { return creer('li', { texte: x }); })),
-        bouton(deja ? 'Continuer : mes salles' : 'Commencer : créer mes salles', null, 'arrow-right-line', function () {
+        deja ? null : mentionReserveSa('dCommencerReserve', reserveSa('WuitSalles crée ses tables de données dans le document.')),
+        appliquerReserveSa(bouton(deja ? 'Continuer : mes salles' : 'Commencer : créer mes salles', null, 'arrow-right-line', function () {
             if (deja && b.cfg) {
                 return creerPlanDirectSa();
             }
             return creerDepuisModele(m);
-        }, { id: 'dCommencer', iconeDroite: true, classe: 's-depart__bouton' })
+        }, { id: 'dCommencer', iconeDroite: true, classe: 's-depart__bouton' }), deja ? null : reserveSa('WuitSalles crée ses tables de données dans le document.'), 'dCommencerReserve')
     ]));
     return zone;
 }
@@ -10455,8 +10507,8 @@ async function creerDepuisModele(m) {
     catch (e) {
         masquerLoader();
         b.tablesCreees = creees.length ? creees : b.tablesCreees;
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de créer des tables dans ce document.'
-            : 'La création des tables n\'a pas abouti' + (creees.length ? ' : certaines tables ont été créées et restent dans le document.' : '.'), e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de créer des tables dans ce document.',
+            'La création des tables n\'a pas abouti' + (creees.length ? ' : certaines tables ont été créées et restent dans le document.' : '.'), true), e);
     }
 }
 function choixColonne(id, libelle, aideTexte, cols, valeur, facultatif, surChange, texteVide) {
@@ -10943,10 +10995,12 @@ function etapeGeneral(partie) {
             lst.childNodes.length ? lst : null,
             !aAgents && pageAgentsDoc ? creer('p', { classe: 'w-texte' }, ['Une seule page pour les agents : « ', creer('strong', { texte: etat.nomsPages[pageAgentsDoc] }), ' ». Pour y montrer ce planning, modifiez-la (crayon) et cochez ce planning.']) : null,
             aAgents || pageAgentsDoc ? null : avantPublication(c),
-            aAgents || pageAgentsDoc ? null : bouton(pagesTraitement(etat.cleConfig).length ? 'Publier la page « 🚪 Réserver une salle »' : 'Publier les pages « 🚪 Réserver une salle » et « ' + NOM_PAGE_TRAITEMENT + ' »', null, 'send-plane-line', function () { return publierPagesSalles(); }, { petit: true, id: 'aPageAgents', classe: 's-gen-bouton' }),
+            aAgents || pageAgentsDoc ? null : mentionReserveSa('aPageAgentsReserve', reserveSa('publier crée des pages dans le document.')),
+            aAgents || pageAgentsDoc ? null : appliquerReserveSa(bouton(pagesTraitement(etat.cleConfig).length ? 'Publier la page « 🚪 Réserver une salle »' : 'Publier les pages « 🚪 Réserver une salle » et « ' + NOM_PAGE_TRAITEMENT + ' »', null, 'send-plane-line', function () { return publierPagesSalles(); }, { petit: true, id: 'aPageAgents', classe: 's-gen-bouton' }), reserveSa('publier crée des pages dans le document.'), 'aPageAgentsReserve'),
             (aAgents || pageAgentsDoc) && !pagesTraitement(etat.cleConfig).length ? creer('div', { classe: 'fr-mt-3w' }, [
                 creer('p', { classe: 'w-texte', texte: 'La page des valideurs et des gestionnaires : réservations à traiter, planning, annulations et statistiques. Elle est cachée aux agents.' }),
-                bouton('Publier la page « ' + NOM_PAGE_TRAITEMENT + ' »', 'secondaire', 'send-plane-line', publierPageTraitement, { id: 'aPageTraitement' })]) : null,
+                mentionReserveSa('aPageTraitementReserve', reserveSa('publier crée une page dans le document.')),
+                appliquerReserveSa(bouton('Publier la page « ' + NOM_PAGE_TRAITEMENT + ' »', 'secondaire', 'send-plane-line', publierPageTraitement, { id: 'aPageTraitement' }), reserveSa('publier crée une page dans le document.'), 'aPageTraitementReserve')]) : null,
             creer('p', { classe: 'w-mention fr-mt-2w', texte: 'Qui voit chaque page se règle dans les droits du document.' })
         ]);
     }
@@ -11110,6 +11164,7 @@ async function creerPlan() {
         var cfg = nettoyerCfg(b.cfg);
         await assurerColonneSerie(cfg);
         await appliquerStatutDepart(cfg);
+        await assurerColonneMotif(cfg);
         await ecrireConfig(cfg);
         memoriserPlan(etat.cleConfig);
         etat.brouillon = null;
@@ -11187,6 +11242,7 @@ async function sauvegarderBrouillon() {
         var cfg = nettoyerCfg(gel);
         await assurerColonneSerie(cfg);
         await appliquerStatutDepart(cfg);
+        await assurerColonneMotif(cfg);
         if (cfg.colSerie && gel.creerSerie) {
             delete gel.creerSerie;
             gel.colSerie = cfg.colSerie;
@@ -11281,6 +11337,19 @@ async function chargerTout() {
     await resoudreBibliotheque();
     await lirePlans();
     await determinerDroits();
+    if (!etat.page && etat.peutParametrer && etat.niveauAcces === 'full' && !etat.biblio && !etat.bibliothequeTentee) {
+        etat.bibliothequeTentee = true;
+        try {
+            await assurerBibliotheque();
+        }
+        catch (eBiblio) {
+            logSecurite('INFO', 'Table de données des réglages non créée à l\'ouverture', eBiblio);
+            await chargerMeta();
+            await resoudreBibliotheque();
+        }
+        await lirePlans();
+        await determinerDroits();
+    }
     if (etat.niveauAcces && etat.niveauAcces !== 'full') {
         etat.peutModifier = false;
         etat.peutParametrer = false;
@@ -12548,7 +12617,20 @@ async function ajouterColonneConflit(c) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas d\'ajouter une colonne à cette table.' : 'La colonne n\'a pas pu être ajoutée.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas d\'ajouter une colonne à cette table.', 'La colonne n\'a pas pu être ajoutée.', true), e);
+    }
+}
+async function assurerColonneMotif(c) {
+    if (!c || !c.table || !c.regles || !c.regles.validation || c.regles.validation === 'jamais' || !accesComplet() || etat.motifRefuse || infoColonne(c.table, 'MOTIF')) {
+        return;
+    }
+    try {
+        await agir([['AddColumn', c.table, 'MOTIF', { type: 'Text', label: 'MOTIF DU REFUS', widgetOptions: JSON.stringify({ wrap: true }) }]]);
+        await chargerMeta();
+    }
+    catch (e) {
+        etat.motifRefuse = true;
+        logSecurite('INFO', 'Colonne MOTIF non ajoutée', e);
     }
 }
 async function appliquerStatutDepart(c) {
@@ -12927,7 +13009,8 @@ function etapeRegles() {
     }
     var colSt = c.colStatus ? infoColonne(c.table, c.colStatus) : null;
     var noteStatut = colSt && !c.statutGere && (colSt.formule || colSt.declencheur) ? alerte('info', null, 'Le statut de départ est aussi donné par la formule de la colonne « ' + colSt.label + ' » de votre table : vérifiez qu\'elle suit ce choix.') : null;
-    blocs.push(blocNumerote(3, 'Validation', 'Une réservation à valider reste « En attente » jusqu\'à ce qu\'un gestionnaire la valide ou la refuse.', [radiosV, noteV, noteStatut]));
+    var noteMotif = r.validation && r.validation !== 'jamais' && c.table && !infoColonne(c.table, 'MOTIF') ? mentionReserveSa('aMotifReserve', reserveSa('la validation ajoute à la table la colonne MOTIF, pour le motif des refus.')) : null;
+    blocs.push(blocNumerote(3, 'Validation', 'Une réservation à valider reste « En attente » jusqu\'à ce qu\'un gestionnaire la valide ou la refuse.', [radiosV, noteV, noteStatut, noteMotif]));
     var acc = [];
     acc.push(accordeon(b, 'horaires', 'Heures différentes selon le jour', r.horairesJour ? 'Oui : chaque jour ouvert a ses heures' : 'Non : ' + texteHeure(r.ouverture) + ' - ' + texteHeure(r.fermeture) + ' tous les jours ouverts', !!r.horairesJour, function (z) {
         z.appendChild(caseCochee('aHorJour', 'Des heures différentes selon le jour', !!r.horairesJour, function (x) {
@@ -13998,7 +14081,7 @@ async function ajouterDemande(c, libelle, modele) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas d\'ajouter des colonnes.' : 'La demande n\'a pas pu être ajoutée.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas d\'ajouter des colonnes.', 'La demande n\'a pas pu être ajoutée.', true), e);
     }
 }
 function carteDemande(c, f, x, k) {
@@ -16228,7 +16311,7 @@ async function creerFormulaireAcces(zone) {
         if (vue) {
             await agir([['RemoveRecord', '_grist_Views', vue]]).catch(function (eA) { logSecurite('AVERTISSEMENT', 'Création du formulaire non annulée', eA); });
         }
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de créer une page dans ce document.' : 'Le formulaire n\'a pas été créé. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de créer une page dans ce document.', 'Le formulaire n\'a pas été créé. Réessayez.', true), e);
     }
     await remplirFormulaireAcces(zone);
     var t = document.getElementById('aSecFormAcces');
@@ -16249,7 +16332,7 @@ async function supprimerFormulaireAcces(vue, nom, zone) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de supprimer cette page.' : 'La page n\'a pas été supprimée. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de supprimer cette page.', 'La page n\'a pas été supprimée. Réessayez.', true), e);
     }
     await remplirFormulaireAcces(zone);
 }
@@ -16602,26 +16685,42 @@ async function deciderDemandes(items, cle, motif) {
     if (!valeur || !items.length) {
         return;
     }
-    var actions = [];
     var champs = {};
     champs[c.colStatus] = items.map(function () { return valeur; });
-    if (cle === 'refusee' && String(motif || '').trim()) {
-        if (!infoColonne(c.table, 'MOTIF')) {
-            actions.push(['AddColumn', c.table, 'MOTIF', { type: 'Text', label: 'MOTIF DU REFUS', widgetOptions: JSON.stringify({ wrap: true }) }]);
-        }
-        champs.MOTIF = items.map(function () { return String(motif).trim(); });
-    }
-    actions.push(['BulkUpdateRecord', c.table, items.map(function (x) { return x.id; }), champs]);
+    var avecMotif = cle === 'refusee' && !!String(motif || '').trim();
+    var motifPerdu = false;
     afficherLoader('Enregistrement…');
     try {
-        await agir(actions);
+        if (avecMotif && !infoColonne(c.table, 'MOTIF')) {
+            try {
+                await agir([['AddColumn', c.table, 'MOTIF', { type: 'Text', label: 'MOTIF DU REFUS', widgetOptions: JSON.stringify({ wrap: true }) }]]);
+                await chargerMeta();
+            }
+            catch (eMotif) {
+                logSecurite('INFO', 'Colonne MOTIF non ajoutée', eMotif);
+            }
+        }
+        if (avecMotif) {
+            if (infoColonne(c.table, 'MOTIF')) {
+                champs.MOTIF = items.map(function () { return String(motif).trim(); });
+            }
+            else {
+                motifPerdu = true;
+            }
+        }
+        await agir([['BulkUpdateRecord', c.table, items.map(function (x) { return x.id; }), champs]]);
         masquerLoader();
         if (etat.modaleOuverte) {
             fermerModale();
         }
         await rafraichirMaintenant();
         afficherVue('plan', true);
-        afficherSucces((items.length > 1 ? pluriel(items.length, 'réservation') + ' : ' : 'Réservation « ' + items[0].titre + ' » : ') + valeur.toLowerCase() + (items.length > 1 ? 's.' : '.'));
+        if (motifPerdu) {
+            afficherErreur('Le refus est enregistré, mais pas son motif : la colonne MOTIF manque. Demandez à un propriétaire du document de l\'ajouter.');
+        }
+        else {
+            afficherSucces((items.length > 1 ? pluriel(items.length, 'réservation') + ' : ' : 'Réservation « ' + items[0].titre + ' » : ') + valeur.toLowerCase() + (items.length > 1 ? 's.' : '.'));
+        }
         var suite = document.getElementById('sAvPuce0') || document.getElementById('titreVue');
         if (suite) {
             suite.focus();
