@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitSlides
-  Version : 1.1.11 - 04/12/2026
+  Version : 1.1.12 - 10/12/2026
   Description : présentations au gabarit du ministère, avec projection et télécommande.
 -->
 <head>
@@ -846,6 +846,10 @@ body.sd-en-presentation .w-bandeau, body.sd-en-presentation .w-corps, body.sd-en
     .w-acc__sous-item[data-nom]:hover::after, .w-acc__sous-item[data-nom]:focus-visible::after { opacity: 1; visibility: visible; }
     .w-acc__sous-item .fr-badge { flex: none; font-size: .75rem; line-height: 1rem; min-height: 1rem; padding: 0 .25rem; }
     .w-acc__carte--vide { border: 2px dashed var(--border-action-high-blue-france); }
+    .w-acc__reserve { display: flex; align-items: flex-start; gap: .25rem; font-size: .75rem; color: var(--text-default-warning); }
+    .w-acc__carte--bloquee, .w-acc__carte--bloquee:hover { cursor: default; background: var(--background-disabled-grey); color: var(--text-disabled-grey); }
+    .w-acc__carte--bloquee .w-acc__carte-nom { color: var(--text-disabled-grey); }
+    .w-reserve { display: flex; align-items: flex-start; gap: .25rem; margin: .25rem 0 0; font-size: .75rem; color: var(--text-default-warning); }
     .w-acc__carte--vide:hover { background: var(--background-default-grey-hover); }
     .w-acc__vig--vide { display: flex; align-items: center; justify-content: center; padding: .75rem; background: var(--background-action-low-blue-france); color: var(--text-action-high-blue-france); }
     .w-acc__vig--vide span::before { --icon-size: 2.5rem; }
@@ -906,7 +910,7 @@ body.sd-en-presentation .w-bandeau, body.sd-en-presentation .w-corps, body.sd-en
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.1.11';
+var VERSION_WIDGET = '1.1.12';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -1503,6 +1507,52 @@ function estRefusEcritureDocument(e) {
     var m = String((e && (e.message || e)) || '') + ' ' + String((e && e.code) || '');
     return /no write access|auth_no_edit|only owners or editors/i.test(m);
 }
+var ACTIONS_STRUCTURE = ['AddTable', 'AddEmptyTable', 'RemoveTable', 'RenameTable', 'AddColumn', 'AddVisibleColumn', 'ModifyColumn', 'RemoveColumn', 'RenameColumn', 'CreateViewSection'];
+function estActionStructure(a) {
+    return Array.isArray(a) && (ACTIONS_STRUCTURE.indexOf(a[0]) !== -1 || (typeof a[1] === 'string' && a[1].indexOf('_grist_') === 0));
+}
+function texteRefus(e, texteDroits, texteAutre, structure) {
+    if (!estRefusDroits(e)) {
+        return texteAutre;
+    }
+    return structure && !estRefusEcritureDocument(e) ? texteDroits + ' Demandez à un propriétaire du document.' : texteDroits;
+}
+function tablesManquantesSl() {
+    return !etat.biblio || !(etat.meta && etat.meta.tables && trouverTableDiapos());
+}
+function reserveCreationSl() {
+    return tablesManquantesSl() ? { texte: 'Réservé aux propriétaires : la première présentation ajoute au document ses tables de données.', bloque: !!etat.refusStructure } : null;
+}
+function reservePagesSl(court) {
+    return { texte: court ? 'Réservé aux propriétaires du document.' : 'Réservé aux propriétaires : publier crée deux pages dans le document.', bloque: !!etat.refusStructure };
+}
+function reserveSl(id, reserve) {
+    if (!reserve) {
+        return null;
+    }
+    return creer('span', { classe: 'w-acc__reserve', id: id + '_reserve' }, [creer('span', { classe: 'fr-icon-lock-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), creer('span', { texte: reserve.texte })]);
+}
+function bloquerCarteSl(c, b, id, reserve) {
+    if (!reserve) {
+        return;
+    }
+    b.setAttribute('aria-describedby', id + '_reserve');
+    if (reserve.bloque) {
+        c.classList.add('w-acc__carte--bloquee');
+        b.disabled = true;
+    }
+}
+function griserReservesSl() {
+    document.querySelectorAll('.w-acc__reserve, .w-reserve').forEach(function (n) {
+        if (n.id) {
+            document.querySelectorAll('[aria-describedby="' + n.id + '"]').forEach(function (b) { b.disabled = true; });
+        }
+        var carte = n.closest('.w-acc__carte');
+        if (carte) {
+            carte.classList.add('w-acc__carte--bloquee');
+        }
+    });
+}
 async function agir(actions) {
     if (!accesComplet()) {
         throw new Error('Accès complet non accordé au widget : écriture refusée');
@@ -1515,6 +1565,11 @@ async function agir(actions) {
             var nr = noterRefus(e, actions);
             if (nr && e && typeof e === 'object') {
                 e.refusNote = nr;
+            }
+            if (nr && nr.local && actions.some(estActionStructure)) {
+                etat.refusStructure = true;
+                logSecurite('INFO', 'Modification de structure refusée', e);
+                griserReservesSl();
             }
         }
         catch (x) {
@@ -3697,7 +3752,7 @@ async function cacherPage() {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier la structure du document.' : 'La page n\'a pas pu être cachée. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de modifier la structure du document.', 'La page n\'a pas pu être cachée. Réessayez.', true), e);
     }
 }
 
@@ -3738,7 +3793,7 @@ async function cacherTelecommande(vue, surFin) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier la structure du document.' : 'La page Télécommande n\'a pas pu être cachée. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de modifier la structure du document.', 'La page Télécommande n\'a pas pu être cachée. Réessayez.', true), e);
     }
     if (surFin) {
         surFin();
@@ -4347,6 +4402,7 @@ async function creerDirectSl(dep, cle) {
     b.modele = m ? cle : null;
     b.cfg.nom = nomLibreSl(m ? m.nom : 'Nouvelle présentation');
     etat.brouillon = b;
+    etat.creationSignalee = false;
     await creerPresentation();
     if (!etat.brouillon && etat.pres) {
         ouvrirParametrage(1);
@@ -4355,19 +4411,22 @@ async function creerDirectSl(dep, cle) {
     if (etat.brouillon === b) {
         etat.brouillon = null;
         afficherVue('accueil');
-        afficherErreur('La présentation n\'a pas été créée : vérifiez vos droits sur le document.');
+        if (!etat.creationSignalee) {
+            afficherErreur('La présentation n\'a pas été créée : réessayez dans un instant.');
+        }
     }
 }
-function carteAccueilSl(vig, etiquette, nom, desc, libelle, action, id) {
+function carteAccueilSl(vig, etiquette, nom, desc, libelle, action, id, reserve) {
     if (etiquette) {
         etiquette.classList.add('w-acc__suggestion');
         vig.appendChild(etiquette);
     }
     var b = bouton(libelle, 'secondaire', 'arrow-right-line', action, { petit: true, id: id, iconeDroite: true });
     var c = creer('div', { classe: 'w-acc__carte' }, [vig,
-        creer('div', { classe: 'w-acc__carte-texte' }, [creer('span', { classe: 'w-acc__carte-nom', texte: nom }), desc ? creer('span', { classe: 'w-mention', texte: desc }) : null]),
+        creer('div', { classe: 'w-acc__carte-texte' }, [creer('span', { classe: 'w-acc__carte-nom', texte: nom }), desc ? creer('span', { classe: 'w-mention', texte: desc }) : null, reserveSl(id, reserve)]),
         creer('div', { classe: 'w-acc__carte-bas' }, [b])]);
-    c.addEventListener('click', function (ev) { if (!ev.target.closest('button')) {
+    bloquerCarteSl(c, b, id, reserve);
+    c.addEventListener('click', function (ev) { if (!ev.target.closest('button') && !b.disabled) {
         b.click();
     } });
     return c;
@@ -4377,13 +4436,14 @@ function badgeStatutSl(cle, long) {
     var n = pagesDeSl(cle).length;
     return creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon ' + (n ? 'fr-badge--success' : 'w-badge-brouillon'), texte: n ? (long ? 'Publié · ' + n + (n > 1 ? ' pages' : ' page') : 'Publié') : 'Brouillon' });
 }
-function carteVideSl(id, titre, texte, action) {
+function carteVideSl(id, titre, texte, action, reserve) {
     var b = bouton('Commencer', null, 'arrow-right-line', action, { petit: true, id: id, iconeDroite: true });
     var c = creer('div', { classe: 'w-acc__carte w-acc__carte--vide' }, [
         creer('span', { classe: 'w-acc__vig w-acc__vig--vide', attrs: { 'aria-hidden': 'true' } }, [creer('span', { classe: 'fr-icon-add-line' })]),
-        creer('div', { classe: 'w-acc__carte-texte' }, [creer('span', { classe: 'w-acc__carte-nom', texte: titre }), creer('span', { classe: 'w-mention', texte: texte })]),
+        creer('div', { classe: 'w-acc__carte-texte' }, [creer('span', { classe: 'w-acc__carte-nom', texte: titre }), creer('span', { classe: 'w-mention', texte: texte }), reserveSl(id, reserve)]),
         creer('div', { classe: 'w-acc__carte-bas' }, [b])]);
-    c.addEventListener('click', function (ev) { if (!ev.target.closest('button')) {
+    bloquerCarteSl(c, b, id, reserve);
+    c.addEventListener('click', function (ev) { if (!ev.target.closest('button') && !b.disabled) {
         b.click();
     } });
     return c;
@@ -4476,9 +4536,9 @@ function rendreAccueilSl(zone) {
         var grille = creer('div', { classe: 'w-acc__cartes' });
         if (peutCreer()) {
             MODELES.forEach(function (m) {
-                grille.appendChild(carteAccueilSl(vignetteModeleSl(m), badgeSl('Modèle', 'purple-glycine'), m.nom, m.description, 'Utiliser ce modèle', function () { creerDepuisAccueilSl('modele', m.cle); }, 'sModele_' + m.cle));
+                grille.appendChild(carteAccueilSl(vignetteModeleSl(m), badgeSl('Modèle', 'purple-glycine'), m.nom, m.description, 'Utiliser ce modèle', function () { creerDepuisAccueilSl('modele', m.cle); }, 'sModele_' + m.cle, reserveCreationSl()));
             });
-            grille.appendChild(carteVideSl('sCreer', 'Une présentation vierge', 'Une présentation sans modèle, à compléter.', function () { creerDepuisAccueilSl('zero'); }));
+            grille.appendChild(carteVideSl('sCreer', 'Une présentation vierge', 'Une présentation sans modèle, à compléter.', function () { creerDepuisAccueilSl('zero'); }, reserveCreationSl()));
         }
         scene.appendChild(grille);
     }
@@ -6274,7 +6334,8 @@ async function creerPresentation() {
     catch (e) {
         masquerLoader();
         noterRefus(e);
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de créer une présentation dans ce document.' : 'La présentation n\'a pas été créée.', e);
+        etat.creationSignalee = true;
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de créer une présentation dans ce document.', 'La présentation n\'a pas été créée.', true), e);
     }
     finally {
         _creationEnCours = false;
@@ -7868,7 +7929,7 @@ async function creerPagesSpeciales(surFin) {
             await agir(vues.map(function (v) { return ['RemoveRecord', '_grist_Views', v]; })).catch(function (eA) { logSecurite('AVERTISSEMENT', 'Création de page non annulée', eA); });
         }
         noterRefus(e);
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de créer une page dans ce document.' : 'Les pages n\'ont pas été créées. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de créer une page dans ce document.', 'Les pages n\'ont pas été créées. Réessayez.', true), e);
     }
     if (surFin) {
         surFin();
@@ -7895,7 +7956,7 @@ async function supprimerPagesSpeciales(surFin) {
     catch (e) {
         masquerLoader();
         noterRefus(e);
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de supprimer ces pages.' : 'Les pages n\'ont pas été supprimées. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de supprimer ces pages.', 'Les pages n\'ont pas été supprimées. Réessayez.', true), e);
     }
     if (surFin) {
         surFin();
@@ -7953,7 +8014,12 @@ async function remplirPagesSpeciales(z) {
     if (!l.length) {
         zone.appendChild(creer('p', { classe: 'w-mention', texte: 'Créez une page « Projection » à montrer aux invités, et une page « Télécommande » à ouvrir sur votre téléphone. Vous ne risquez plus de partager vos notes ou vos outils.' }));
         if (peutEcrire()) {
-            zone.appendChild(creer('div', { classe: 'sd-pages__actions' }, [bouton(document.getElementById('sAtelier') ? 'Publier les pages' : 'Créer les pages', null, document.getElementById('sAtelier') ? 'send-plane-line' : 'add-line', function () { relayer(creerPagesSpeciales(refaire), 'Création des pages'); }, { id: 'aCreerPages' })]));
+            var resPages = reservePagesSl(!!document.getElementById('sAtelier'));
+            var btPages = bouton(document.getElementById('sAtelier') ? 'Publier les pages' : 'Créer les pages', null, document.getElementById('sAtelier') ? 'send-plane-line' : 'add-line', function () { relayer(creerPagesSpeciales(refaire), 'Création des pages'); }, { id: 'aCreerPages' });
+            btPages.setAttribute('aria-describedby', 'aCreerPagesReserve');
+            btPages.disabled = resPages.bloque;
+            zone.appendChild(creer('p', { classe: 'w-reserve', id: 'aCreerPagesReserve' }, [creer('span', { classe: 'fr-icon-lock-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), creer('span', { texte: resPages.texte })]));
+            zone.appendChild(creer('div', { classe: 'sd-pages__actions' }, [btPages]));
         }
         return;
     }
