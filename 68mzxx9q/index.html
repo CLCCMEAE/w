@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitCarte
-  Version : 1.2.11 - 10/12/2026
+  Version : 1.2.12 - 10/12/2026
   Description : carte des lieux d'une table, avec fiches, filtres et pages pour les utilisateurs.
 -->
 <head>
@@ -972,7 +972,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.11';
+var VERSION_WIDGET = '1.2.12';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -1865,11 +1865,17 @@ var ACTIONS_STRUCTURE = ['AddTable', 'AddEmptyTable', 'RemoveTable', 'RenameTabl
 function estActionStructure(a) {
     return Array.isArray(a) && (ACTIONS_STRUCTURE.indexOf(a[0]) !== -1 || (typeof a[1] === 'string' && a[1].indexOf('_grist_') === 0));
 }
+function estRefusStructure(e, actions) {
+    if (!estRefusDroits(e) || estRefusGeneral(e) || !Array.isArray(actions) || !actions.some(estActionStructure)) {
+        return false;
+    }
+    return actions.every(estActionStructure) || /structure|schema/i.test(String((e && (e.message || e)) || ''));
+}
 function texteRefus(e, texteDroits, texteAutre, structure) {
     if (!estRefusDroits(e) && !estRefusGeneral(e)) {
         return texteAutre;
     }
-    return structure && !estRefusGeneral(e) ? texteDroits + ' Demandez à un propriétaire du document.' : texteDroits;
+    return structure && e && e.refusStructure && !estRefusGeneral(e) ? texteDroits + ' Demandez à un propriétaire du document.' : texteDroits;
 }
 function reserveModeleCa() {
     return { texte: 'Réservé aux propriétaires : ce modèle crée une table de données dans le document.', bloque: !!etat.refusStructure };
@@ -1880,8 +1886,8 @@ function reserveBiblioCa() {
 function reserveCoordonneesCa() {
     return { texte: 'Réservé aux propriétaires : cette carte ajoute les colonnes LATITUDE et LONGITUDE à la table.', bloque: !!etat.refusStructure };
 }
-function reservePageCa() {
-    return { texte: 'Réservé aux propriétaires : publier crée une page dans le document.', bloque: !!etat.refusStructure };
+function reservePageCa(avecSuppression) {
+    return { texte: avecSuppression ? 'Réservé aux propriétaires : publier ou supprimer une page modifie la structure du document.' : 'Réservé aux propriétaires : publier crée une page dans le document.', bloque: !!etat.refusStructure };
 }
 function reserveCa(id, reserve) {
     if (!reserve) {
@@ -1915,15 +1921,26 @@ function bloquerCarteCa(c, b, id, reserve) {
     }
 }
 function griserReservesCa() {
+    var actif = document.activeElement;
+    var refuge = null;
     document.querySelectorAll('.w-acc__reserve, .w-reserve').forEach(function (n) {
         if (n.id) {
-            document.querySelectorAll('[aria-describedby="' + n.id + '"]').forEach(function (b) { b.disabled = true; });
+            document.querySelectorAll('[aria-describedby="' + n.id + '"]').forEach(function (b) {
+                if (b === actif) {
+                    refuge = n;
+                }
+                b.disabled = true;
+            });
         }
         var carte = n.closest('.w-acc__carte');
         if (carte) {
             carte.classList.add('w-acc__carte--bloquee');
         }
     });
+    if (refuge) {
+        refuge.setAttribute('tabindex', '-1');
+        refuge.focus();
+    }
 }
 function enParametrage() {
     return (etat.vue === 'assistant' || etat.vue === 'carte') && !!etat.brouillon && etat.brouillon.mode === 'personnalisation';
@@ -1937,10 +1954,15 @@ async function agir(actions) {
         logSecurite('AVERTISSEMENT', 'Écriture refusée : accès complet non accordé au widget (niveau : ' + etat.niveauAcces + ')');
         throw new Error('Accès complet non accordé au widget : not allowed');
     }
+    etat.dernierRefusStructure = false;
     try {
         return await gristAvecTimeout(grist.docApi.applyUserActions(actions), DELAI_API_MS);
     }
     catch (e) {
+        etat.dernierRefusStructure = estRefusStructure(e, actions);
+        if (etat.dernierRefusStructure && e && typeof e === 'object') {
+            e.refusStructure = true;
+        }
         if (estRefusGeneral(e)) {
             etat.ecritureRefusee = true;
             if (etat.peutModifier && !enParametrage()) {
@@ -1949,7 +1971,7 @@ async function agir(actions) {
                 logSecurite('INFO', 'Écriture refusée : passage en lecture seule', e);
             }
         }
-        else if (estRefusDroits(e) && actions.some(estActionStructure)) {
+        else if (etat.dernierRefusStructure) {
             etat.refusStructure = true;
             logSecurite('INFO', 'Modification de structure refusée', e);
             griserReservesCa();
@@ -3497,6 +3519,9 @@ async function fixerCarte(cle) {
         }
         catch (eO) {
             etat.badge = ancien;
+            if (eO && typeof eO === 'object' && estRefusDroits(eO) && !estRefusGeneral(eO)) {
+                eO.refusStructure = true;
+            }
             if (ligne) {
                 await agir([['RemoveRecord', etat.biblio, ligne]]).catch(function (eR) { logSecurite('AVERTISSEMENT', 'Réglage de page non retiré après échec', eR); });
             }
@@ -9919,12 +9944,29 @@ function choixTableCa() {
     var tables = tablesProposees();
     var sel = liste('cChoixTable', tables.map(function (t) { return { valeur: t, libelle: libelleTable(t) }; }), tables[0]);
     var ok = bouton('Créer la carte', null, 'arrow-right-line', function () { creerDepuisAccueilCa('donnees', sel.value); }, { id: 'cChoixTableOk', iconeDroite: true });
+    var zoneMention = creer('div', {});
+    var majMention = function () {
+        vider(zoneMention);
+        var r = sel.value ? (reserveBiblioCa() || (proposerColonnes(sel.value).colLat ? null : reserveCoordonneesCa())) : null;
+        if (r) {
+            zoneMention.appendChild(mentionReserveCa('cChoixTableReserve', r));
+            ok.setAttribute('aria-describedby', 'cChoixTableReserve');
+            ok.disabled = r.bloque;
+        }
+        else {
+            zoneMention.appendChild(creer('p', { classe: 'w-mention', texte: 'Si la table n\'a pas de colonnes de latitude et de longitude, le widget les y ajoute.' }));
+            ok.removeAttribute('aria-describedby');
+            ok.disabled = false;
+        }
+    };
+    sel.addEventListener('change', majMention);
+    majMention();
     var annuler = bouton('Annuler', 'tertiaire', null, function () { etat.choixTableCa = false; afficherVue('accueil', true); var f = document.getElementById('cDonnees'); if (f) {
         f.focus();
     } }, { id: 'cChoixTableAnnuler' });
     return creer('div', { classe: 'w-section w-choix-table-ca' }, [
         creer('div', { classe: 'fr-select-group fr-mb-0' }, [creer('label', { classe: 'fr-label', attrs: { 'for': 'cChoixTable' }, texte: 'Table des lieux' }), sel]),
-        creer('p', { classe: 'w-mention', texte: 'Si la table n\'a pas de colonnes de latitude et de longitude, le widget les y ajoute.' }),
+        zoneMention,
         creer('div', { classe: 'w-choix-table-ca__bas' }, [annuler, ok])]);
 }
 function badgeStatutCa(cle, long) {
@@ -10389,7 +10431,7 @@ async function chargerTout() {
 }
 async function migrerCaseAfficher() {
     var c = etat.config;
-    if (!c || c.mode !== 'vierge' || c.colAfficher || !etat.peutParametrer || !etat.peutModifier) {
+    if (!c || c.mode !== 'vierge' || c.colAfficher || !etat.peutParametrer || !etat.peutModifier || etat.refusStructure) {
         return;
     }
     try {
@@ -11502,13 +11544,13 @@ function sectionsPages(seule) {
             creer('div', { classe: 'w-pages-liste__texte' }, [creer('span', { classe: 'w-pages-liste__nom', texte: nom }), creer('span', { classe: 'w-mention', texte: resumePage(x) })]),
             boutonIcone('Modifier « ' + nom + ' »', 'edit-line', function () { editerPage(x, false); }, { variante: 'discret', id: 'aPageModif' + k }),
             boutonIcone('Dupliquer « ' + nom + ' »', 'file-add-line', function () { editerPage(x, true); }, { variante: 'discret', id: 'aPageDupl' + k }),
-            boutonIcone('Supprimer « ' + nom + ' »', 'delete-line', function () { return supprimerPageConsultation(x); }, { variante: 'discret', id: 'aPageSuppr' + k })
+            appliquerReserveCa(boutonIcone('Supprimer « ' + nom + ' »', 'delete-line', function () { return supprimerPageConsultation(x); }, { variante: 'discret', id: 'aPageSuppr' + k }), reservePageCa(true), 'aPageReserve')
         ]));
     });
     var consult = sectionPage('aSecConsult', '4. Page des utilisateurs', [
         creer('p', { classe: 'w-texte' }, [etat.panneauCa ? 'Une page qui montre cette carte aux utilisateurs, sans les paramétrages. ' : 'Les pages qui montrent cette carte seule, sans paramétrages, avec les filtres choisis. ', ic.bouton]), ic.panneau,
         liste.childNodes.length ? liste : (etat.panneauCa ? null : creer('p', { classe: 'w-mention', texte: 'Cette carte n\'est montrée sur aucune page du document.' })),
-        mentionReserveCa('aPageReserve', reservePageCa())
+        mentionReserveCa('aPageReserve', reservePageCa(liste.childNodes.length > 0))
     ], appliquerReserveCa(etat.panneauCa && !liste.childNodes.length ? bouton('Publier la page', null, 'send-plane-line', function () { editerPage(null, false); }, { id: 'aPageConsultation' }) : bouton('Publier sur une nouvelle page', 'secondaire', 'layout-grid-line', function () { editerPage(null, false); }, { petit: true, id: 'aPageConsultation' }), reservePageCa(), 'aPageReserve'));
     return [admin, consult];
 }
