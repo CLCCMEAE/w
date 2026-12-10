@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitKanban
-  Version : 1.3.2 - 07/12/2026
+  Version : 1.3.3 - 10/12/2026
   Description : tableaux Kanban de suivi, cartes et fiches tirées d'une table.
 -->
 <head>
@@ -790,6 +790,9 @@
     .fr-badge.w-badge-brouillon { background-color: var(--background-contrast-grey); color: var(--text-default-grey); }
     .w-choix-table-kb { max-width: 32rem; margin-top: 1.25rem; }
     .w-choix-table-kb__bas { display: flex; justify-content: flex-end; gap: .5rem; }
+    .w-acc__reserve { display: flex; align-items: flex-start; gap: .25rem; font-size: .75rem; color: var(--text-default-warning); }
+    .w-acc__carte--bloquee, .w-acc__carte--bloquee:hover { cursor: default; background: var(--background-disabled-grey); color: var(--text-disabled-grey); }
+    .w-acc__carte--bloquee .w-acc__carte-nom { color: var(--text-disabled-grey); }
     .w-atelier .w-section--seule { border: 0; padding: 0; background: none; box-shadow: none; color: inherit; }
     .w-atelier .w-section--seule > .w-champ-aide:first-child { border-bottom: 0; padding-bottom: 0; }
 </style>
@@ -847,7 +850,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.3.2';
+var VERSION_WIDGET = '1.3.3';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -5658,14 +5661,31 @@ function vignetteColonnesKb(noms) {
         return creer('span', { classe: 'w-acc__vig-col' }, [creer('span', { texte: n })].concat([0, 1, 2].slice(0, 3 - (i % 3)).map(function () { return creer('i'); })));
     }));
 }
-function carteAccueilKb(vig, etiquette, nom, desc, libelle, action, id) {
+function reserveKb(id, reserve) {
+    if (!reserve) {
+        return null;
+    }
+    return creer('span', { classe: 'w-acc__reserve', id: id + '_reserve' }, [creer('span', { classe: 'fr-icon-lock-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), creer('span', { texte: reserve.texte })]);
+}
+function bloquerCarteKb(c, b, id, reserve) {
+    if (!reserve) {
+        return;
+    }
+    b.setAttribute('aria-describedby', id + '_reserve');
+    if (reserve.bloque) {
+        c.classList.add('w-acc__carte--bloquee');
+        b.disabled = true;
+    }
+}
+function carteAccueilKb(vig, etiquette, nom, desc, libelle, action, id, reserve) {
     etiquette.classList.add('w-acc__suggestion');
     vig.appendChild(etiquette);
     var b = bouton(libelle, 'secondaire', 'arrow-right-line', action, { petit: true, id: id, iconeDroite: true });
     var c = creer('div', { classe: 'w-acc__carte' }, [vig,
-        creer('div', { classe: 'w-acc__carte-texte' }, [creer('span', { classe: 'w-acc__carte-nom', texte: nom }), desc ? creer('span', { classe: 'w-mention', texte: desc }) : null]),
+        creer('div', { classe: 'w-acc__carte-texte' }, [creer('span', { classe: 'w-acc__carte-nom', texte: nom }), desc ? creer('span', { classe: 'w-mention', texte: desc }) : null, reserveKb(id, reserve)]),
         creer('div', { classe: 'w-acc__carte-bas' }, [b])]);
-    c.addEventListener('click', function (ev) { if (!ev.target.closest('button')) {
+    bloquerCarteKb(c, b, id, reserve);
+    c.addEventListener('click', function (ev) { if (!ev.target.closest('button') && !b.disabled) {
         b.click();
     } });
     return c;
@@ -5682,16 +5702,35 @@ function badgeStatutKb(t, long) {
     var n = pagesDuTableau(t.cle).length;
     return creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon ' + (n ? 'fr-badge--success' : 'w-badge-brouillon'), texte: n ? (long ? 'Partagé · ' + n + (n > 1 ? ' pages' : ' page') : 'Partagé') : 'Personnel' });
 }
-function carteVideKb(id, titre, texte, action) {
+function carteVideKb(id, titre, texte, action, reserve) {
     var b = bouton('Commencer', null, 'arrow-right-line', action, { petit: true, id: id, iconeDroite: true });
     var c = creer('div', { classe: 'w-acc__carte w-acc__carte--vide' }, [
         creer('span', { classe: 'w-acc__vig w-acc__vig--vide', attrs: { 'aria-hidden': 'true' } }, [creer('span', { classe: 'fr-icon-add-line' })]),
-        creer('div', { classe: 'w-acc__carte-texte' }, [creer('span', { classe: 'w-acc__carte-nom', texte: titre }), creer('span', { classe: 'w-mention', texte: texte })]),
+        creer('div', { classe: 'w-acc__carte-texte' }, [creer('span', { classe: 'w-acc__carte-nom', texte: titre }), creer('span', { classe: 'w-mention', texte: texte }), reserveKb(id, reserve)]),
         creer('div', { classe: 'w-acc__carte-bas' }, [b])]);
-    c.addEventListener('click', function (ev) { if (!ev.target.closest('button')) {
+    bloquerCarteKb(c, b, id, reserve);
+    c.addEventListener('click', function (ev) { if (!ev.target.closest('button') && !b.disabled) {
         b.click();
     } });
     return c;
+}
+function bibliothequeManquanteKb() {
+    return !trouverCentrale() && !trouverAncienne();
+}
+function reserveBrancherKb() {
+    if (!bibliothequeManquanteKb()) {
+        return null;
+    }
+    return { texte: 'Réservé aux propriétaires : le premier Kanban du document crée la table de ses réglages.', bloque: !!etat.refusStructure };
+}
+function reserveModeleKb() {
+    return { texte: 'Réservé aux propriétaires : ce Kanban crée ou complète une table du document.', bloque: !!etat.refusStructure };
+}
+function noterRefusCreationKb(e) {
+    etat.creationSignalee = true;
+    if (estRefusDroits(e) && !estRefusGeneral(e)) {
+        etat.refusStructure = true;
+    }
 }
 var RUBRIQUES_KB = ['mes', 'donnees', 'modeles', 'fichier', 'droits'];
 function rendreAccueilKb(zone) {
@@ -5793,9 +5832,10 @@ function rendreAccueilKb(zone) {
                 grilleD.appendChild(carteAccueilKb(vig, creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon fr-badge--info', texte: 'Suggestion' }), sg.nom, reperes.join(', '), 'Utiliser cette suggestion', function () {
                     a.suggestion = sg.nom;
                     relayer(brancherDirectKb(a), 'Création du Kanban');
-                }, 'kSuggestion' + i));
+                }, 'kSuggestion' + i, reserveBrancherKb()));
             });
             grilleD.appendChild(carteVideKb('kDonnees', 'Choisir une table moi-même', 'Vous choisissez la table et la colonne qui donne les étapes.', function () {
+                etat.choixTableSel = null;
                 etat.choixTableKb = true;
                 afficherVue('accueil', true);
                 var f = document.getElementById('kChoixTable');
@@ -5813,9 +5853,9 @@ function rendreAccueilKb(zone) {
         var grille = creer('div', { classe: 'w-acc__cartes' });
         MODELES.forEach(function (m) {
             grille.appendChild(carteAccueilKb(vignetteColonnesKb(m.etapes), creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon fr-badge--purple-glycine', texte: 'Modèle' }),
-                m.nom, m.description, 'Utiliser ce modèle', function () { relayer(creerModeleKb(m), 'Création du Kanban'); }, 'kModele_' + m.id));
+                m.nom, m.description, 'Utiliser ce modèle', function () { relayer(creerModeleKb(m), 'Création du Kanban'); }, 'kModele_' + m.id, reserveModeleKb()));
         });
-        grille.appendChild(carteVideKb('kCreer', 'Une table vide', 'Le titre des cartes et trois étapes, à modifier ensuite.', function () { relayer(creerModeleKb(null), 'Création du Kanban'); }));
+        grille.appendChild(carteVideKb('kCreer', 'Une table vide', 'Le titre des cartes et trois étapes, à modifier ensuite.', function () { relayer(creerModeleKb(null), 'Création du Kanban'); }, reserveModeleKb()));
         scene.appendChild(grille);
     }
     zone.appendChild(creer('div', { classe: 'w-acc' }, [menu, scene]));
@@ -5836,7 +5876,9 @@ function echecCreationKb(raison) {
     etat.assistant = null;
     etat.surAccueil = true;
     afficherVue('accueil');
-    afficherErreur('Le Kanban n\'a pas été créé : ' + raison);
+    if (raison && !etat.creationSignalee) {
+        afficherErreur('Le Kanban n\'a pas été créé : ' + raison);
+    }
 }
 async function creerModeleKb(m) {
     if (!etat.peutParametrer) {
@@ -5854,9 +5896,10 @@ async function creerModeleKb(m) {
             return;
         }
     }
+    etat.creationSignalee = false;
     await creerDepuisBrouillon();
     if (etat.brouillon === b) {
-        echecCreationKb('vérifiez vos droits sur le document.');
+        echecCreationKb('réessayez dans un instant.');
     }
 }
 async function brancherDirectKb(a) {
@@ -5881,36 +5924,112 @@ async function brancherDirectKb(a) {
         a.triCol = a.colTitre;
     }
     etat.assistant = a;
+    etat.creationSignalee = false;
     await executerBranchement();
     if (etat.assistant === a) {
-        echecCreationKb('vérifiez vos droits sur le document.');
+        echecCreationKb('réessayez dans un instant.');
     }
+}
+function preparerChoixTableKb(tid) {
+    var a = nouvelAssistantBranchement(tid);
+    proposerAssociations(a);
+    if (!a.colEtape) {
+        var pe = colonnesEtapePossibles(tid).filter(function (c) { return c.colId !== a.colTitre; })[0];
+        a.colEtape = pe ? pe.colId : null;
+    }
+    if (!a.colTitre) {
+        var pt = colonnesTitrePossibles(tid).filter(function (c) { return c.colId !== a.colEtape; })[0];
+        a.colTitre = pt ? pt.colId : null;
+    }
+    return { table: tid, colEtape: a.colEtape || '', colTitre: a.colTitre || '' };
+}
+function redessinerChoixTableKb(focusId) {
+    afficherVue('accueil', true);
+    var f = document.getElementById(focusId);
+    if (f) {
+        f.focus();
+    }
+}
+function apercuChoixTableKb(s) {
+    var p = creer('p', { classe: 'w-mention', id: 'kChoixApercu', attrs: { 'aria-live': 'polite' } });
+    var colE = s.colEtape ? infoColonne(s.table, s.colEtape) : null;
+    if (!colE) {
+        return p;
+    }
+    if (colE.type === 'Choice') {
+        var choix = choixDe(colE);
+        p.textContent = choix.length ? 'Colonnes du Kanban : ' + choix.join(', ') : 'Cette liste de choix n\'a pas encore de valeurs : vous ajouterez les colonnes du Kanban dans ses paramétrages.';
+    }
+    else if (colE.type.indexOf('Ref:') === 0) {
+        p.textContent = 'Colonnes du Kanban : une par ligne de la table ' + libelleTable(tableCibleRef(colE.type));
+        relayer(chargerRef(tableCibleRef(colE.type), colAffichageRef(colE)).then(function (r) {
+            var noms = r.ids.map(function (id) { return r.libelles[id]; }).filter(Boolean);
+            if (noms.length) {
+                p.textContent = 'Colonnes du Kanban : ' + noms.join(', ');
+            }
+        }), 'Aperçu des colonnes du Kanban');
+    }
+    else {
+        p.textContent = 'Colonnes du Kanban : une par valeur saisie dans « ' + colE.label + ' ».';
+    }
+    return p;
 }
 function choixTableKb() {
     var tables = tablesBranchables().filter(function (t) { return !tableauDeTable(t); });
     if (!tables.length) {
         return creer('p', { classe: 'w-mention fr-mt-2w', texte: 'Toutes vos tables ont déjà leur Kanban.' });
     }
-    var sel = liste('kChoixTable', tables.map(function (t) { return { valeur: t, libelle: libelleTable(t) }; }), tables[0]);
+    var s = etat.choixTableSel;
+    if (!s || tables.indexOf(s.table) === -1) {
+        s = etat.choixTableSel = preparerChoixTableKb(tables[0]);
+    }
+    var sel = liste('kChoixTable', tables.map(function (t) { return { valeur: t, libelle: libelleTable(t) }; }), s.table);
+    sel.addEventListener('change', function () {
+        etat.choixTableSel = preparerChoixTableKb(sel.value);
+        redessinerChoixTableKb('kChoixTable');
+    });
+    var etapes = colonnesEtapePossibles(s.table);
+    var selE = liste('kChoixEtape', etapes.map(function (c) { return { valeur: c.colId, libelle: c.label }; }), s.colEtape, { vide: 'Choisissez une colonne' });
+    selE.addEventListener('change', function () {
+        s.colEtape = selE.value;
+        redessinerChoixTableKb('kChoixEtape');
+    });
+    var titres = colonnesTitrePossibles(s.table);
+    var selT = liste('kChoixTitre', titres.map(function (c) { return { valeur: c.colId, libelle: c.label + (c.formule ? ' (calculée, non modifiable)' : '') }; }), s.colTitre, { vide: 'Choisissez une colonne' });
+    selT.addEventListener('change', function () { s.colTitre = selT.value; });
+    var reserve = reserveBrancherKb();
     var ok = bouton('Créer le Kanban', null, 'arrow-right-line', function () {
-        var a = nouvelAssistantBranchement(sel.value);
+        if (!s.colEtape) {
+            marquerInvalide('kChoixEtape', 'Choisissez la colonne qui donne les étapes.');
+            return;
+        }
+        if (!s.colTitre) {
+            marquerInvalide('kChoixTitre', 'Choisissez la colonne du titre des cartes.');
+            return;
+        }
+        if (s.colEtape === s.colTitre) {
+            marquerInvalide('kChoixTitre', 'Le titre des cartes et les étapes doivent venir de deux colonnes différentes.');
+            return;
+        }
+        var a = nouvelAssistantBranchement(s.table);
+        a.colEtape = s.colEtape;
+        a.colTitre = s.colTitre;
         proposerAssociations(a);
-        if (!a.colEtape) {
-            var pe = colonnesEtapePossibles(a.table).filter(function (c) { return c.colId !== a.colTitre; })[0];
-            a.colEtape = pe ? pe.colId : null;
-        }
-        if (!a.colTitre) {
-            var pt = colonnesTitrePossibles(a.table).filter(function (c) { return c.colId !== a.colEtape; })[0];
-            a.colTitre = pt ? pt.colId : null;
-        }
         relayer(brancherDirectKb(a), 'Création du Kanban');
-    }, { id: 'kChoixTableOk', iconeDroite: true });
+    }, { id: 'kChoixTableOk', iconeDroite: true, desactive: !!(reserve && reserve.bloque) });
     var annuler = bouton('Annuler', 'tertiaire', null, function () { etat.choixTableKb = false; afficherVue('accueil', true); var f = document.getElementById('kDonnees'); if (f) {
         f.focus();
     } }, { id: 'kChoixTableAnnuler' });
+    if (reserve) {
+        ok.setAttribute('aria-describedby', 'kChoixTable_reserve');
+    }
     return creer('div', { classe: 'w-section w-choix-table-kb' }, [
-        creer('div', { classe: 'fr-select-group fr-mb-0' }, [creer('label', { classe: 'fr-label', attrs: { 'for': 'kChoixTable' }, texte: 'Table des cartes' }), sel]),
-        creer('p', { classe: 'w-mention', texte: 'Le widget reconnaît la colonne des étapes et celle du titre des cartes.' }),
+        creer('div', { classe: 'fr-select-group' }, [creer('label', { classe: 'fr-label', attrs: { 'for': 'kChoixTable' }, texte: 'Table des cartes' }), sel]),
+        creer('div', { classe: 'fr-select-group' }, [creer('label', { classe: 'fr-label', attrs: { 'for': 'kChoixEtape' }, texte: 'Colonne qui donne les étapes' }), selE]),
+        etapes.length ? null : alerte('info', null, 'Aucune colonne de cette table ne peut donner les étapes : il faut une liste de choix, une référence ou un texte, qui ne soit pas calculé.'),
+        apercuChoixTableKb(s),
+        creer('div', { classe: 'fr-select-group fr-mb-0' }, [creer('label', { classe: 'fr-label', attrs: { 'for': 'kChoixTitre' }, texte: 'Colonne du titre des cartes' }), selT]),
+        reserveKb('kChoixTable', reserve),
         creer('div', { classe: 'w-choix-table-kb__bas' }, [annuler, ok])]);
 }
 function ouvrirNouveauKanban() {
@@ -6512,10 +6631,142 @@ async function supprimerColonneParametrage(x) {
                 redessinerEtape('kAjoutCol');
             })] });
 }
+function choixColonneEtapesKb() {
+    var c = etat.config;
+    var possibles = colonnesEtapePossibles(c.tableCartes).filter(function (x) { return x.colId !== c.colTitre; });
+    if (!possibles.some(function (x) { return x.colId === c.colEtape; })) {
+        var actuelle = colonneCartes(c.colEtape);
+        if (actuelle) {
+            possibles.unshift(actuelle);
+        }
+    }
+    var sel = liste('kColEtapeSource', possibles.map(function (x) { return { valeur: x.colId, libelle: x.label }; }), c.colEtape);
+    sel.addEventListener('change', function () {
+        var v = sel.value;
+        if (!v || v === etat.config.colEtape) {
+            return;
+        }
+        relayer(changerColonneEtapesKb(v), 'Changement de la colonne des étapes');
+    });
+    return groupeChamp('Colonne de la table qui donne les étapes', sel, 'Les colonnes du Kanban viennent des valeurs de cette colonne de la table ' + libelleTable(c.tableCartes) + '.');
+}
+async function changerColonneEtapesKb(colId) {
+    var b = etat.brouillon;
+    var c = etat.config;
+    var colN = colonneCartes(colId);
+    var colA = colonneCartes(c.colEtape);
+    if (!b || b.mode !== 'personnalisation' || c.mode === 'creation' || !colN) {
+        return;
+    }
+    var ok = await confirmerAction('Changer la colonne qui donne les étapes',
+        'Les colonnes du Kanban viendront de « ' + colN.label + ' »' + (colA ? ' au lieu de « ' + colA.label + ' »' : '') + '. Les cartes ne sont pas modifiées dans la table : chacune se range dans la colonne qui correspond à sa valeur de « ' + colN.label + ' ».', 'Changer');
+    if (!ok) {
+        redessinerEtape('kColEtapeSource');
+        return;
+    }
+    if (!(await enregistrerMaintenant())) {
+        afficherErreur('Les paramétrages en cours n\'ont pas pu être enregistrés : la colonne qui donne les étapes n\'a pas été changée.');
+        redessinerEtape('kColEtapeSource');
+        return;
+    }
+    afficherLoader('Changement des colonnes du Kanban…');
+    try {
+        var cfg = copieJson(etat.config);
+        var cible = tableCibleRef(colN.type);
+        cfg.colEtape = colId;
+        cfg.sourceEtapes = colN.type === 'Choice' ? { type: 'choice' } : (cible ? { type: 'ref', table: cible, colAffichage: colAffichageRef(colN), colOrdre: colonneOrdreExistante(cible) } : { type: 'text' });
+        cfg.champs = (cfg.champs || []).filter(function (ch) { return ch && ch.col !== colId; });
+        if (Array.isArray(cfg.ordreFiche)) {
+            cfg.ordreFiche = cfg.ordreFiche.filter(function (x) { return x !== colId; });
+        }
+        cfg.filtres = (cfg.filtres || []).filter(function (x) { return x !== colId; });
+        ['colEcheance', 'colResponsable', 'couverture', 'couleur'].forEach(function (k) { if (cfg[k] === colId) {
+            cfg[k] = null;
+        } });
+        if (cfg.courriel && cfg.courriel.dest === colId) {
+            cfg.courriel.dest = null;
+        }
+        cfg.colonneArchive = null;
+        await ecrireConfig(cfg);
+        await chargerMeta();
+        verifierConfig();
+        if (etat.config.historique) {
+            await assurerHistorique(etat.config);
+        }
+        await chargerDonnees();
+        await lireTableaux();
+        var nb = brouillonDepuisConfig();
+        nb.etape = b.etape;
+        etat.brouillon = nb;
+        masquerLoader();
+        redessinerEtape('kColEtapeSource');
+        afficherSucces('Les colonnes du Kanban viennent maintenant de « ' + colN.label + ' ».');
+    }
+    catch (e) {
+        masquerLoader();
+        afficherErreur(messageRefus(e, 'La colonne qui donne les étapes n\'a pas été changée.'), e);
+        redessinerEtape('kColEtapeSource');
+    }
+}
+async function activerClassementMainKb() {
+    var b = etat.brouillon;
+    var c = etat.config;
+    if (!b || b.mode !== 'personnalisation' || c.mode === 'creation' || c.colOrdreCartes) {
+        return;
+    }
+    if (!(await enregistrerMaintenant())) {
+        afficherErreur('Les paramétrages en cours n\'ont pas pu être enregistrés : le classement à la main n\'a pas été activé.');
+        return;
+    }
+    afficherLoader('Activation du classement à la main…');
+    try {
+        await chargerMeta();
+        var col = colonneOrdreExistante(c.tableCartes);
+        var creee = false;
+        if (!col) {
+            col = await ajouterColonne(c.tableCartes, nomColonneOrdreLibre(c.tableCartes), 'Numeric', null);
+            creee = true;
+        }
+        if (creee) {
+            var ids = [];
+            var vals = [];
+            etat.etapes.forEach(function (e) { cartesDeEtape(e.cle).forEach(function (x, i) {
+                ids.push(x.id);
+                vals.push(i + 1);
+            }); });
+            if (ids.length) {
+                var m = {};
+                m[col] = vals;
+                await agir([['BulkUpdateRecord', c.tableCartes, ids, m]]);
+            }
+        }
+        var cfg = copieJson(etat.config);
+        cfg.colOrdreCartes = col;
+        cfg.tri = null;
+        await ecrireConfig(cfg);
+        await chargerMeta();
+        verifierConfig();
+        await chargerDonnees();
+        await lireTableaux();
+        var nb = brouillonDepuisConfig();
+        nb.etape = b.etape;
+        etat.brouillon = nb;
+        masquerLoader();
+        redessinerEtape(null);
+        afficherSucces('Les cartes se classent maintenant à la main : faites-les glisser à la place voulue dans leur colonne.');
+    }
+    catch (e) {
+        masquerLoader();
+        afficherErreur(messageRefus(e, 'Le classement à la main n\'a pas été activé.', true), e);
+    }
+}
 function etapeColonnes() {
     var b = etat.brouillon;
     var perso = b.mode === 'personnalisation';
     var principal = [];
+    if (perso && b.source === 'branche' && etat.config && etat.config.mode !== 'creation') {
+        principal.push(choixColonneEtapesKb());
+    }
     if (!b.colonnesModifiables) {
         principal.push(alerte('info', null, b.source === 'branche' && etat.config.sourceEtapes.type === 'text'
             ? 'Les colonnes viennent des valeurs saisies dans votre table : leurs noms ne se modifient pas ici.'
@@ -7097,6 +7348,11 @@ function etapeCarte() {
         selTri.addEventListener('change', function () { b.tri.col = selTri.value; majAttente(); });
         selSens.addEventListener('change', function () { b.tri.sens = selSens.value; majAttente(); });
         options.push(optionListe('kTri', 'Ranger les cartes par', 'Ordre des cartes dans chaque colonne, pour tout le monde. Chaque agent peut aussi trier pour lui-même depuis le panneau du Kanban.', selTri), groupeChamp('Sens', selSens));
+        if (b.mode === 'personnalisation' && b.source === 'branche' && c.mode !== 'creation') {
+            options.push(creer('div', { classe: 'w-opt' }, [
+                creer('p', { classe: 'w-mention', texte: 'Pour ranger les cartes à la main dans chaque colonne, le widget ajoute une colonne ORDRE à la table ' + libelleTable(c.tableCartes) + ' : réservé aux propriétaires.' }),
+                bouton('Classer les cartes à la main', 'secondaire', 'drag-move-2-line', activerClassementMainKb, { petit: true, id: 'kClassementMain' })]));
+        }
     }
     return ecranColonnes([
         { titre: 'Informations sur la carte', id: 'kAideCarte', aide: 'Ce que l\'on voit d\'un coup d\'œil. Cochez les informations à afficher et rangez-les dans l\'ordre voulu, par leur poignée ou avec les flèches.',
@@ -7487,6 +7743,7 @@ async function creerDepuisBrouillon() {
     }
     catch (e) {
         masquerLoader();
+        noterRefusCreationKb(e);
         afficherErreur(messageRefus(e, 'La création du Kanban n\'a pas abouti. Rien n\'a été supprimé : vous pouvez réessayer.', true), e);
     }
 }
@@ -7748,6 +8005,7 @@ var AIDE = {
                 'L\'étiquette Personnel ou Partagé, à côté du nom du Kanban, ouvre cette étape.'
             ] },
         'Les colonnes': { titre: 'les étapes du travail, de gauche à droite.', points: [
+                'Pour un Kanban branché sur une table, « Colonne de la table qui donne les étapes » choisit la colonne de la table dont les valeurs font les colonnes du Kanban : les données de la table ne bougent pas.',
                 'Renommez une colonne directement dans la liste ; changez l\'ordre par la poignée ou avec les flèches.',
                 '« Ajouter une colonne », ici ou à droite du Kanban, ajoute une étape à la fin.',
                 'Supprimer une colonne qui contient des cartes demande où les déplacer.',
@@ -7867,23 +8125,30 @@ function nouvelAssistantBranchement(table) {
     return { mode: 'branchement', etape: 1, table: table, colEtape: null, colTitre: null, champs: {}, ordre: 'manuel', triCol: '', triSens: 'asc',
         colEcheance: '', colResponsable: '', apercuEtapes: null };
 }
+function colonnesEtapeSuggerees(tid) {
+    return colonnesEtapePossibles(tid).filter(function (c) {
+        return (evoqueRole(c, 'etape') ? 2 : 0) + (c.type === 'Choice' ? 1.5 : (c.type.indexOf('Ref:') === 0 ? 1 : 0)) >= 1;
+    });
+}
 function suggestionsDeDonnees() {
     var res = [];
     tablesBranchables().forEach(function (tid) {
         if (tableauDeTable(tid)) {
             return;
         }
-        var a = nouvelAssistantBranchement(tid);
-        proposerAssociations(a);
-        if (!a.colEtape || !a.colTitre) {
-            return;
-        }
-        var colE = infoColonne(tid, a.colEtape);
-        var score = (colE.type === 'Choice' ? 3 : (colE.type.indexOf('Ref:') === 0 ? 2 : 0)) + (evoqueRole(colE, 'etape') ? 2 : 0)
-            + (a.colEcheance ? 1 : 0) + (a.colResponsable ? 1 : 0);
-        res.push({ a: a, score: score, colE: colE, nom: libelleTable(tid) + ' par ' + colE.label });
+        colonnesEtapeSuggerees(tid).forEach(function (colE) {
+            var a = nouvelAssistantBranchement(tid);
+            a.colEtape = colE.colId;
+            proposerAssociations(a);
+            if (!a.colTitre) {
+                return;
+            }
+            var score = (colE.type === 'Choice' ? 3 : (colE.type.indexOf('Ref:') === 0 ? 2 : 0)) + (evoqueRole(colE, 'etape') ? 2 : 0)
+                + (a.colEcheance ? 1 : 0) + (a.colResponsable ? 1 : 0);
+            res.push({ a: a, score: score, colE: colE, nom: libelleTable(tid) + ' par ' + colE.label });
+        });
     });
-    return res.sort(function (x, y) { return y.score - x.score; }).slice(0, 6);
+    return res.sort(function (x, y) { return y.score - x.score; }).slice(0, 9);
 }
 function tableauDeTable(tid) {
     for (var i = 0; i < etat.tableaux.length; i++) {
@@ -8090,10 +8355,25 @@ async function executerBranchement() {
     try {
         await chargerMeta();
         var colOrdre = null;
+        var replie = false;
         if (a.ordre === 'manuel') {
             colOrdre = colonneOrdreExistante(a.table);
             if (!colOrdre) {
-                colOrdre = await ajouterColonne(a.table, nomColonneOrdreLibre(a.table), 'Numeric', null);
+                try {
+                    colOrdre = await ajouterColonne(a.table, nomColonneOrdreLibre(a.table), 'Numeric', null);
+                }
+                catch (eOrdre) {
+                    if (estRefusGeneral(eOrdre)) {
+                        throw eOrdre;
+                    }
+                    logSecurite('INFO', 'Colonne ORDRE non ajoutée : Kanban créé en tri automatique', eOrdre);
+                    colOrdre = null;
+                    replie = true;
+                    a.ordre = 'auto';
+                    a.triCol = a.colEcheance || a.colTitre;
+                    a.triSens = 'asc';
+                    await chargerMeta();
+                }
             }
         }
         var colE = infoColonne(a.table, a.colEtape);
@@ -8112,10 +8392,12 @@ async function executerBranchement() {
         etat.assistant = null;
         await chargerTout();
         masquerLoader();
-        afficherSucces('Votre Kanban « ' + (etat.config.nom || '') + ' » est prêt : il affiche la table ' + libelleTable(etat.config.tableCartes) + '.');
+        afficherSucces('Votre Kanban « ' + (etat.config.nom || '') + ' » est prêt : il affiche la table ' + libelleTable(etat.config.tableCartes) + '.'
+            + (replie ? ' Les cartes sont rangées par ' + (a.triCol === a.colTitre ? 'titre' : 'échéance') + ' : le classement à la main ajoute une colonne à la table, ce que seuls les propriétaires peuvent faire. Un propriétaire peut l\'activer dans les paramétrages, étape « La carte ».' : ''));
     }
     catch (e) {
         masquerLoader();
+        noterRefusCreationKb(e);
         afficherErreur(messageRefus(e, 'Le branchement du Kanban n\'a pas abouti.', true), e);
     }
 }
@@ -10966,6 +11248,22 @@ async function chargerTout() {
         etat.copiesNettoyees = true;
         if (await nettoyerCopies()) {
             await lireTableaux();
+        }
+    }
+    if (!etat.page && etat.peutParametrer && etat.niveauAcces === 'full' && !etat.biblio && !etat.bibliothequeTentee) {
+        etat.bibliothequeTentee = true;
+        try {
+            await assurerBibliotheque();
+            await lireTableaux();
+        }
+        catch (e) {
+            logSecurite('INFO', 'Table des réglages non créée à l\'ouverture (droits insuffisants)', e);
+            if (estRefusDroits(e) && !estRefusGeneral(e)) {
+                etat.refusStructure = true;
+            }
+            etat.biblio = null;
+            etat.biblioCentrale = false;
+            await chargerMeta();
         }
     }
     if (etat.reprendreDernier) {
