@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitCarte
-  Version : 1.2.10 - 04/12/2026
+  Version : 1.2.11 - 10/12/2026
   Description : carte des lieux d'une table, avec fiches, filtres et pages pour les utilisateurs.
 -->
 <head>
@@ -835,6 +835,10 @@
     .w-acc__sous-item[data-nom]:hover::after, .w-acc__sous-item[data-nom]:focus-visible::after { opacity: 1; visibility: visible; }
     .w-acc__sous-item .fr-badge { flex: none; font-size: .75rem; line-height: 1rem; min-height: 1rem; padding: 0 .25rem; }
     .w-acc__carte--vide { border: 2px dashed var(--border-action-high-blue-france); }
+    .w-acc__reserve { display: flex; align-items: flex-start; gap: .25rem; font-size: .75rem; color: var(--text-default-warning); }
+    .w-acc__carte--bloquee, .w-acc__carte--bloquee:hover { cursor: default; background: var(--background-disabled-grey); color: var(--text-disabled-grey); }
+    .w-acc__carte--bloquee .w-acc__carte-nom { color: var(--text-disabled-grey); }
+    .w-reserve { display: flex; align-items: flex-start; gap: .25rem; margin: .25rem 0 0; font-size: .75rem; color: var(--text-default-warning); }
     .w-acc__carte--vide:hover { background: var(--background-default-grey-hover); }
     .w-acc__vig--vide { display: flex; align-items: center; justify-content: center; padding: .75rem; background: var(--background-action-low-blue-france); color: var(--text-action-high-blue-france); }
     .w-acc__vig--vide span::before { --icon-size: 2.5rem; }
@@ -968,7 +972,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.10';
+var VERSION_WIDGET = '1.2.11';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -1853,6 +1857,74 @@ function estRefusDroits(e) {
     var m = String((e && (e.message || e)) || '');
     return /blocked by|access rules|acl_deny|permission|not allowed|insufficient|read.?only|viewer/i.test(m);
 }
+function estRefusGeneral(e) {
+    var m = String((e && (e.message || e)) || '');
+    return /no write access|read.?only|viewer|cannot edit|non accord/i.test(m);
+}
+var ACTIONS_STRUCTURE = ['AddTable', 'AddEmptyTable', 'RemoveTable', 'RenameTable', 'AddColumn', 'AddVisibleColumn', 'ModifyColumn', 'RemoveColumn', 'RenameColumn', 'CreateViewSection'];
+function estActionStructure(a) {
+    return Array.isArray(a) && (ACTIONS_STRUCTURE.indexOf(a[0]) !== -1 || (typeof a[1] === 'string' && a[1].indexOf('_grist_') === 0));
+}
+function texteRefus(e, texteDroits, texteAutre, structure) {
+    if (!estRefusDroits(e) && !estRefusGeneral(e)) {
+        return texteAutre;
+    }
+    return structure && !estRefusGeneral(e) ? texteDroits + ' Demandez à un propriétaire du document.' : texteDroits;
+}
+function reserveModeleCa() {
+    return { texte: 'Réservé aux propriétaires : ce modèle crée une table de données dans le document.', bloque: !!etat.refusStructure };
+}
+function reserveBiblioCa() {
+    return etat.biblio ? null : { texte: 'Réservé aux propriétaires : la première carte ajoute au document la table de données des réglages.', bloque: !!etat.refusStructure };
+}
+function reserveCoordonneesCa() {
+    return { texte: 'Réservé aux propriétaires : cette carte ajoute les colonnes LATITUDE et LONGITUDE à la table.', bloque: !!etat.refusStructure };
+}
+function reservePageCa() {
+    return { texte: 'Réservé aux propriétaires : publier crée une page dans le document.', bloque: !!etat.refusStructure };
+}
+function reserveCa(id, reserve) {
+    if (!reserve) {
+        return null;
+    }
+    return creer('span', { classe: 'w-acc__reserve', id: id + '_reserve' }, [creer('span', { classe: 'fr-icon-lock-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), creer('span', { texte: reserve.texte })]);
+}
+function mentionReserveCa(id, reserve) {
+    return creer('p', { classe: 'w-reserve', id: id }, [creer('span', { classe: 'fr-icon-lock-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), creer('span', { texte: reserve.texte })]);
+}
+function appliquerReserveCa(b, reserve, id) {
+    if (!reserve) {
+        return b;
+    }
+    if (id) {
+        b.setAttribute('aria-describedby', id);
+    }
+    if (reserve.bloque) {
+        b.disabled = true;
+    }
+    return b;
+}
+function bloquerCarteCa(c, b, id, reserve) {
+    if (!reserve) {
+        return;
+    }
+    b.setAttribute('aria-describedby', id + '_reserve');
+    if (reserve.bloque) {
+        c.classList.add('w-acc__carte--bloquee');
+        b.disabled = true;
+    }
+}
+function griserReservesCa() {
+    document.querySelectorAll('.w-acc__reserve, .w-reserve').forEach(function (n) {
+        if (n.id) {
+            document.querySelectorAll('[aria-describedby="' + n.id + '"]').forEach(function (b) { b.disabled = true; });
+        }
+        var carte = n.closest('.w-acc__carte');
+        if (carte) {
+            carte.classList.add('w-acc__carte--bloquee');
+        }
+    });
+}
 function enParametrage() {
     return (etat.vue === 'assistant' || etat.vue === 'carte') && !!etat.brouillon && etat.brouillon.mode === 'personnalisation';
 }
@@ -1869,10 +1941,18 @@ async function agir(actions) {
         return await gristAvecTimeout(grist.docApi.applyUserActions(actions), DELAI_API_MS);
     }
     catch (e) {
-        if (estRefusDroits(e) && etat.peutModifier && !enParametrage()) {
-            etat.peutModifier = false;
-            etat.peutParametrer = false;
-            logSecurite('INFO', 'Écriture refusée : passage en lecture seule', e);
+        if (estRefusGeneral(e)) {
+            etat.ecritureRefusee = true;
+            if (etat.peutModifier && !enParametrage()) {
+                etat.peutModifier = false;
+                etat.peutParametrer = false;
+                logSecurite('INFO', 'Écriture refusée : passage en lecture seule', e);
+            }
+        }
+        else if (estRefusDroits(e) && actions.some(estActionStructure)) {
+            etat.refusStructure = true;
+            logSecurite('INFO', 'Modification de structure refusée', e);
+            griserReservesCa();
         }
         throw e;
     }
@@ -2704,6 +2784,10 @@ async function lireCartes() {
     await resoudreBibliotheque();
     if (!etat.biblio) {
         etat.cartes = [];
+        if (etat.ecritureRefusee) {
+            etat.peutModifier = false;
+            etat.peutParametrer = false;
+        }
         return [];
     }
     var d = await lireTable(etat.biblio);
@@ -2995,7 +3079,7 @@ async function cacherPage() {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier la structure du document.' : 'La page n\'a pas pu être cachée. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de modifier la structure du document.', 'La page n\'a pas pu être cachée. Réessayez.', true), e);
     }
 }
 async function creerPageConsultation(nomPage, filtres, retires, titre) {
@@ -3046,7 +3130,7 @@ async function creerPageConsultation(nomPage, filtres, retires, titre) {
         if (annuler.length) {
             await agir(annuler).catch(function (eA) { logSecurite('AVERTISSEMENT', 'Création de page non annulée', eA); });
         }
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de créer une page dans ce document.' : 'La page n\'a pas été créée. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de créer une page dans ce document.', 'La page n\'a pas été créée. Réessayez.', true), e);
     }
 }
 function largeurFicheDepart() {
@@ -3263,7 +3347,7 @@ async function enregistrerPage() {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier cette page.' : 'La page n\'a pas été enregistrée. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de modifier cette page.', 'La page n\'a pas été enregistrée. Réessayez.', true), e);
     }
 }
 async function supprimerPageConsultation(badge) {
@@ -3289,7 +3373,7 @@ async function supprimerPageConsultation(badge) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de supprimer cette page.' : 'La page n\'a pas été supprimée. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de supprimer cette page.', 'La page n\'a pas été supprimée. Réessayez.', true), e);
     }
 }
 function formulairePage() {
@@ -3356,9 +3440,12 @@ function formulairePage() {
             creer('div', { classe: 'fr-checkbox-group fr-checkbox-group--sm w-page-propose' }, [proposePer, creer('label', { classe: 'fr-label', attrs: { 'for': 'aPfPer' }, texte: 'Proposer la période aux utilisateurs' })])]));
     }
     noeuds.push(creer('p', { classe: 'w-mention', texte: colonnesFiltrePage().length || c.colDate ? 'Rien de coché dans une liste : tous les lieux, y compris ceux sans valeur. Si vous cochez des valeurs, cochez aussi « Sans catégorie » ou « Sans valeur » pour garder les lieux vides. Un filtre coché « Proposer aux utilisateurs » reste dans le panneau de la page, limité aux valeurs retenues ; un filtre décoché disparaît du panneau.' : 'Cette carte n\'a pas de filtre : la page montrera tous ses lieux. Les filtres se choisissent à l\'étape « Affichage et filtres ».' }));
+    if (!ed.badge) {
+        noeuds.push(mentionReserveCa('aPageReserveForm', reservePageCa()));
+    }
     noeuds.push(creer('div', { classe: 'w-page-actions' }, [
         bouton('Annuler', 'tertiaire', null, function () { etat.editionPage = null; redessinerEtape('aSecConsult'); }, { petit: true, id: 'aPageAnnuler' }),
-        bouton(ed.badge ? 'Enregistrer la page' : 'Publier', null, 'check-line', enregistrerPage, { petit: true, id: 'aPageEnregistrer' })
+        appliquerReserveCa(bouton(ed.badge ? 'Enregistrer la page' : 'Publier', null, 'check-line', enregistrerPage, { petit: true, id: 'aPageEnregistrer' }), ed.badge ? null : reservePageCa(), 'aPageReserveForm')
     ]));
     return noeuds;
 }
@@ -3430,7 +3517,7 @@ async function fixerCarte(cle) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de changer ce réglage.' : 'Le réglage de la page n\'a pas été enregistré. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de changer ce réglage.', 'Le réglage de la page n\'a pas été enregistré. Réessayez.', true), e);
     }
 }
 async function nettoyerCopies() {
@@ -9151,7 +9238,7 @@ async function modifierValeurs(tid, colId, op, focusId) {
         }
     }
     catch (e) {
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier les valeurs de cette colonne.' : 'La modification n\'a pas abouti. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de modifier les valeurs de cette colonne.', 'La modification n\'a pas abouti. Réessayez.', true), e);
     }
 }
 function titreVue(texte) {
@@ -9710,14 +9797,15 @@ function vignetteLieuxCa(graine) {
     }
     return v;
 }
-function carteAccueilCa(vig, etiquette, nom, desc, libelle, action, id) {
+function carteAccueilCa(vig, etiquette, nom, desc, libelle, action, id, reserve) {
     etiquette.classList.add('w-acc__suggestion');
     vig.appendChild(etiquette);
     var b = bouton(libelle, 'secondaire', 'arrow-right-line', action, { petit: true, id: id, iconeDroite: true });
     var c = creer('div', { classe: 'w-acc__carte' }, [vig,
-        creer('div', { classe: 'w-acc__carte-texte' }, [creer('span', { classe: 'w-acc__carte-nom', texte: nom }), desc ? creer('span', { classe: 'w-mention', texte: desc }) : null]),
+        creer('div', { classe: 'w-acc__carte-texte' }, [creer('span', { classe: 'w-acc__carte-nom', texte: nom }), desc ? creer('span', { classe: 'w-mention', texte: desc }) : null, reserveCa(id, reserve)]),
         creer('div', { classe: 'w-acc__carte-bas' }, [b])]);
-    c.addEventListener('click', function (ev) { if (!ev.target.closest('button')) {
+    bloquerCarteCa(c, b, id, reserve);
+    c.addEventListener('click', function (ev) { if (!ev.target.closest('button') && !b.disabled) {
         b.click();
     } });
     return c;
@@ -9814,9 +9902,17 @@ async function creerDirectCa(parcours, tid) {
         echec('la table des lieux n\'a pas pu être préparée.');
         return;
     }
+    etat.creationSignalee = false;
     await creerCarte();
     if (etat.brouillon === b) {
-        echec('vérifiez vos droits sur le document.');
+        if (etat.creationSignalee) {
+            etat.brouillon = null;
+            etat.surAccueil = true;
+            afficherVue('accueil');
+        }
+        else {
+            echec('réessayez dans un instant.');
+        }
     }
 }
 function choixTableCa() {
@@ -9835,13 +9931,14 @@ function badgeStatutCa(cle, long) {
     var n = pagesDeCarteCle(cle).length;
     return creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon ' + (n ? 'fr-badge--success' : 'w-badge-brouillon'), texte: n ? (long ? 'Publié · ' + n + (n > 1 ? ' pages' : ' page') : 'Publié') : 'Brouillon' });
 }
-function carteVideCa(id, titre, texte, action) {
+function carteVideCa(id, titre, texte, action, reserve) {
     var b = bouton('Commencer', null, 'arrow-right-line', action, { petit: true, id: id, iconeDroite: true });
     var c = creer('div', { classe: 'w-acc__carte w-acc__carte--vide' }, [
         creer('span', { classe: 'w-acc__vig w-acc__vig--vide', attrs: { 'aria-hidden': 'true' } }, [creer('span', { classe: 'fr-icon-add-line' })]),
-        creer('div', { classe: 'w-acc__carte-texte' }, [creer('span', { classe: 'w-acc__carte-nom', texte: titre }), creer('span', { classe: 'w-mention', texte: texte })]),
+        creer('div', { classe: 'w-acc__carte-texte' }, [creer('span', { classe: 'w-acc__carte-nom', texte: titre }), creer('span', { classe: 'w-mention', texte: texte }), reserveCa(id, reserve)]),
         creer('div', { classe: 'w-acc__carte-bas' }, [b])]);
-    c.addEventListener('click', function (ev) { if (!ev.target.closest('button')) {
+    bloquerCarteCa(c, b, id, reserve);
+    c.addEventListener('click', function (ev) { if (!ev.target.closest('button') && !b.disabled) {
         b.click();
     } });
     return c;
@@ -9950,7 +10047,7 @@ function rendreAccueilCa(zone) {
                     return;
                 }
                 var desc = p.lignes + (p.lignes > 1 ? ' lignes' : ' ligne') + ' · ' + (p.colLat ? 'coordonnées ' + lib(tid, p.colLat) + ' et ' + lib(tid, p.colLon) : (p.colAdresse ? 'adresses ' + lib(tid, p.colAdresse) : 'un cercle par pays'));
-                grilleD.appendChild(carteAccueilCa(vignetteLieuxCa(tid), badgeCa('Suggestion', 'info'), 'Carte « ' + libelleTable(tid) + ' »', desc, 'Utiliser cette suggestion', function () { creerDepuisAccueilCa('donnees', tid); }, 'cSuggestion' + k));
+                grilleD.appendChild(carteAccueilCa(vignetteLieuxCa(tid), badgeCa('Suggestion', 'info'), 'Carte « ' + libelleTable(tid) + ' »', desc, 'Utiliser cette suggestion', function () { creerDepuisAccueilCa('donnees', tid); }, 'cSuggestion' + k, reserveBiblioCa() || (p.colLat ? null : reserveCoordonneesCa())));
             });
             grilleD.appendChild(carteVideCa('cDonnees', 'Choisir une table moi-même', 'Vous choisissez la table et les colonnes qui placent les lieux.', function () {
                 etat.choixTableCa = true;
@@ -9959,7 +10056,7 @@ function rendreAccueilCa(zone) {
                 if (f) {
                     f.focus();
                 }
-            }));
+            }, reserveBiblioCa()));
             scene.appendChild(grilleD);
             if (etat.choixTableCa) {
                 scene.appendChild(choixTableCa());
@@ -9968,8 +10065,8 @@ function rendreAccueilCa(zone) {
     }
     else {
         var grille = creer('div', { classe: 'w-acc__cartes' });
-        grille.appendChild(carteAccueilCa(vignetteLieuxCa('modele'), badgeCa('Modèle', 'purple-glycine'), 'Carte de lieux prête à l\'emploi', 'Une table de lieux est créée pour vous : nom, adresse, pays, catégorie, description, lien.', 'Utiliser ce modèle', function () { creerDepuisAccueilCa('vierge'); }, 'cModele'));
-        grille.appendChild(carteVideCa('cCreer', 'Une table vide', 'Une table de lieux à remplir, avec les colonnes indispensables.', function () { creerDepuisAccueilCa('vierge'); }));
+        grille.appendChild(carteAccueilCa(vignetteLieuxCa('modele'), badgeCa('Modèle', 'purple-glycine'), 'Carte de lieux prête à l\'emploi', 'Une table de lieux est créée pour vous : nom, adresse, pays, catégorie, description, lien.', 'Utiliser ce modèle', function () { creerDepuisAccueilCa('vierge'); }, 'cModele', reserveModeleCa()));
+        grille.appendChild(carteVideCa('cCreer', 'Une table vide', 'Une table de lieux à remplir, avec les colonnes indispensables.', function () { creerDepuisAccueilCa('vierge'); }, reserveModeleCa()));
         scene.appendChild(grille);
     }
     zone.appendChild(creer('div', { classe: 'w-acc' }, [menu, scene]));
@@ -10213,6 +10310,17 @@ async function chargerTout() {
             }
         }
         await lireCartes();
+        if (etat.niveauAcces === 'full' && etat.peutParametrer && !etat.badge && !etat.biblio && !etat.bibliothequeTentee) {
+            etat.bibliothequeTentee = true;
+            try {
+                await assurerBibliotheque();
+            }
+            catch (eBiblio) {
+                logSecurite('INFO', 'Table de données des réglages non créée à l\'ouverture', eBiblio);
+                await chargerMeta();
+            }
+            await lireCartes();
+        }
         if (etat.niveauAcces === 'full' && !etat.copiesNettoyees) {
             etat.copiesNettoyees = true;
             await nettoyerCopies();
@@ -11349,7 +11457,7 @@ function formulaireNouveauChamp(tid) {
         }
         catch (e) {
             masquerLoader();
-            afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas d\'ajouter une colonne à cette table.' : 'Le champ n\'a pas été ajouté. Réessayez.', e);
+            afficherErreur(texteRefus(e, 'Vos droits ne permettent pas d\'ajouter une colonne à cette table.', 'Le champ n\'a pas été ajouté. Réessayez.', true), e);
         }
     };
     return creer('div', { classe: 'w-nouveau-champ' }, [creer('p', { classe: 'w-c3__sous-titre', texte: 'Ajouter un champ' }),
@@ -11399,8 +11507,9 @@ function sectionsPages(seule) {
     });
     var consult = sectionPage('aSecConsult', '4. Page des utilisateurs', [
         creer('p', { classe: 'w-texte' }, [etat.panneauCa ? 'Une page qui montre cette carte aux utilisateurs, sans les paramétrages. ' : 'Les pages qui montrent cette carte seule, sans paramétrages, avec les filtres choisis. ', ic.bouton]), ic.panneau,
-        liste.childNodes.length ? liste : (etat.panneauCa ? null : creer('p', { classe: 'w-mention', texte: 'Cette carte n\'est montrée sur aucune page du document.' }))
-    ], etat.panneauCa && !liste.childNodes.length ? bouton('Publier la page', null, 'send-plane-line', function () { editerPage(null, false); }, { id: 'aPageConsultation' }) : bouton('Publier sur une nouvelle page', 'secondaire', 'layout-grid-line', function () { editerPage(null, false); }, { petit: true, id: 'aPageConsultation' }));
+        liste.childNodes.length ? liste : (etat.panneauCa ? null : creer('p', { classe: 'w-mention', texte: 'Cette carte n\'est montrée sur aucune page du document.' })),
+        mentionReserveCa('aPageReserve', reservePageCa())
+    ], appliquerReserveCa(etat.panneauCa && !liste.childNodes.length ? bouton('Publier la page', null, 'send-plane-line', function () { editerPage(null, false); }, { id: 'aPageConsultation' }) : bouton('Publier sur une nouvelle page', 'secondaire', 'layout-grid-line', function () { editerPage(null, false); }, { petit: true, id: 'aPageConsultation' }), reservePageCa(), 'aPageReserve'));
     return [admin, consult];
 }
 function apercuReperes(a, couleurs) {
@@ -12172,7 +12281,8 @@ async function creerCarte() {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits sur ce document ne permettent pas de créer une carte.' : 'La création de la carte n\'a pas abouti. Rien n\'a été supprimé : vous pouvez réessayer.', e);
+        etat.creationSignalee = true;
+        afficherErreur(texteRefus(e, 'Vos droits sur ce document ne permettent pas de créer une carte.', 'La création de la carte n\'a pas abouti. Rien n\'a été supprimé : vous pouvez réessayer.', true), e);
     }
 }
 function validerEtapeSilencieuse(nom) {
