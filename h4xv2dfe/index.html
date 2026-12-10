@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitViz
-  Version : 1.2.1 - 26/11/2026
+  Version : 1.2.2 - 10/12/2026
   Description : graphiques, chiffres clés, tableaux croisés, plannings et tableaux de bord.
 -->
 <head>
@@ -620,6 +620,8 @@
     .gb-rang__vide { display: flex; flex-direction: column; min-width: 0; background: var(--background-default-grey); border: 2px dashed var(--border-action-high-blue-france); cursor: pointer; color: inherit; }
     .gb-rang__vide:hover { background: var(--background-default-grey-hover); }
     .gb-rang__vide--off { opacity: .6; cursor: not-allowed; }
+    .w-reserve { display: flex; align-items: flex-start; gap: .25rem; margin: .25rem 0 0; font-size: .75rem; color: var(--text-default-warning); }
+    .gb-rang__carte--bloquee, .gb-rang__carte--bloquee:hover, .gb-type--bloque, .gb-type--bloque:hover { cursor: not-allowed; border-color: var(--border-default-grey); background: var(--background-disabled-grey); color: var(--text-disabled-grey); }
     .gb-rang__vide-vig { display: flex; align-items: center; justify-content: center; min-height: 6rem; margin: .75rem .75rem 0; background: var(--background-action-low-blue-france); color: var(--text-action-high-blue-france); }
     .gb-rang__vide-vig span::before { --icon-size: 2.5rem; }
     .gb-rang__vide-texte { display: flex; flex-direction: column; gap: .25rem; padding: .75rem .75rem 0; }
@@ -1123,7 +1125,7 @@ select.w-af__lien-choix { flex: none; width: 3.75rem; margin: 0; padding: .25rem
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.1';
+var VERSION_WIDGET = '1.2.2';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -1630,7 +1632,7 @@ async function reduireVue(vue, sec) {
 async function creerTableOwner() {
     var tids = await creerTables([{ id: ID_OWNER, colonnes: [{ id: 'INFO', type: 'Text', label: 'INFO' }] }]);
     try {
-        await agir([['ModifyColumn', tids[0], 'INFO', { description: 'Colonne sans usage : la liste sert seulement à masquer des pages.' }]]);
+        await agir([['ModifyColumn', tids[0], 'INFO', { description: 'Colonne sans usage : la table de données sert seulement à masquer des pages.' }]]);
     }
     catch (eC) {
         logSecurite('INFO', 'Description de la colonne INFO non posée', eC);
@@ -1640,7 +1642,7 @@ async function creerTableOwner() {
     if (m && m.rawViewSectionRef) {
         try {
             await agir([['UpdateRecord', '_grist_Views_section', m.rawViewSectionRef, { title: TITRE_OWNER,
-                        description: 'Protection de pages : une vue de cette liste posée sur une page masque la page aux personnes qui ne peuvent pas lire la liste. Les règles d\'accès de cette liste décident qui voit ces pages. Ne pas supprimer.' }]]);
+                        description: 'Protection de pages : une vue de cette table de données posée sur une page masque la page aux personnes qui ne peuvent pas lire la table de données. Les règles d\'accès de cette table de données décident qui voit ces pages. Ne pas supprimer.' }]]);
         }
         catch (eT) {
             logSecurite('INFO', 'Nom affiché non posé sur ' + tids[0], eT);
@@ -1685,7 +1687,7 @@ async function cacherPage() {
             ref = o && etat.meta.tables[o] ? etat.meta.tables[o].ref : null;
         }
         if (!ref) {
-            throw new Error('La liste « ' + titreOwner() + ' » n\'a pas été retrouvée après sa création');
+            throw new Error('La table de données « ' + titreOwner() + ' » n\'a pas été retrouvée après sa création');
         }
         d = await lireTable('_grist_Views_section');
         var reduite = true;
@@ -1697,7 +1699,7 @@ async function cacherPage() {
             var r = await agir([['CreateViewSection', ref, vue, 'record', null, null]]);
             var sec = r && r.retValues && r.retValues[0] ? r.retValues[0].sectionRef : null;
             if (sec) {
-                await agir([['UpdateRecord', '_grist_Views_section', sec, { title: 'Page cachée', description: 'Vue de la liste ' + titreOwner() + ' : elle cache cette page aux personnes qui ne peuvent pas lire la liste. Ne pas supprimer.' }]]);
+                await agir([['UpdateRecord', '_grist_Views_section', sec, { title: 'Page cachée', description: 'Vue de la table de données ' + titreOwner() + ' : elle cache cette page aux personnes qui ne peuvent pas lire la table de données. Ne pas supprimer.' }]]);
                 reduite = await reduireVue(vue, sec);
             }
         }
@@ -1709,7 +1711,7 @@ async function cacherPage() {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier la structure du document.' : 'La page n\'a pas pu être cachée. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de modifier la structure du document.', 'La page n\'a pas pu être cachée. Réessayez.', true), e);
     }
 }
 async function badgesDesVues() {
@@ -1912,14 +1914,17 @@ function formulairePage() {
             ed.conditions = [];
             relayer(assurerDonnees(ed.table).then(function () { redessiner('aPageTable'); }), 'Changement de liste des conditions');
         });
-        cond.push(groupeChamp(libListe('Colonnes prises dans la liste'), selT));
+        cond.push(groupeChamp(libListe('Colonnes prises dans la table de données'), selT));
         cond.push(editeurConditions(ed, 'conditions', 'aPc', redessiner, function () { }));
     }
     noeuds.push(creer('fieldset', { classe: 'w-page-filtre w-page-conditions' }, cond));
     noeuds.push(creer('div', { classe: 'w-page-lecteurs' }, [creer('p', { classe: 'w-page-sous-titre', texte: 'Filtres laissés aux utilisateurs' })].concat(lignesLecteurs(ed))));
+    if (!ed.badge) {
+        noeuds.push(mentionReserve('aPageReserveForm', reservePage(false)));
+    }
     noeuds.push(creer('div', { classe: 'w-page-actions' }, [
         bouton('Annuler', 'tertiaire', null, function () { etat.editionPage = null; redessinerParam('#aPageConsultation'); }, { petit: true, id: 'aPageAnnuler' }),
-        bouton(ed.badge ? 'Enregistrer la page' : 'Publier', null, 'check-line', enregistrerPage, { petit: true, id: 'aPageEnregistrer' })
+        appliquerReserve(bouton(ed.badge ? 'Enregistrer la page' : 'Publier', null, 'check-line', enregistrerPage, { petit: true, id: 'aPageEnregistrer' }), ed.badge ? null : reservePage(false), 'aPageReserveForm')
     ]));
     return noeuds;
 }
@@ -2008,7 +2013,7 @@ async function enregistrerPage() {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier cette page.' : 'La page n\'a pas été enregistrée. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de modifier cette page.', 'La page n\'a pas été enregistrée. Réessayez.', true), e);
     }
 }
 async function creerPageConsultation(nom, valeur, premier, silencieux) {
@@ -2016,7 +2021,7 @@ async function creerPageConsultation(nom, valeur, premier, silencieux) {
     var tid = t && t.config.table && etat.meta.tables[t.config.table] ? t.config.table : etat.biblio;
     var ref = etat.meta.tables[tid] ? etat.meta.tables[tid].ref : null;
     if (!ref) {
-        afficherErreur('La page n\'a pas été créée : liste introuvable.');
+        afficherErreur('La page n\'a pas été créée : table de données introuvable.');
         return;
     }
     var badge = nouveauBadge();
@@ -2063,13 +2068,13 @@ async function creerPageConsultation(nom, valeur, premier, silencieux) {
         if (annuler.length) {
             await agir(annuler).catch(function (eA) { logSecurite('AVERTISSEMENT', 'Création de page non annulée', eA); });
         }
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de créer une page dans ce document.' : 'La page n\'a pas été créée. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de créer une page dans ce document.', 'La page n\'a pas été créée. Réessayez.', true), e);
         return false;
     }
 }
 async function supprimerPageConsultation(badge) {
     var nom = etat.nomsPages[badge] || '';
-    var ok = await confirmerAction('Supprimer la page « ' + nom + ' » ?', 'La page disparaît du document. Les tableaux de bord et vos listes ne sont pas touchés. Cette action est définitive.', 'Supprimer la page', { danger: true });
+    var ok = await confirmerAction('Supprimer la page « ' + nom + ' » ?', 'La page disparaît du document. Les tableaux de bord et vos tables de données ne sont pas touchés. Cette action est définitive.', 'Supprimer la page', { danger: true });
     if (!ok) {
         return;
     }
@@ -2090,7 +2095,7 @@ async function supprimerPageConsultation(badge) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de supprimer cette page.' : 'La page n\'a pas été supprimée. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de supprimer cette page.', 'La page n\'a pas été supprimée. Réessayez.', true), e);
     }
 }
 function sectionPage(id, titre, noeuds, action) {
@@ -2098,11 +2103,11 @@ function sectionPage(id, titre, noeuds, action) {
         creer('div', { classe: 'w-champ-aide w-opt' }, [creer('h3', { classe: 'w-c3__titre', id: id, texte: titre, attrs: { tabindex: '-1' } })])].concat(noeuds, [action ? creer('div', { classe: 'w-section-page__bas' }, [action]) : null]));
 }
 function sectionsPages() {
-    var r = aide('aAideReserver', 'Cacher cette page', 'Pour cacher cette page, le widget y pose une vue de la liste « ' + titreOwner() + ' », repliée en haut de la page. La règle d\'accès à poser sur cette liste est dans l\'étape « Les droits » des paramétrages. Seule la page où le widget est installé est cachée : les pages de utilisateurs créées avec « Publier sur une nouvelle page » ne sont pas touchées. N\'installez pas le widget à la main sur une autre page : il ne saurait plus quelle page cacher.');
+    var r = aide('aAideReserver', 'Cacher cette page', 'Pour cacher cette page, le widget y pose une vue de la table de données « ' + titreOwner() + ' », repliée en haut de la page. La règle d\'accès à poser sur cette table de données est dans l\'étape « Les droits » des paramétrages. Seule la page où le widget est installé est cachée : les pages de utilisateurs créées avec « Publier sur une nouvelle page » ne sont pas touchées. N\'installez pas le widget à la main sur une autre page : il ne saurait plus quelle page cacher.');
     var admin = sectionPage('aSecAdmin', 'Cette page', [
-        creer('p', { classe: 'w-texte' }, [etat.pageProtegee ? 'Cette page, avec tous les tableaux de bord et leurs paramétrages, est cachée aux personnes qui ne peuvent pas lire la liste « ' + titreOwner() + ' ».' : 'Cette page montre tous les tableaux de bord et leurs paramétrages. Elle est visible par tous.', ' ', r.bouton]), r.panneau
+        creer('p', { classe: 'w-texte' }, [etat.pageProtegee ? 'Cette page, avec tous les tableaux de bord et leurs paramétrages, est cachée aux personnes qui ne peuvent pas lire la table de données « ' + titreOwner() + ' ».' : 'Cette page montre tous les tableaux de bord et leurs paramétrages. Elle est visible par tous.', ' ', r.bouton]), r.panneau
     ], etat.pageProtegee ? (etat.protection && !etat.protection.repliee ? bouton('Replier la vue de protection', 'secondaire', 'arrow-up-s-line', replierProtection, { petit: true, id: 'aReplierProtection' }) : null) : bouton('Cacher cette page', 'secondaire', 'eye-off-line', cacherPage, { petit: true, id: 'aReserverPage' }));
-    var ic = aide('aAideConsult', 'Où les utilisateurs la voient', 'Chaque page de consultation montre un ou plusieurs tableaux de bord, sans aide et sans paramétrages. Ses conditions fixes règlent les lignes qu\'elle montre, et vous choisissez les filtres du volet laissés aux utilisateurs. Ce ne sont pas des droits : une personne qui a accès aux listes par ailleurs voit toutes les lignes. Pour une vraie confidentialité, posez des règles d\'accès sur les listes.');
+    var ic = aide('aAideConsult', 'Où les utilisateurs la voient', 'Chaque page de consultation montre un ou plusieurs tableaux de bord, sans aide et sans paramétrages. Ses conditions fixes règlent les lignes qu\'elle montre, et vous choisissez les filtres du volet laissés aux utilisateurs. Ce ne sont pas des droits : une personne qui a accès aux tables de données par ailleurs voit toutes les lignes. Pour une vraie confidentialité, posez des règles d\'accès sur les tables de données.');
     if (etat.editionPage) {
         return [admin, sectionPage('aSecConsult', 'Où les utilisateurs la voient', [creer('p', { classe: 'w-page-sous-titre', texte: etat.editionPage.badge ? 'Modifier la page' : 'Nouvelle page de consultation' })].concat(formulairePage()), null)];
     }
@@ -2116,10 +2121,12 @@ function sectionsPages() {
             boutonIcone('Supprimer « ' + nom + ' »', 'delete-line', function () { return supprimerPageConsultation(x); }, { variante: 'discret', id: 'aPageSuppr' + k, classe: 'w-infobulle--dessus' })
         ]));
     });
+    var dejaPublie = pagesDuTableau(etat.cleConfig).length > 0;
     var consult = sectionPage('aSecConsult', 'Où les utilisateurs la voient', [
         creer('p', { classe: 'w-texte' }, ['Les pages qui montrent ce tableau de bord sans paramétrages, avec leurs propres filtres. ', ic.bouton]), ic.panneau,
-        liste.childNodes.length ? liste : creer('p', { classe: 'w-mention', id: 'aPagesVide', texte: 'Ce tableau de bord n\'est montré sur aucune page du document.' })
-    ], bouton('Publier sur une nouvelle page', 'secondaire', 'layout-grid-line', function () { return editerPage(null, false); }, { petit: true, id: 'aPageConsultation' }));
+        liste.childNodes.length ? liste : creer('p', { classe: 'w-mention', id: 'aPagesVide', texte: 'Ce tableau de bord n\'est montré sur aucune page du document.' }),
+        dejaPublie ? mentionReserve('aPageReserve', reservePage(false)) : null
+    ], appliquerReserve(bouton('Publier sur une nouvelle page', 'secondaire', 'layout-grid-line', function () { return editerPage(null, false); }, { petit: true, id: 'aPageConsultation' }), reservePage(false), dejaPublie ? 'aPageReserve' : 'aPublierReserve'));
     return [admin, consult];
 }
 var CLE_ACCES_EDITION = 'ACCES_EDITION';
@@ -2235,7 +2242,7 @@ var TYPES_TUILES = [
     { code: 'gantt', nom: 'Diagramme de Gantt', icone: 'calendar-2-line', desc: 'Des tâches sur une ligne de temps, de leur début à leur fin.', taille: 'XL' },
     { code: 'progress', nom: 'Liste de progression', icone: 'equalizer-line', desc: 'Une barre par catégorie, comparée à son objectif.', taille: 'M' },
     { code: 'latest', nom: 'Dernières lignes', icone: 'time-line', desc: 'Les lignes les plus récentes, selon une colonne de date.', taille: 'M' },
-    { code: 'alertes', nom: 'Points d\'attention', icone: 'alarm-warning-line', icones: ['alarm-warning-line', 'error-warning-line', 'notification-3-line'], desc: 'Les lignes qui demandent une action, selon vos règles, sur une ou plusieurs listes.', taille: 'L' },
+    { code: 'alertes', nom: 'Points d\'attention', icone: 'alarm-warning-line', icones: ['alarm-warning-line', 'error-warning-line', 'notification-3-line'], desc: 'Les lignes qui demandent une action, selon vos règles, sur une ou plusieurs tables de données.', taille: 'L' },
     { code: 'text', nom: 'Texte ou intertitre', icone: 'article-line', desc: 'Un titre ou une note pour les utilisateurs.', taille: 'XL' }
 ];
 var AGREGATS = [
@@ -3144,6 +3151,60 @@ function estRefusDroits(e) {
     var m = String((e && (e.message || e)) || '');
     return /blocked by|access rules|acl_deny|permission|not allowed|insufficient|read.?only|viewer/i.test(m);
 }
+function estRefusGeneral(e) {
+    var m = String((e && (e.message || e)) || '');
+    return /no write access|read.?only|viewer|cannot edit|non accord/i.test(m);
+}
+var ACTIONS_STRUCTURE = ['AddTable', 'AddEmptyTable', 'RemoveTable', 'RenameTable', 'AddColumn', 'AddVisibleColumn', 'ModifyColumn', 'RemoveColumn', 'RenameColumn', 'CreateViewSection'];
+function estActionStructure(a) {
+    return Array.isArray(a) && (ACTIONS_STRUCTURE.indexOf(a[0]) !== -1 || (typeof a[1] === 'string' && a[1].indexOf('_grist_') === 0));
+}
+function texteRefus(e, texteDroits, texteAutre, structure) {
+    if (!estRefusDroits(e) && !estRefusGeneral(e)) {
+        return texteAutre;
+    }
+    return structure && !estRefusGeneral(e) ? texteDroits + ' Demandez à un propriétaire du document.' : texteDroits;
+}
+function reserveModele() {
+    return { texte: 'Réservé aux propriétaires : ce modèle crée des tables de données dans le document.', bloque: !!etat.refusStructure };
+}
+function reserveBiblio() {
+    return etat.biblio ? null : { texte: 'Réservé aux propriétaires : la première création ajoute au document la table de données des réglages.', bloque: !!etat.refusStructure };
+}
+function reservePage(court) {
+    return { texte: court ? 'Réservé aux propriétaires du document.' : 'Réservé aux propriétaires : publier crée une page dans le document.', bloque: !!etat.refusStructure };
+}
+function mentionReserve(id, reserve, balise) {
+    return creer(balise || 'p', { classe: 'w-reserve', id: id }, [creer('span', { classe: 'fr-icon-lock-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), creer('span', { texte: reserve.texte })]);
+}
+function griserReserves() {
+    document.querySelectorAll('.w-reserve').forEach(function (n) {
+        if (n.id) {
+            document.querySelectorAll('[aria-describedby="' + n.id + '"]').forEach(function (b) { b.disabled = true; });
+        }
+        var carte = n.closest('.gb-rang__carte, .gb-type');
+        if (carte) {
+            carte.disabled = true;
+            carte.classList.add(carte.classList.contains('gb-type') ? 'gb-type--bloque' : 'gb-rang__carte--bloquee');
+        }
+        var vide = n.closest('.gb-rang__vide');
+        if (vide) {
+            vide.classList.add('gb-rang__vide--off');
+        }
+    });
+}
+function appliquerReserve(b, reserve, id) {
+    if (!reserve) {
+        return b;
+    }
+    if (id) {
+        b.setAttribute('aria-describedby', id);
+    }
+    if (reserve.bloque) {
+        b.disabled = true;
+    }
+    return b;
+}
 async function agir(actions) {
     if (etat.page && etat.page.heritage) {
         logSecurite('AVERTISSEMENT', 'Écriture refusée : page publiée par ' + etat.page.heritage + ', affichée en lecture seule');
@@ -3159,10 +3220,18 @@ async function agir(actions) {
         return await gristAvecTimeout(grist.docApi.applyUserActions(actions), DELAI_API_MS);
     }
     catch (e) {
-        if (estRefusDroits(e) && etat.peutModifier) {
-            etat.peutModifier = false;
-            etat.peutParametrer = false;
-            logSecurite('INFO', 'Écriture refusée : passage en lecture seule', e);
+        if (estRefusGeneral(e)) {
+            etat.ecritureRefusee = true;
+            if (etat.peutModifier) {
+                etat.peutModifier = false;
+                etat.peutParametrer = false;
+                logSecurite('INFO', 'Écriture refusée : passage en lecture seule', e);
+            }
+        }
+        else if (estRefusDroits(e) && actions.some(estActionStructure)) {
+            etat.refusStructure = true;
+            logSecurite('INFO', 'Modification de structure refusée', e);
+            griserReserves();
         }
         throw e;
     }
@@ -3359,7 +3428,7 @@ function choisirTablesModele(m, message, libelleCase) {
         }
     });
     if (!presentes.length) {
-        return confirmerAction('Créer les listes du modèle ?', message, 'Créer les listes')
+        return confirmerAction('Créer les tables de données du modèle ?', message, 'Créer les tables de données')
             .then(function (ok) { return ok ? { choix: choix, avec: false } : null; });
     }
     return new Promise(function (resoudre) {
@@ -3372,12 +3441,12 @@ function choisirTablesModele(m, message, libelleCase) {
             var ex = tableExistante(t.id);
             var ch = choix[t.id];
             var conflits = conflitsModele(ex, t);
-            var fs = creer('fieldset', { classe: 'fr-fieldset', attrs: { 'aria-labelledby': 'aTab_' + t.id + '_leg' } }, [creer('legend', { classe: 'fr-fieldset__legend', id: 'aTab_' + t.id + '_leg', texte: 'La liste « ' + libelleTable(ex) + ' » existe déjà' })]);
+            var fs = creer('fieldset', { classe: 'fr-fieldset', attrs: { 'aria-labelledby': 'aTab_' + t.id + '_leg' } }, [creer('legend', { classe: 'fr-fieldset__legend', id: 'aTab_' + t.id + '_leg', texte: 'La table de données « ' + libelleTable(ex) + ' » existe déjà' })]);
             var champNom = saisie('aTabNom_' + t.id, '', { indice: 'Par exemple : ' + libelleTable(ex) + ' Paris' });
             champNom.addEventListener('input', function () { ch.nom = champNom.value; });
-            var zoneNom = groupeChamp('Nom de la nouvelle liste', champNom, null, true);
+            var zoneNom = groupeChamp('Nom de la nouvelle table de données', champNom, null, true);
             zoneNom.hidden = ch.mode !== 'nouvelle';
-            [['existante', 'L\'utiliser : ses lignes restent, les colonnes du modèle qui manquent sont ajoutées'], ['nouvelle', 'Créer une autre liste, que vous nommez']].forEach(function (o) {
+            [['existante', 'L\'utiliser : ses lignes restent, les colonnes du modèle qui manquent sont ajoutées'], ['nouvelle', 'Créer une autre table de données, que vous nommez']].forEach(function (o) {
                 var r = creer('input', { attrs: { type: 'radio', name: 'aTab_' + t.id, id: 'aTab_' + t.id + '_' + o[0], disabled: o[0] === 'existante' && conflits.length ? true : null }, coche: ch.mode === o[0] });
                 r.addEventListener('change', function () {
                     ch.mode = o[0];
@@ -3403,11 +3472,11 @@ function choisirTablesModele(m, message, libelleCase) {
                     continue;
                 }
                 if (!ch.nom.trim() || !ids[t.id]) {
-                    marquerInvalide('aTabNom_' + t.id, 'Donnez un nom à la nouvelle liste.');
+                    marquerInvalide('aTabNom_' + t.id, 'Donnez un nom à la nouvelle table de données.');
                     return;
                 }
                 if (tableExistante(ids[t.id]) || vus.indexOf(ids[t.id]) !== -1) {
-                    marquerInvalide('aTabNom_' + t.id, 'Une liste porte déjà ce nom dans le document : choisissez-en un autre.');
+                    marquerInvalide('aTabNom_' + t.id, 'Une table de données porte déjà ce nom dans le document : choisissez-en un autre.');
                     return;
                 }
                 vus.push(ids[t.id]);
@@ -3415,7 +3484,7 @@ function choisirTablesModele(m, message, libelleCase) {
             finir({ choix: choix, avec: false });
             fermerModale();
         };
-        ouvrirModale({ titre: 'Créer les listes du modèle ?', corps: corps, surFermeture: function () { finir(null); },
+        ouvrirModale({ titre: 'Créer les tables de données du modèle ?', corps: corps, surFermeture: function () { finir(null); },
             pied: [creer('span', { classe: 'w-pousse' }), bouton('Annuler', 'secondaire', null, fermerModale, { id: 'aTabAnnuler' }), bouton('Continuer', null, null, valider, { id: 'aTabContinuer' })] });
     });
 }
@@ -3999,8 +4068,8 @@ function brancherAide() {
 }
 async function determinerDroits() {
     if (!etat.biblio) {
-        etat.peutModifier = true;
-        etat.peutParametrer = true;
+        etat.peutModifier = !etat.ecritureRefusee;
+        etat.peutParametrer = !etat.ecritureRefusee;
         return;
     }
     var manque = [];
@@ -5987,10 +6056,10 @@ function problemeTuile(t) {
         return reglesAlerte(t).length ? null : 'Ajoutez au moins une règle.';
     }
     if (!t.table || !etat.meta.tables[t.table]) {
-        return 'Sa liste n\'existe plus dans ce document.';
+        return 'Sa table de données n\'existe plus dans ce document.';
     }
     if (etat.illisibles[t.table]) {
-        return 'Sa liste n\'a pas pu être lue : votre accès est peut-être restreint.';
+        return 'Sa table de données n\'a pas pu être lue : votre accès est peut-être restreint.';
     }
     var manque = function (c) { return c && !infoColonne(t.table, c); };
     if (['kpi', 'kpigrid', 'bar', 'line', 'donut', 'progress', 'radar', 'gauge', 'funnel', 'heatmap'].indexOf(t.type) !== -1 && t.mesure && !mesureValide(t.table, t.mesure) && !(t.type === 'radar' && t.radarMode === 'colonnes')) {
@@ -6114,11 +6183,11 @@ function rendreTuile(t, o) {
         art.appendChild(creer('p', { classe: 'gb-tuile__pied gb-tuile__pied--source', texte: 'Le filtre en cours vient de cette tuile.' }));
     }
     if (t.type === 'alertes' && filtrePeriodeActif(etat.config)) {
-        art.appendChild(creer('p', { classe: 'gb-tuile__pied', texte: 'La période choisie ne s\'applique pas aux points d\'attention : ils portent sur l\'état actuel des listes.' }));
+        art.appendChild(creer('p', { classe: 'gb-tuile__pied', texte: 'La période choisie ne s\'applique pas aux points d\'attention : ils portent sur l\'état actuel des tables de données.' }));
     }
     var na = filtresNonAppliques(t);
     if (na.length && t.type !== 'text') {
-        art.appendChild(creer('p', { classe: 'gb-tuile__pied', texte: 'Non filtrée par ' + na.join(', ') + ' : sa liste n\'a pas cette colonne.' }));
+        art.appendChild(creer('p', { classe: 'gb-tuile__pied', texte: 'Non filtrée par ' + na.join(', ') + ' : sa table de données n\'a pas cette colonne.' }));
     }
     return art;
 }
@@ -6152,10 +6221,10 @@ function feuillesConditions(conds) {
 }
 function problemeRegleAlerte(r) {
     if (!r.table || !etat.meta.tables[r.table]) {
-        return 'Sa liste n\'existe plus dans ce document.';
+        return 'Sa table de données n\'existe plus dans ce document.';
     }
     if (etat.illisibles[r.table]) {
-        return 'Sa liste n\'a pas pu être lue : votre accès est peut-être restreint.';
+        return 'Sa table de données n\'a pas pu être lue : votre accès est peut-être restreint.';
     }
     if (feuillesConditions(r.filtres).some(function (c) { return !infoColonne(r.table, c.col); })) {
         return 'Un de ses filtres utilise une colonne qui n\'existe plus : la règle est suspendue pour ne pas compter de lignes à tort.';
@@ -6208,7 +6277,7 @@ function rendreAlertes(t, corps, o) {
     var regles = reglesAlerte(t);
     var manquantes = regles.map(function (r) { return r.table; }).filter(function (tid, k, l) { return tid && etat.meta.tables[tid] && !etat.donnees[tid] && !etat.illisibles[tid] && l.indexOf(tid) === k; });
     if (manquantes.length) {
-        corps.appendChild(etatVide('Lecture des listes…', ''));
+        corps.appendChild(etatVide('Lecture des tables de données…', ''));
         relayer(Promise.all(manquantes.map(assurerDonnees)).then(function () { vider(corps); rendreAlertes(t, corps, o); }), 'Lecture des listes des règles');
         return;
     }
@@ -6278,7 +6347,7 @@ function formulaireAlertes(cont, b, redessiner, maj) {
     var r = b.regles[k];
     var manquantes = b.regles.map(function (x) { return x.table; }).filter(function (tid, i, l) { return tid && etat.meta.tables[tid] && !etat.donnees[tid] && !etat.illisibles[tid] && l.indexOf(tid) === i; });
     if (manquantes.length) {
-        cont.appendChild(etatVide('Lecture des listes…', ''));
+        cont.appendChild(etatVide('Lecture des tables de données…', ''));
         relayer(Promise.all(manquantes.map(assurerDonnees)).then(function () { redessiner(); }), 'Lecture des listes des règles');
         return;
     }
@@ -6309,7 +6378,7 @@ function formulaireAlertes(cont, b, redessiner, maj) {
     var tables = tablesUtilisateur().map(function (x) { return { valeur: x, libelle: libelleIcone(x) }; });
     cont.appendChild(section('La règle', [
         groupe('Nom de la règle', champSaisie('eAlNom', r.nom || '', function (v) { r.nom = v; majRegle(); }), 'Par exemple : Demandes en retard sans responsable.'),
-        groupe(libListe('Liste'), champListe('eAlTable', tables, r.table, function (v) {
+        groupe(libListe('Table de données'), champListe('eAlTable', tables, r.table, function (v) {
             var neuve = regleAlerteNeuve(v);
             neuve.nom = r.nom || neuve.nom;
             neuve.orange = r.orange;
@@ -6317,10 +6386,10 @@ function formulaireAlertes(cont, b, redessiner, maj) {
             b.regles[k] = neuve;
             synchro();
             relayer(assurerDonnees(v).then(function () { redessiner('eAlTable'); }), 'Changement de liste de la règle');
-        }, 'Choisissez une liste'))]));
+        }, 'Choisissez une table de données'))]));
     if (r.table && etat.meta.tables[r.table]) {
         cont.appendChild(section('Les lignes qui déclenchent l\'alerte', [
-            creer('p', { classe: 'w-mention', texte: 'Les filtres s\'appuient sur les colonnes de la liste : statuts, cases à cocher, dates, responsables. Une ligne sort de l\'alerte dès qu\'elle ne remplit plus ces filtres.' }),
+            creer('p', { classe: 'w-mention', texte: 'Les filtres s\'appuient sur les colonnes de la table de données : statuts, cases à cocher, dates, responsables. Une ligne sort de l\'alerte dès qu\'elle ne remplit plus ces filtres.' }),
             editeurConditions(r, 'filtres', 'eAl' + k, redessiner, majRegle), compte]));
         majCompte();
         cont.appendChild(section('Les seuils de couleur', [
@@ -6398,7 +6467,7 @@ function copiesDeTuile(t) {
 function rendreCopies(t, corps, o) {
     var r = copiesDeTuile(t);
     if (!r.copies.length) {
-        corps.appendChild(etatVide(nbLignes(t.table) ? 'Aucune donnée ne correspond' : 'Pas encore de données', nbLignes(t.table) ? 'Aucune ligne ne correspond aux filtres de cette tuile.' : 'La liste ' + libelleTable(t.table) + ' n\'a pas encore de ligne.'));
+        corps.appendChild(etatVide(nbLignes(t.table) ? 'Aucune donnée ne correspond' : 'Pas encore de données', nbLignes(t.table) ? 'Aucune ligne ne correspond aux filtres de cette tuile.' : 'La table de données ' + libelleTable(t.table) + ' n\'a pas encore de ligne.'));
         return;
     }
     var grille = creer('ul', { classe: 'gb-copies', attrs: { 'aria-label': 'Un graphique par valeur de ' + libCol(t.table, t.repeter) } });
@@ -6477,7 +6546,7 @@ function rendreCorps(t, corps, o) {
     }
     var jeu = jeuDeTuile(t);
     if (!jeu.cats.length || !jeu.n) {
-        corps.appendChild(etatVide(nbLignes(t.table) ? 'Aucune donnée ne correspond' : 'Pas encore de données', nbLignes(t.table) ? 'Aucune ligne ne correspond aux filtres de cette tuile.' : 'La liste ' + libelleTable(t.table) + ' n\'a pas encore de ligne.'));
+        corps.appendChild(etatVide(nbLignes(t.table) ? 'Aucune donnée ne correspond' : 'Pas encore de données', nbLignes(t.table) ? 'Aucune ligne ne correspond aux filtres de cette tuile.' : 'La table de données ' + libelleTable(t.table) + ' n\'a pas encore de ligne.'));
         return;
     }
     if (t.type === 'radar' && jeu.cats.length < 3) {
@@ -6593,7 +6662,7 @@ function bandeauCroise() {
     }).length;
     var texte = [creer('span', { texte: 'Filtré sur ' }), creer('strong', { texte: c.quoi }), creer('span', { texte: ', depuis « ' + (t.titre || 'une tuile') + ' ».' })];
     if (hors) {
-        texte.push(creer('span', { classe: 'w-mention', texte: ' ' + nombreSur(hors, 'tuile') + ' non ' + (hors > 1 ? 'filtrées : leurs listes n\'ont' : 'filtrée : sa liste n\'a') + ' pas cette colonne.' }));
+        texte.push(creer('span', { classe: 'w-mention', texte: ' ' + nombreSur(hors, 'tuile') + ' non ' + (hors > 1 ? 'filtrées : leurs tables de données n\'ont' : 'filtrée : sa table de données n\'a') + ' pas cette colonne.' }));
     }
     return creer('div', { classe: 'gb-croise', id: 'gCroise' }, [
         creer('span', { classe: 'fr-icon-filter-line gb-croise__ico', attrs: { 'aria-hidden': 'true' } }),
@@ -7539,7 +7608,7 @@ function formulaireGantt(form, b, redessiner, maj) {
     var cats = optionsColonnes(tid, estCategorie);
     form.appendChild(section('Tâches', [
         groupe('Nom de la tâche', champListe('eGTitre', toutes, b.colTitre, function (v) { b.colTitre = v; maj(); })),
-        rangee([groupe('Début', dates.length ? champListe('eGDebut', dates, b.colDebut, function (v) { b.colDebut = v; maj(); }) : creer('p', { classe: 'w-mention', id: 'eGDebut', texte: 'Cette liste n\'a pas de colonne de date.' })),
+        rangee([groupe('Début', dates.length ? champListe('eGDebut', dates, b.colDebut, function (v) { b.colDebut = v; maj(); }) : creer('p', { classe: 'w-mention', id: 'eGDebut', texte: 'Cette table de données n\'a pas de colonne de date.' })),
             groupe('Fin', champListe('eGFin', dates, b.colFin || '', function (v) { b.colFin = v || null; maj(); }, 'Aucune : un seul jour'))]),
         groupe('Fin prévue', champListe('eGPrevue', dates, b.colFinPrevue || '', function (v) { b.colFinPrevue = v || null; maj(); }, 'Aucune'), 'Le planning initial s\'affiche en grisé derrière chaque tâche.'),
         rangee([groupe('Couleur selon', champListe('eGCoul', cats, b.colCouleur || '', function (v) { b.colCouleur = v || null; redessiner('eGCoul'); }, 'Aucune')),
@@ -8442,7 +8511,7 @@ function donneesTabulaires(t) {
     }
     if (t.type === 'alertes') {
         var ra = reglesAlerte(t).map(function (r) { var e = etatRegleAlerte(r); return [r.nom || '', libelleTable(r.table), e.n === null ? '' : e.n, e.libelle]; });
-        return { entetes: ['Règle', 'Liste', 'Lignes concernées', 'Niveau'], lignes: ra, brut: ra };
+        return { entetes: ['Règle', 'Table de données', 'Lignes concernées', 'Niveau'], lignes: ra, brut: ra };
     }
     if (t.type === 'kpi' || t.type === 'gauge') {
         var k = calculKPI(t);
@@ -8646,10 +8715,10 @@ function ouvrirLignes(t, quoi, idx) {
         corps.push(creer('p', { classe: 'w-texte', texte: 'Aucune ligne.' }));
     }
     if (!liee && idx.length) {
-        corps.push(creer('p', { classe: 'w-mention', texte: 'Liste en lecture seule. Pour aller à une ligne depuis cette liste, liez ce widget à la liste ' + libelleTable(tid) + ' (réglages du widget, « Sélectionner par » sur cette liste).' }));
+        corps.push(creer('p', { classe: 'w-mention', texte: 'Liste en lecture seule. Pour aller à une ligne depuis cette liste, liez ce widget à la table de données ' + libelleTable(tid) + ' (réglages du widget, « Sélectionner par » sur cette table de données).' }));
     }
     corps.push(ul);
-    ouvrirModale({ titre: nombreSur(idx.length, 'ligne') + ' : ' + quoi, sousTitre: (t.titre ? t.titre + ' · ' : '') + 'liste ' + libelleIcone(tid), laterale: true, fermerDehors: true, corps: corps,
+    ouvrirModale({ titre: nombreSur(idx.length, 'ligne') + ' : ' + quoi, sousTitre: (t.titre ? t.titre + ' · ' : '') + 'table de données ' + libelleIcone(tid), laterale: true, fermerDehors: true, corps: corps,
         pied: [creer('span', { classe: 'w-pousse' }), bouton('Exporter ces lignes (CSV)', 'secondaire', 'download-line', function () {
                 var tous = [colT].concat(cols).filter(Boolean);
                 telechargerCSV((t.titre || 'lignes') + ' ' + quoi, tous.map(function (c) { return libCol(tid, c); }), idx.map(function (i) { return tous.map(function (c) { var col = infoColonne(tid, c); var v = lecteur(tid, c)(i); return estDate(col) ? texteCellule(tid, c, i) : (Array.isArray(v) ? v.join(', ') : v); }); }));
@@ -9278,16 +9347,16 @@ function etapesDroitsGenerique() {
     var proprio = { condition: 'user.Access in [OWNER]', droits: { R: true, U: true, C: true, D: true } };
     var tout = function (v) { return { R: v, U: v, C: v, D: v }; };
     var etapes = [
-        { titre: 'Ouvrir les règles', texte: 'Panneau de gauche, rubrique « Outils », « Permissions avancées ». En bas de la page, dans « Règles spéciales », la case « Autoriser les Éditeurs à modifier la structure » doit être décochée : sinon les éditeurs contournent toutes les règles. Si votre document a une règle commune en tête de chaque liste (personnes inactives, par exemple), gardez-la en première ligne de chaque liste ci-dessous.', modele: modeleReglesSpeciales() },
-        { titre: 'Comment poser une règle', texte: 'Bouton « Ajouter des règles pour la table », choisissez la liste : un bloc « Règles pour la table » apparaît. Le « + » ajoute une ligne ; collez la condition copiée ici. Cliquez sur une lettre pour la passer au vert (autorisé), cliquez encore pour la passer au rouge barré (refusé). R : lecture, U : modification, C : création, D : suppression. Les lignes se lisent de haut en bas : la première qui correspond à la personne s\'applique.', modele: modeleBarreAcl(titreOwner()) },
-        { titre: 'Cacher la page Admin', texte: 'Cette liste n\'a qu\'une colonne : ne recopiez pas les règles d\'une autre liste.', modele: modeleAcl(titreOwner(), [{ colonnes: 'Toutes', regles: [proprio, { droits: tout(false) }] }], 'aAclA') },
-        { titre: 'Protéger les réglages du widget', texte: 'La deuxième ligne rend la ligne témoin illisible : c\'est ainsi que le widget sait qui est propriétaire. Laissez « Tous les autres » sans réglage : la liste sert aussi aux autres widgets.', modele: modeleAcl(biblio, [{ colonnes: 'Toutes', regles: [proprio,
+        { titre: 'Ouvrir les règles', texte: 'Panneau de gauche, rubrique « Outils », « Permissions avancées ». En bas de la page, dans « Règles spéciales », la case « Autoriser les Éditeurs à modifier la structure » doit être décochée : sinon les éditeurs contournent toutes les règles. Si votre document a une règle commune en tête de chaque table de données (personnes inactives, par exemple), gardez-la en première ligne de chaque table de données ci-dessous.', modele: modeleReglesSpeciales() },
+        { titre: 'Comment poser une règle', texte: 'Bouton « Ajouter des règles pour la table », choisissez la table de données : un bloc « Règles pour la table » apparaît. Le « + » ajoute une ligne ; collez la condition copiée ici. Cliquez sur une lettre pour la passer au vert (autorisé), cliquez encore pour la passer au rouge barré (refusé). R : lecture, U : modification, C : création, D : suppression. Les lignes se lisent de haut en bas : la première qui correspond à la personne s\'applique.', modele: modeleBarreAcl(titreOwner()) },
+        { titre: 'Cacher la page Admin', texte: 'Cette table de données n\'a qu\'une colonne : ne recopiez pas les règles d\'une autre table de données.', modele: modeleAcl(titreOwner(), [{ colonnes: 'Toutes', regles: [proprio, { droits: tout(false) }] }], 'aAclA') },
+        { titre: 'Protéger les réglages du widget', texte: 'La deuxième ligne rend la ligne témoin illisible : c\'est ainsi que le widget sait qui est propriétaire. Laissez « Tous les autres » sans réglage : la table de données sert aussi aux autres widgets.', modele: modeleAcl(biblio, [{ colonnes: 'Toutes', regles: [proprio,
             { condition: 'rec.CLE == "' + CLE_ACCES_PARAMETRAGE + '"' + duW, droits: tout(false) },
             { condition: centrale ? 'rec.WIDGET == "' + NOM_WIDGET + '" or newRec.WIDGET == "' + NOM_WIDGET + '"' : 'user.Access != OWNER', droits: { R: true, U: false, C: false, D: false } },
             { note: 'laisser sans réglage' }] }], 'aAclB') }
     ];
     tablesDuWidget().forEach(function (t, k) {
-        etapes.push({ titre: 'La liste ' + libelleTable(t), texte: 'À adapter à votre besoin. Pour que les éditeurs la modifient, laissez « Tous les autres » sans réglage ; pour la lecture seule, réglez-la comme ci-dessous.', modele: modeleAcl(libelleTable(t), [{ colonnes: 'Toutes', regles: [proprio, { droits: { R: true, U: false, C: false, D: false } }] }], 'aAclT' + k) });
+        etapes.push({ titre: 'La table de données ' + libelleTable(t), texte: 'À adapter à votre besoin. Pour que les éditeurs la modifient, laissez « Tous les autres » sans réglage ; pour la lecture seule, réglez-la comme ci-dessous.', modele: modeleAcl(libelleTable(t), [{ colonnes: 'Toutes', regles: [proprio, { droits: { R: true, U: false, C: false, D: false } }] }], 'aAclT' + k) });
     });
     etapes.push({ titre: 'Enregistrer', texte: 'Cliquez sur le bouton « Enregistrer », en haut à gauche des Permissions avancées. Il devient gris et affiche « Enregistré » : c\'est le seul signe que vos règles sont prises en compte. Si vous quittez la page avant, toutes les règles posées sont perdues, sans avertissement.', modele: creer('p', { classe: 's-acl__enregistrer' }, [creer('span', { classe: 's-acl__btn', texte: 'Enregistrer' }), ' devient ', creer('span', { classe: 's-acl__btn s-acl__btn--fait', texte: 'Enregistré' })]) });
     etapes.push({ titre: 'Vérifier', texte: 'Bouton « Voir en tant que », en haut à droite des Permissions avancées, avec le courriel d\'un éditeur : il ne voit pas la page Admin, il fait ce que vos règles permettent, rien de plus.' });
@@ -9420,7 +9489,7 @@ function modeleBarreAcl(table) {
                 creer('td', {}, [creer('span', { classe: 's-acl__cond' }, [creer('span', { classe: 's-acl__num', texte: '2' }), creer('span', { classe: 's-acl__plus', texte: '+' }), creer('span', { classe: 's-acl__num', texte: '3' }), creer('span', { classe: 's-acl__saisie', texte: 'coller la condition ici' })])]),
                 creer('td', {}, [creer('span', { classe: 's-acl__droits' }, [creer('span', { classe: 's-acl__num', texte: '4' })].concat(['R', 'U', 'C', 'D'].map(function (l) { return creer('span', { classe: 's-acl__droit s-acl__droit--vide', texte: l }); })))])])])
         ]),
-        creer('p', { classe: 's-acl__legende', texte: '1 : choisir la liste. 2 : ajouter une ligne. 3 : coller la condition. 4 : cliquer les lettres (vert = autorisé, rouge barré = refusé). 5 : Enregistrer. 6 : vérifier.' })
+        creer('p', { classe: 's-acl__legende', texte: '1 : choisir la table de données. 2 : ajouter une ligne. 3 : coller la condition. 4 : cliquer les lettres (vert = autorisé, rouge barré = refusé). 5 : Enregistrer. 6 : vérifier.' })
     ]);
 }
 function rafraichirApresDroits(focusId) {
@@ -9535,7 +9604,7 @@ function rendreAucun(zone) {
 }
 function rendreAcces(zone) {
     zone.appendChild(creer('div', { classe: 'w-centre' }, [titreVue('WuitViz a besoin d\'un accès complet au document'),
-        creer('p', { classe: 'w-texte', texte: 'Dans le panneau de droite de ce widget, sous « Accès », choisissez « Accès complet au document ». WuitViz lit vos listes pour calculer les indicateurs, et n\'écrit que les réglages de ses tableaux de bord.' })]));
+        creer('p', { classe: 'w-texte', texte: 'Dans le panneau de droite de ce widget, sous « Accès », choisissez « Accès complet au document ». WuitViz lit vos tables de données pour calculer les indicateurs, et n\'écrit que les réglages de ses tableaux de bord.' })]));
 }
 function rendreEchec(zone) {
     zone.appendChild(creer('div', { classe: 'w-centre' }, [titreVue('Le chargement n\'a pas abouti'),
@@ -9920,6 +9989,20 @@ async function chargerTout() {
     await resoudreBibliotheque();
     await lireTableaux();
     await determinerDroits();
+    if (!etat.page && etat.peutParametrer && etat.niveauAcces === 'full' && !etat.biblio && !etat.bibliothequeTentee) {
+        etat.bibliothequeTentee = true;
+        try {
+            await assurerBibliotheque();
+            await lireTableaux();
+        }
+        catch (e) {
+            logSecurite('INFO', 'Table de données des réglages non créée à l\'ouverture', e);
+            await chargerMeta();
+            await resoudreBibliotheque();
+            await lireTableaux();
+        }
+        await determinerDroits();
+    }
     if (!etat.page && !etat.peutParametrer && !(etat.tableaux || []).length && etat.biblioCentrale && etat.lignesBiblio) {
         var ph = pageHeritageGenerale(etat.lignesBiblio);
         if (ph) {
@@ -10486,11 +10569,16 @@ function ouvrirChoixType(ctx) {
         grille.appendChild(bt);
         if (src) {
             var idM = 'gModele-' + code;
-            var btM = creer('button', { classe: 'gb-type gb-type--modele', attrs: { id: idM, type: 'button', 'aria-label': nomCat(code) + ', modèle « ' + src.m.nom + ' » : ajoute ses listes d\'exemple au document' } }, [
+            var btM = creer('button', { classe: 'gb-type gb-type--modele', attrs: { id: idM, type: 'button', 'aria-label': nomCat(code) + ', modèle « ' + src.m.nom + ' » : ajoute ses tables de données d\'exemple au document' } }, [
                 glypheType(code),
-                creer('span', { classe: 'gb-type__nom', texte: nomCat(code) }), creer('span', { classe: 'gb-type__desc', texte: 'Modèle « ' + src.m.nom + ' », avec ses listes d\'exemple' }),
-                creer('span', { classe: 'gb-etat gb-rang__etat gb-rang__etat--modele', texte: 'Modèle', attrs: { 'aria-hidden': 'true' } })]);
+                creer('span', { classe: 'gb-type__nom', texte: nomCat(code) }), creer('span', { classe: 'gb-type__desc', texte: 'Modèle « ' + src.m.nom + ' », avec ses tables de données d\'exemple' }),
+                creer('span', { classe: 'gb-etat gb-rang__etat gb-rang__etat--modele', texte: 'Modèle', attrs: { 'aria-hidden': 'true' } }),
+                mentionReserve(idM + '-reserve', reserveModele(), 'span')]);
             btM.addEventListener('click', function () { fermerModale(); relayer(ajouterTuileDeModele(ctx, src.m, src.k), 'Ajout de la tuile du modèle'); });
+            appliquerReserve(btM, reserveModele(), idM + '-reserve');
+            if (btM.disabled) {
+                btM.classList.add('gb-type--bloque');
+            }
             grille.appendChild(btM);
         }
     };
@@ -10526,11 +10614,11 @@ function ouvrirChoixType(ctx) {
    modèle crée ses listes d'exemple dans le document, après confirmation. */
 async function ajouterTuileDeModele(ctx, m, k) {
     var b = etat.brouillon;
-    var rep = await choisirTablesModele(m, 'Le widget va créer ' + (m.tables.length > 1 ? 'les listes ' : 'la liste ') + m.tables.map(function (t) { return t.titre; }).join(' et ') + ' dans votre document, avec leurs colonnes et leurs listes de choix. Elles restent dans le document, même si vous retirez la tuile.', 'Ajouter des lignes d\'exemple (datées autour d\'aujourd\'hui), pour voir tout de suite la tuile à l\'œuvre');
+    var rep = await choisirTablesModele(m, 'Le widget va créer ' + (m.tables.length > 1 ? 'les tables de données ' : 'la table de données ') + m.tables.map(function (t) { return t.titre; }).join(' et ') + ' dans votre document, avec leurs colonnes et leurs listes de choix. Elles restent dans le document, même si vous retirez la tuile.', 'Ajouter des lignes d\'exemple (datées autour d\'aujourd\'hui), pour voir tout de suite la tuile à l\'œuvre');
     if (rep === null) {
         return;
     }
-    afficherLoader('Création des listes…');
+    afficherLoader('Création des tables de données…');
     try {
         var res = await creerTablesModele(m, rep.avec, rep.choix);
         if (b && b.tablesCreees) {
@@ -10539,12 +10627,12 @@ async function ajouterTuileDeModele(ctx, m, k) {
         var cfg = configDepuisModele(m, res.T);
         await chargerDonneesTables(tablesDuTableau(cfg));
         masquerLoader();
-        afficherSucces((res.creees.length ? 'Listes prêtes : ' : 'Listes existantes utilisées : ') + Object.keys(res.T).map(function (x) { return libelleTable(res.T[x]); }).join(' et ') + '.');
+        afficherSucces((res.creees.length ? 'Tables de données prêtes : ' : 'Tables de données existantes utilisées : ') + Object.keys(res.T).map(function (x) { return libelleTable(res.T[x]); }).join(' et ') + '.');
         ouvrirEditeurTuile(ctx, null, cfg.tuiles[k]);
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits sur ce document ne permettent pas de créer des listes.' : 'Les listes du modèle n\'ont pas pu être créées.', e);
+        afficherErreur(texteRefus(e, 'Vos droits sur ce document ne permettent pas de créer des tables de données.', 'Les tables de données du modèle n\'ont pas pu être créées.', true), e);
     }
 }
 function ouvrirEditeurTuile(ctx, index, tuileNeuve) {
@@ -10560,7 +10648,7 @@ function ouvrirEditeurTuile(ctx, index, tuileNeuve) {
         oublierApercu(apercu);
         vider(apercu);
         if (b.table && !etat.donnees[b.table] && !etat.illisibles[b.table]) {
-            apercu.appendChild(etatVide('Lecture de la liste…', ''));
+            apercu.appendChild(etatVide('Lecture de la table de données…', ''));
             relayer(assurerDonnees(b.table).then(majApercu), 'Données de l\'aperçu');
             return;
         }
@@ -10637,7 +10725,7 @@ function validerTuile(b) {
         return 'Écrivez un titre ou un texte.';
     }
     if (b.type !== 'text' && !b.table) {
-        return 'Choisissez une liste.';
+        return 'Choisissez une table de données.';
     }
     var p = problemeTuile(b);
     return p;
@@ -10764,7 +10852,7 @@ function construireFormulaire(form, b, redessiner, majApercu, o) {
             formulaireAlertes(contenus.lignes, b, redessiner, maj);
         }
         else {
-        contenus.lignes.appendChild(groupe(libListe('Liste'), champListe('eTable', tablesUtilisateur().map(function (x) { return { valeur: x, libelle: libelleTable(x) }; }), tid, function (v) {
+        contenus.lignes.appendChild(groupe(libListe('Table de données'), champListe('eTable', tablesUtilisateur().map(function (x) { return { valeur: x, libelle: libelleTable(x) }; }), tid, function (v) {
             var neuve = nouvelleTuile(b.type, v);
             neuve.id = b.id;
             neuve.taille = b.taille;
@@ -10773,7 +10861,7 @@ function construireFormulaire(form, b, redessiner, majApercu, o) {
             Object.keys(b).forEach(function (x) { delete b[x]; });
             Object.assign(b, neuve);
             relayer(assurerDonnees(v).then(function () { redessiner('eTable'); }), 'Changement de liste');
-        }, 'Choisissez une liste')));
+        }, 'Choisissez une table de données')));
         if (tid) {
             voletLignes(contenus.lignes, b, redessiner, maj);
             var tmp = creer('div', {});
@@ -10940,7 +11028,7 @@ function editeurMesure(b, redessiner, maj, o) {
     var a = agregat(m.agg);
     if (a.col >= 1) {
         var c1 = colonnesPour(tid, m.agg, 1).map(function (c) { return { valeur: c.colId, libelle: c.label }; });
-        var champs = [groupe(a.col === 2 ? (m.agg === 'avgDuration' ? 'De la date (A)' : (m.agg === 'last' ? 'Valeur' : 'Colonne A')) : 'Colonne', c1.length ? champListe('eCol', c1, m.col, function (v) { m.col = v; maj(); }) : creer('p', { classe: 'w-mention', id: 'eCol', texte: 'Aucune colonne adaptée dans cette liste.' }))];
+        var champs = [groupe(a.col === 2 ? (m.agg === 'avgDuration' ? 'De la date (A)' : (m.agg === 'last' ? 'Valeur' : 'Colonne A')) : 'Colonne', c1.length ? champListe('eCol', c1, m.col, function (v) { m.col = v; maj(); }) : creer('p', { classe: 'w-mention', id: 'eCol', texte: 'Aucune colonne adaptée dans cette table de données.' }))];
         if (a.col === 2) {
             var c2 = colonnesPour(tid, m.agg, 2).map(function (c) { return { valeur: c.colId, libelle: c.label }; });
             champs.push(groupe(m.agg === 'avgDuration' ? 'À la date (B)' : (m.agg === 'last' ? 'Date du relevé' : 'Colonne B'), champListe('eCol2', c2, m.col2, function (v) { m.col2 = v; maj(); })));
@@ -10995,7 +11083,7 @@ function formulaireKPI(form, b, redessiner, maj) {
     var cmpBloc = [caseOption('eCmp', 'Comparer à la période précédente', !!b.comparer, function (on) {
             b.comparer = on ? { col: (dates[0] || {}).valeur || null, periode: 'month' } : null;
             redessiner('eCmp');
-        }, dates.length ? 'Affiche la valeur de la période en cours et l\'évolution, en + ou en - avec une flèche.' : 'Cette liste n\'a pas de colonne de date.')];
+        }, dates.length ? 'Affiche la valeur de la période en cours et l\'évolution, en + ou en - avec une flèche.' : 'Cette table de données n\'a pas de colonne de date.')];
     if (b.comparer) {
         cmpBloc.push(rangee([groupe('Colonne de date', champListe('eCmpCol', dates, b.comparer.col, function (v) { b.comparer.col = v; maj(); })),
             groupe('Périodes', champListe('eCmpPer', PERIODES_COMPARAISON.map(function (p) { return { valeur: p.code, libelle: p.nom }; }), b.comparer.periode, function (v) { b.comparer.periode = v; maj(); }), 'Quand le filtre de période du tableau de bord porte sur la même colonne, la comparaison le suit.')]));
@@ -11010,7 +11098,7 @@ function formulaireKPI(form, b, redessiner, maj) {
 }
 function editeurCible(b, modes, redessiner, maj) {
     b.cible = b.cible || null;
-    var noms = { fixe: 'Un nombre fixe', somme: 'La somme d\'une colonne', colonne: 'La somme d\'une colonne, par catégorie', table: 'Lu dans une autre liste' };
+    var noms = { fixe: 'Un nombre fixe', somme: 'La somme d\'une colonne', colonne: 'La somme d\'une colonne, par catégorie', table: 'Lu dans une autre table de données' };
     var mode = b.cible ? b.cible.mode : '';
     var bloc = [groupe('Objectif', champListe('eCible', [{ valeur: '', libelle: 'Pas d\'objectif' }].concat(modes.map(function (m) { return { valeur: m, libelle: noms[m] }; })), mode, function (v) {
             if (!v) {
@@ -11038,7 +11126,7 @@ function editeurCible(b, modes, redessiner, maj) {
         bloc.push(groupe('Valeur de l\'objectif', champSaisie('eCibleVal', c.valeur === null || c.valeur === undefined ? '' : nombreLocale(c.valeur, 6), function (v) { var n = lireNombreSaisi(v); c.valeur = typeof n === 'number' ? n : null; maj(); }, { clavier: 'decimal' }), 'Saisie à la française, par exemple ' + nombreLocale(12500.5, 2)));
     }
     if (c && c.mode === 'somme') {
-        bloc.push(rangee([groupe(libListe('Liste'), champListe('eCibleTable', tablesUtilisateur().map(function (x) { return { valeur: x, libelle: libelleIcone(x) }; }), c.table || b.table, function (v) {
+        bloc.push(rangee([groupe(libListe('Table de données'), champListe('eCibleTable', tablesUtilisateur().map(function (x) { return { valeur: x, libelle: libelleIcone(x) }; }), c.table || b.table, function (v) {
                 c.table = v;
                 c.col = (optionsColonnes(v, estNum)[0] || {}).valeur || null;
                 relayer(assurerDonnees(v).then(function () { redessiner('eCibleTable'); }), 'Liste de l\'objectif');
@@ -11048,7 +11136,7 @@ function editeurCible(b, modes, redessiner, maj) {
         bloc.push(groupe('Colonne de l\'objectif', champListe('eCibleCol', optionsColonnes(b.table, estNum), c.col, function (v) { c.col = v; maj(); }), 'Additionnée pour chaque catégorie, par exemple BUDGET pour CONSOMME.'));
     }
     if (c && c.mode === 'table') {
-        bloc.push(rangee([groupe(libListe('Liste des objectifs'), champListe('eCibleTable', tablesUtilisateur().map(function (x) { return { valeur: x, libelle: libelleIcone(x) }; }), c.table, function (v) {
+        bloc.push(rangee([groupe(libListe('Table de données des objectifs'), champListe('eCibleTable', tablesUtilisateur().map(function (x) { return { valeur: x, libelle: libelleIcone(x) }; }), c.table, function (v) {
                 c.table = v;
                 c.cle = (optionsColonnes(v, estCategorie)[0] || {}).valeur;
                 c.col = (optionsColonnes(v, estNum)[0] || {}).valeur;
@@ -11104,7 +11192,7 @@ function formulaireBarres(form, b, redessiner, maj) {
 }
 function formulaireLigne(form, b, redessiner, maj) {
     var dates = optionsColonnes(b.table, estDate);
-    form.appendChild(section('Temps', [rangee([groupe('Colonne de date', dates.length ? champListe('eDate', dates, b.colDate, function (v) { b.colDate = v; maj(); }) : creer('p', { classe: 'w-mention', id: 'eDate', texte: 'Cette liste n\'a pas de colonne de date.' })),
+    form.appendChild(section('Temps', [rangee([groupe('Colonne de date', dates.length ? champListe('eDate', dates, b.colDate, function (v) { b.colDate = v; maj(); }) : creer('p', { classe: 'w-mention', id: 'eDate', texte: 'Cette table de données n\'a pas de colonne de date.' })),
             groupe('Un point par', champListe('ePas', PAS_TEMPS.map(function (p) { return { valeur: p.code, libelle: p.nom }; }), b.pas || 'month', function (v) { b.pas = v; maj(); }))]),
         choixNombre('eDerniers', 'Afficher seulement les dernières', b, 'derniers', 0, 0, 400, maj, 'périodes, jusqu\'à la période en cours (0 = toutes)')]));
     form.appendChild(section('Valeurs', editeurMesure(b, redessiner, maj).concat([
@@ -11129,7 +11217,7 @@ function formulaireJauge(form, b, redessiner, maj) {
 }
 function formulaireHistogramme(form, b, redessiner, maj) {
     var nums = optionsColonnes(b.table, estNum);
-    form.appendChild(section('Tranches', [rangee([groupe('Colonne de nombres', nums.length ? champListe('eValeur', nums, b.colValeur, function (v) { b.colValeur = v; maj(); }) : creer('p', { classe: 'w-mention', id: 'eValeur', texte: 'Cette liste n\'a pas de colonne de nombres.' })),
+    form.appendChild(section('Tranches', [rangee([groupe('Colonne de nombres', nums.length ? champListe('eValeur', nums, b.colValeur, function (v) { b.colValeur = v; maj(); }) : creer('p', { classe: 'w-mention', id: 'eValeur', texte: 'Cette table de données n\'a pas de colonne de nombres.' })),
         groupe('Nombre de tranches', champListe('eClasses', [{ valeur: '', libelle: 'Automatique' }].concat([4, 5, 6, 8, 10, 12, 15, 20].map(function (n) { return { valeur: String(n), libelle: String(n) }; })), b.classes ? String(b.classes) : '', function (v) { b.classes = v ? parseInt(v, 10) : null; maj(); }))])]));
 }
 function formulaireEntonnoir(form, b, redessiner, maj) {
@@ -12241,7 +12329,7 @@ var MODELES = [
                     { type: 'table', titre: 'Référentiel des indicateurs', table: I, taille: 'XL', tableMode: 'top', colonnes: ['INDICATEUR', 'DOMAINE', 'RESPONSABLE', 'FREQUENCE', 'UNITE'], triCol: 'INDICATEUR', triSens: 'asc', max: 30, filtres: [] }
                 ] };
         } },
-    { id: 'attention', nom: 'Points d\'attention', icone: 'alarm-warning-line', description: 'Courriers en retard ou sans responsable, contrats à renouveler : ce qui demande une action, sur plusieurs listes.',
+    { id: 'attention', nom: 'Points d\'attention', icone: 'alarm-warning-line', description: 'Courriers en retard ou sans responsable, contrats à renouveler : ce qui demande une action, sur plusieurs tables de données.',
         tables: [{ id: 'COURRIERS', titre: '✉️ Courriers', colonnes: [
                     { id: 'OBJET', type: 'Text' }, { id: 'EXPEDITEUR', type: 'Text' },
                     { id: 'STATUT', type: 'Choice', widgetOptions: optionsChoixCouleurs(['Reçu', 'Attribué', 'En rédaction', 'Répondu'], [7, 0, 2, 3]) },
@@ -12276,7 +12364,7 @@ var MODELES = [
                 } }],
         tableau: function (T) {
             var C = T.COURRIERS, K = T.CONTRATS;
-            return { nom: 'Points d\'attention', description: 'Ce qui demande une action, calculé à partir des listes à chaque affichage.', table: C, periode: null, filtres: [],
+            return { nom: 'Points d\'attention', description: 'Ce qui demande une action, calculé à partir des tables de données à chaque affichage.', table: C, periode: null, filtres: [],
                 tuiles: [
                     { type: 'alertes', titre: 'Points d\'attention', table: C, taille: 'XL', filtres: [], regles: [
                             { nom: 'Courriers en retard', table: C, filtres: [{ col: 'STATUT', op: 'not', val: ['Répondu'] }, { col: 'ECHEANCE', op: 'past' }], orange: 1, rouge: 5,
@@ -12403,9 +12491,9 @@ function configDepuisModele(m, T) {
     cfg.origine = 'modele:' + m.id;
     return cfg;
 }
-var ETAPES_CREATION = ['Point de départ', 'La liste', 'Les tuiles', 'Affichage et filtres', 'Récapitulatif'];
+var ETAPES_CREATION = ['Point de départ', 'La table de données', 'Les tuiles', 'Affichage et filtres', 'Récapitulatif'];
 var ETAPES_PARAMETRAGE = ['Général', 'Les tuiles', 'Affichage et filtres', 'Publication'];
-var LIBELLES_ETAPES_TDB = { 'Général': 'Le nom et la liste', 'Les tuiles': 'Les tuiles', 'Affichage et filtres': 'Les filtres', 'Publication': 'Publier' };
+var LIBELLES_ETAPES_TDB = { 'Général': 'Le nom et la table de données', 'Les tuiles': 'Les tuiles', 'Affichage et filtres': 'Les filtres', 'Publication': 'Publier' };
 function demarrerCreation(rubrique) {
     if (!etat.peutParametrer) {
         return;
@@ -12441,14 +12529,14 @@ async function quitterAssistant(versAutre) {
         if (b.tablesCreees.length) {
             var noms = b.tablesCreees.map(libelleTable).join(', ');
             var plu = b.tablesCreees.length > 1;
-            var sup = await confirmerAction('Supprimer aussi les listes du modèle ?', 'Le widget a créé ' + (plu ? 'les listes ' : 'la liste ') + noms + ' pour ce modèle. ' + (plu ? 'Les supprimer' : 'La supprimer') + ' avec leurs lignes ? Choisissez Annuler pour ' + (plu ? 'les garder' : 'la garder') + '.', 'Supprimer les listes', { danger: true });
+            var sup = await confirmerAction('Supprimer aussi les tables de données du modèle ?', 'Le widget a créé ' + (plu ? 'les tables de données ' : 'la table de données ') + noms + ' pour ce modèle. ' + (plu ? 'Les supprimer' : 'La supprimer') + ' avec leurs lignes ? Choisissez Annuler pour ' + (plu ? 'les garder' : 'la garder') + '.', 'Supprimer les tables de données', { danger: true });
             if (sup) {
                 try {
                     await agir(b.tablesCreees.map(function (t) { return ['RemoveTable', t]; }));
-                    annoncer('Listes du modèle supprimées.');
+                    annoncer('Tables de données du modèle supprimées.');
                 }
                 catch (e) {
-                    afficherErreur('Les listes du modèle n\'ont pas pu être supprimées. Vous pouvez les supprimer dans Données brutes.', e);
+                    afficherErreur('Les tables de données du modèle n\'ont pas pu être supprimées. Vous pouvez les supprimer dans Données brutes.', e);
                 }
             }
         }
@@ -12643,13 +12731,14 @@ function rendreAtelierTdb(zone) {
         panneau.appendChild(creer('div', { classe: 'gb-publier-tdb fr-mb-3w' }, [
             creer('p', { classe: 'w-texte', texte: 'Publier crée une nouvelle page dans le document. Les utilisateurs y voient ce tableau de bord, sans pouvoir modifier son paramétrage.' }),
             creer('p', { classe: 'w-texte' }, ['Nom de la page : ', creer('strong', { texte: b.cfg.nom || 'Sans nom' })]),
-            creer('div', { classe: 'gb-param-actions' }, [bouton('Publier la page', null, 'send-plane-line', publierTdbAtelier, { id: 'aPublier' })])]));
+            mentionReserve('aPublierReserve', reservePage(true)),
+            creer('div', { classe: 'gb-param-actions' }, [appliquerReserve(bouton('Publier la page', null, 'send-plane-line', publierTdbAtelier, { id: 'aPublier' }), reservePage(true), 'aPublierReserve')])]));
     }
     if (corps) {
         panneau.appendChild(corps);
     }
     var danger = creer('div', { classe: 'gb-param-fin gb-param-fin--danger' }, [creer('p', { classe: 'gb-param-fin__titre', texte: 'Supprimer le tableau de bord' }),
-        creer('p', { classe: 'w-mention', texte: 'Ses réglages sont effacés. Vos listes ne sont pas touchées.' }),
+        creer('p', { classe: 'w-mention', texte: 'Ses réglages sont effacés. Vos tables de données ne sont pas touchées.' }),
         bouton('Supprimer le tableau de bord', 'secondaire', 'delete-line', supprimerTableau, { petit: true, id: 'aSupprimer', classe: 'gb-danger gb-bouton-danger' })]);
     var cols = [creer('nav', { classe: 'gb-constr__etapes', attrs: { 'aria-label': 'Étapes' } }, [titreParametrageAtelier(), ol, danger]), panneau];
     if (!plein) {
@@ -12814,7 +12903,7 @@ function suggestionsElements() {
     });
     return res;
 }
-function carteSuggestion(id, titre, sous, visuel, action, etatTexte, pied) {
+function carteSuggestion(id, titre, sous, visuel, action, etatTexte, pied, reserve) {
     if (!etat.majA) {
         etat.majA = new Date();
     }
@@ -12827,8 +12916,13 @@ function carteSuggestion(id, titre, sous, visuel, action, etatTexte, pied) {
         etatTexte ? creer('span', { classe: 'gb-etat gb-rang__etat' + (etatTexte === 'Publié' ? '' : (modele ? ' gb-rang__etat--modele' : (sug ? ' gb-rang__etat--suggestion' : ' gb-rang__etat--brouillon'))), texte: etatTexte, attrs: { 'aria-hidden': 'true' } }) : null,
         creer('span', { classe: 'gb-rang__titre', texte: titre }), sous ? creer('span', { classe: 'gb-rang__sous' }, [typeof sous === 'string' ? document.createTextNode(sous) : sous]) : null,
         sug ? null : creer('span', { classe: 'gb-tuile__maj gb-rang__maj', texte: texteMiseAJour(), attrs: { 'aria-hidden': 'true' } }),
+        reserve ? mentionReserve(id + '-reserve', reserve, 'span') : null,
         pied ? creer('span', { classe: 'gb-rang__pied', attrs: { 'aria-hidden': 'true' } }, [pied, creer('span', { classe: 'fr-icon-arrow-right-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } })]) : null]);
     bt.addEventListener('click', function () { relayer(action(), titre); });
+    if (reserve && reserve.bloque) {
+        bt.disabled = true;
+        bt.classList.add('gb-rang__carte--bloquee');
+    }
     return bt;
 }
 function badgeStatutVz(cle, long) {
@@ -12870,13 +12964,17 @@ function encartFichierVz() {
         creer('p', {}, [creer('a', { classe: 'fr-link', id: 'dLienImport', texte: 'Comment importer un fichier dans Grist', attrs: { href: 'https://support.getgrist.com/fr/imports/', target: '_blank', rel: 'noopener', title: 'Comment importer un fichier dans Grist - nouvelle fenêtre' } })]),
         creer('p', { texte: 'Revenez ensuite ici et choisissez « Mes données sont dans ce document » : votre nouvelle table y apparaît.' })]);
 }
-function carteZero(id, titre, texte, action, desactive) {
+function carteZero(id, titre, texte, action, desactive, reserve) {
+    if (reserve && reserve.bloque) {
+        desactive = true;
+    }
     var b = bouton('Commencer', null, 'arrow-right-line', function () { return relayer(action(), titre); }, { petit: true, id: id, iconeDroite: true });
     b.disabled = !!desactive;
     var c = creer('div', { classe: 'gb-rang__vide' + (desactive ? ' gb-rang__vide--off' : '') }, [
         creer('span', { classe: 'gb-rang__vide-vig', attrs: { 'aria-hidden': 'true' } }, [creer('span', { classe: 'fr-icon-add-line' })]),
-        creer('span', { classe: 'gb-rang__vide-texte' }, [creer('span', { classe: 'gb-rang__vide-nom', texte: titre }), creer('span', { classe: 'w-mention', texte: texte })]),
+        creer('span', { classe: 'gb-rang__vide-texte' }, [creer('span', { classe: 'gb-rang__vide-nom', texte: titre }), creer('span', { classe: 'w-mention', texte: texte }), reserve ? mentionReserve(id + '-reserve', reserve, 'span') : null]),
         creer('span', { classe: 'gb-rang__vide-bas' }, [b])]);
+    appliquerReserve(b, reserve ? { texte: reserve.texte } : null, id + '-reserve');
     c.addEventListener('click', function (ev) { if (!ev.target.closest('button') && !b.disabled) {
         b.click();
     } });
@@ -12975,7 +13073,7 @@ function rendreDepart(bloc) {
         sugg[rang.cle].filter(function (t) { return !dejaCree(t.titre); }).forEach(function (t, k) {
             var t2 = Object.assign(cloner(t), { taille: 'XL' });
             var vis = vignetteReelle({ tuiles: [t2] }, 'dv' + rang.cle + k + '-', 460) || miniApercu([t]);
-            grille.appendChild(carteSuggestion('dS-' + rang.cle + '-' + k, t.titre, etiquetteTable(t.table), vis, function () { ouvrirConstructionAvec(t); return Promise.resolve(); }, 'Suggestion'));
+            grille.appendChild(carteSuggestion('dS-' + rang.cle + '-' + k, t.titre, etiquetteTable(t.table), vis, function () { ouvrirConstructionAvec(t); return Promise.resolve(); }, 'Suggestion', undefined, reserveBiblio()));
         });
         if (rang.types.length > 1) {
             rang.types.forEach(function (ty) {
@@ -12983,12 +13081,12 @@ function rendreDepart(bloc) {
                 var def = TYPES_TUILES.filter(function (x) { return x.code === ty; })[0] || {};
                 var nomT = NOMS_CATEGORIES[ty] || def.nom || ty;
                 var neuve = !src && (aDesDonnees || ty === 'croise');
-                grille.appendChild(carteSuggestion('dM-' + rang.cle + '-' + ty, nomT, src ? 'Modèle « ' + src.m.nom + ' »' : (neuve ? 'Sur une de vos listes' : 'Modèle « ' + MODELES[0].nom + ' »'), vignetteType(ty, nomT), function () {
+                grille.appendChild(carteSuggestion('dM-' + rang.cle + '-' + ty, nomT, src ? 'Modèle « ' + src.m.nom + ' »' : (neuve ? 'Sur une de vos tables de données' : 'Modèle « ' + MODELES[0].nom + ' »'), vignetteType(ty, nomT), function () {
                     if (src) {
                         return utiliserModeleElement(src.m, src.k);
                     }
                     return neuve ? ouvrirConstructionNeuve(ty) : utiliserModeleType(MODELES[0], ty);
-                }, src ? 'Modèle' : 'À construire'));
+                }, src ? 'Modèle' : 'À construire', undefined, src || !neuve ? reserveModele() : reserveBiblio()));
             });
         }
         else {
@@ -13003,29 +13101,29 @@ function rendreDepart(bloc) {
                     return;
                 }
                 var t = cfgF.tuiles[k];
-                grille.appendChild(carteSuggestion('dM-' + rang.cle + '-' + m.id, t.titre, 'Modèle « ' + m.nom + ' »', miniApercu([Object.assign(cloner(t), { taille: 'XL' })], true), function () { return utiliserModeleElement(m, k); }, 'Modèle', 'Utiliser ce modèle'));
+                grille.appendChild(carteSuggestion('dM-' + rang.cle + '-' + m.id, t.titre, 'Modèle « ' + m.nom + ' »', miniApercu([Object.assign(cloner(t), { taille: 'XL' })], true), function () { return utiliserModeleElement(m, k); }, 'Modèle', 'Utiliser ce modèle', reserveModele()));
             });
         }
-        grille.appendChild(carteZero('dZ-' + rang.cle, 'Choisir une liste moi-même', aDesDonnees ? 'Vous choisissez la liste et les colonnes.' : 'Ce document n\'a pas encore de liste de données.', function () { return ouvrirConstructionNeuve(rang.cle); }, !aDesDonnees));
+        grille.appendChild(carteZero('dZ-' + rang.cle, 'Choisir une table de données moi-même', aDesDonnees ? 'Vous choisissez la table de données et les colonnes.' : 'Ce document n\'a pas encore de table de données.', function () { return ouvrirConstructionNeuve(rang.cle); }, !aDesDonnees, reserveBiblio()));
     }
     else if (b.rubrique === 'tdb') {
         (charge ? cartesCreees(function (t) { return !t.config.seul; }, 'dC-tdb-') : []).forEach(function (c) { grille.appendChild(c); });
         (charge ? suggestionsDocument().filter(function (x) { return !dejaCree(x.nom); }).slice(0, 3) : []).forEach(function (x, k) {
-            grille.appendChild(carteSuggestion('dS-tdb-' + k, x.nom, etiquetteTable(x.table), vignetteReelle(x, 'dvt' + k + '-') || miniApercu(x.tuiles), function () { return utiliserConfig(cloner(x)); }, 'Suggestion'));
+            grille.appendChild(carteSuggestion('dS-tdb-' + k, x.nom, etiquetteTable(x.table), vignetteReelle(x, 'dvt' + k + '-') || miniApercu(x.tuiles), function () { return utiliserConfig(cloner(x)); }, 'Suggestion', undefined, reserveBiblio()));
         });
         MODELES.forEach(function (m) {
-            grille.appendChild(carteSuggestion('dM-tdb-' + m.id, m.nom, m.description, miniApercu(configModeleFictive(m).tuiles), function () { return utiliserModele(m); }, 'Modèle', 'Utiliser ce modèle'));
+            grille.appendChild(carteSuggestion('dM-tdb-' + m.id, m.nom, m.description, miniApercu(configModeleFictive(m).tuiles), function () { return utiliserModele(m); }, 'Modèle', 'Utiliser ce modèle', reserveModele()));
         });
         grille.appendChild(carteZero('dZ-tdb', 'Un tableau de bord vide', 'Vous ajoutez les éléments un par un.', function () {
             return utiliserConfig({ nom: '', description: '', table: meilleureListe() || tables[0] || null, periode: null, filtres: [], tuiles: [] });
-        }, false));
+        }, false, reserveBiblio()));
     }
     else if (b.rubrique === 'droits') {
         grille = creer('div', { classe: 'gb-accueil__droits' }, [contenuDroits()]);
     }
     else if (b.rubrique === 'reprise') {
         items.forEach(function (it, k) {
-            grille.appendChild(carteSuggestion('dS-rep-' + k, it.nom, it.source ? it.source.nom : '', null, function () { return chargerListesDocument().then(function () { return utiliserConfig(fusionnerReprises([it])); }); }));
+            grille.appendChild(carteSuggestion('dS-rep-' + k, it.nom, it.source ? it.source.nom : '', null, function () { return chargerListesDocument().then(function () { return utiliserConfig(fusionnerReprises([it])); }); }, undefined, undefined, reserveBiblio()));
         });
         if (items.length > 1) {
             bas.push(bouton('En reprendre plusieurs', 'secondaire', null, function () { return choisirDepart('reprise'); }, { id: 'dReprise' }));
@@ -13045,7 +13143,7 @@ function rendreDepart(bloc) {
 }
 var TITRES_SCENE = { mes: 'Les tableaux de bord', fichier: 'Mes données sont dans un fichier', reprise: 'Mes anciens réglages', droits: 'Les droits' };
 async function chargerListesDocument() {
-    afficherLoader('Analyse de vos listes…');
+    afficherLoader('Analyse de vos tables de données…');
     try {
         await chargerMeta();
         var tids = tablesUtilisateur();
@@ -13089,7 +13187,7 @@ async function ouvrirConstructionNeuve(type) {
         }
     }
     catch (e) {
-        afficherErreur('Vos listes n\'ont pas pu être lues.', e);
+        afficherErreur('Vos tables de données n\'ont pas pu être lues.', e);
         return;
     }
     var tid = meilleureListe();
@@ -13154,7 +13252,7 @@ function rendreConstruction(zone) {
         creer('p', { classe: 'w-mention', texte: 'Ajoutez d\'autres tuiles autour de cet élément : il devient un tableau de bord.' }),
         bouton('Transformer en tableau de bord', 'secondaire', 'layout-grid-line', ajouterAutresTuiles, { petit: true, id: 'eAutres' })]);
     var danger = existe ? creer('div', { classe: 'gb-param-fin gb-param-fin--danger' }, [creer('p', { classe: 'gb-param-fin__titre', texte: 'Supprimer l\'élément' }),
-        creer('p', { classe: 'w-mention', texte: publie ? 'L\'élément et sa page disparaissent du document. Vos listes ne sont pas touchées.' : 'L\'élément disparaît du document. Vos listes ne sont pas touchées.' }),
+        creer('p', { classe: 'w-mention', texte: publie ? 'L\'élément et sa page disparaissent du document. Vos tables de données ne sont pas touchées.' : 'L\'élément disparaît du document. Vos tables de données ne sont pas touchées.' }),
         bouton('Supprimer l\'élément', 'secondaire', 'delete-line', supprimerElement, { petit: true, id: 'eSupprimer', classe: 'gb-danger gb-bouton-danger' })]) : null;
     var form = creer('nav', { classe: 'gb-constr__etapes', attrs: { 'aria-label': 'Étapes' } });
     var panneau = creer('section', { classe: 'gb-constr__panneau', attrs: { 'aria-label': 'Réglages' } });
@@ -13164,7 +13262,7 @@ function rendreConstruction(zone) {
         oublierApercu(apercu);
         vider(apercu);
         if (b.table && !etat.donnees[b.table] && !etat.illisibles[b.table]) {
-            apercu.appendChild(etatVide('Lecture de la liste…', ''));
+            apercu.appendChild(etatVide('Lecture de la table de données…', ''));
             relayer(assurerDonnees(b.table).then(majApercu), 'Données de l\'aperçu');
             return;
         }
@@ -13361,7 +13459,7 @@ async function enregistrerConfigElement(nom, libelleLoader) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits sur ce document ne permettent pas d\'enregistrer.' : 'L\'enregistrement n\'a pas abouti. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits sur ce document ne permettent pas d\'enregistrer.', 'L\'enregistrement n\'a pas abouti. Réessayez.', !etat.biblio), e);
         return null;
     }
 }
@@ -13430,7 +13528,8 @@ function contenuPublierElement(c, publie, modifie, allerNom) {
         if (err) {
             enfants.push(creer('p', { classe: 'w-mention', id: 'ePublierAttente', texte: 'À terminer avant de publier : ' + minuscule(err) }));
         }
-        var bp = bouton('Publier la page', null, 'send-plane-line', publierElement, { id: 'ePublier' });
+        var bp = appliquerReserve(bouton('Publier la page', null, 'send-plane-line', publierElement, { id: 'ePublier' }), reservePage(true), 'ePublierReserve');
+        enfants.push(mentionReserve('ePublierReserve', reservePage(true)));
         enfants.push(creer('div', { classe: 'gb-param-actions' }, [bp]));
     }
     else {
@@ -13446,7 +13545,7 @@ function contenuPublierElement(c, publie, modifie, allerNom) {
 }
 async function retirerPageElement(badge) {
     var nom = etat.nomsPages[badge] || '';
-    var ok = await confirmerAction('Retirer la page « ' + nom + ' » ?', 'La page disparaît du document. L\'élément reste dans vos brouillons, et vos listes ne sont pas touchées.', 'Retirer la page', { danger: true });
+    var ok = await confirmerAction('Retirer la page « ' + nom + ' » ?', 'La page disparaît du document. L\'élément reste dans vos brouillons, et vos tables de données ne sont pas touchées.', 'Retirer la page', { danger: true });
     if (!ok) {
         return;
     }
@@ -13470,7 +13569,7 @@ async function retirerPageElement(badge) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de retirer cette page.' : 'La page n\'a pas été retirée. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de retirer cette page.', 'La page n\'a pas été retirée. Réessayez.', true), e);
     }
 }
 async function publierElement() {
@@ -13545,7 +13644,7 @@ async function supprimerElement() {
     var nom = t.config.nom || '';
     await majPages();
     var badges = pagesDuTableau(cle).filter(function (x) { return etat.copies[x].tableaux.length === 1; });
-    if (!(await confirmerAction('Supprimer « ' + nom + ' »' + (badges.length ? ' et sa page' : '') + ' ?', 'Vos listes ne sont pas touchées.', 'Supprimer'))) {
+    if (!(await confirmerAction('Supprimer « ' + nom + ' »' + (badges.length ? ' et sa page' : '') + ' ?', 'Vos tables de données ne sont pas touchées.', 'Supprimer'))) {
         return;
     }
     afficherLoader('Suppression…');
@@ -13576,7 +13675,7 @@ async function supprimerElement() {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de supprimer.' : 'La suppression n\'a pas abouti. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de supprimer.', 'La suppression n\'a pas abouti. Réessayez.', true), e);
     }
 }
 async function ajouterAutresTuiles() {
@@ -13614,7 +13713,7 @@ async function ajouterAutresTuiles() {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits sur ce document ne permettent pas de créer un tableau de bord.' : 'Le passage en tableau de bord n\'a pas abouti. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits sur ce document ne permettent pas de créer un tableau de bord.', 'Le passage en tableau de bord n\'a pas abouti. Réessayez.', !etat.biblio), e);
     }
 }
 async function publierTableau() {
@@ -13642,7 +13741,7 @@ async function choisirDepart(choix) {
     var b = etat.brouillon;
     b.choix = choix;
     if (choix === 'donnees' || choix === 'tdb') {
-        afficherLoader('Analyse de vos listes…');
+        afficherLoader('Analyse de vos tables de données…');
         try {
             await chargerMeta();
             var tids = tablesUtilisateur();
@@ -13653,7 +13752,7 @@ async function choisirDepart(choix) {
             await chargerDonneesTables(tids.concat(refs));
         }
         catch (e) {
-            afficherErreur('Vos listes n\'ont pas pu être lues.', e);
+            afficherErreur('Vos tables de données n\'ont pas pu être lues.', e);
         }
         finally {
             masquerLoader();
@@ -13811,7 +13910,8 @@ function blocModeles() {
             creer('p', { classe: 'w-texte w-mention fr-m-0', texte: m.description }),
             miniApercu(cfgFictive.tuiles),
             creer('p', { classe: 'w-mention fr-m-0', texte: 'Crée ' + m.tables.map(function (t) { return t.titre + ' (' + (t.colonnes.length + COLONNES_META.length) + ' colonnes)'; }).join(' et ') }),
-            creer('div', { classe: 'w-tuile__bas' }, [bouton('Utiliser ce modèle', 'secondaire', 'arrow-right-line', function () { return utiliserModele(m); }, { petit: true, aria: 'Utiliser ce modèle : ' + m.nom, id: 'mUtiliser-' + m.id })])
+            mentionReserve('mReserve-' + m.id, reserveModele()),
+            creer('div', { classe: 'w-tuile__bas' }, [appliquerReserve(bouton('Utiliser ce modèle', 'secondaire', 'arrow-right-line', function () { return utiliserModele(m); }, { petit: true, aria: 'Utiliser ce modèle : ' + m.nom, id: 'mUtiliser-' + m.id }), reserveModele(), 'mReserve-' + m.id)])
         ]));
     });
     bloc.appendChild(grille);
@@ -13835,11 +13935,11 @@ function vignetteType(ty, nom) {
     return creer('div', { classe: 'gb-mini gb-mini--grand gb-mini--type', attrs: { 'aria-hidden': 'true' } }, [creer('div', { classe: 'gb-mini__t gb-mini__t--XL' }, [creer('span', { classe: 'gb-mini__nom', texte: nom }), glypheType(ty)])]);
 }
 async function utiliserModeleType(m, ty) {
-    var rep = await choisirTablesModele(m, 'Le widget va créer ' + (m.tables.length > 1 ? 'les listes ' : 'la liste ') + m.tables.map(function (t) { return t.titre; }).join(' et ') + ' dans votre document, avec leurs colonnes et leurs listes de choix. Elles restent dans le document, même si vous abandonnez cet élément.', 'Ajouter des lignes d\'exemple (datées autour d\'aujourd\'hui), pour voir tout de suite l\'élément à l\'œuvre');
+    var rep = await choisirTablesModele(m, 'Le widget va créer ' + (m.tables.length > 1 ? 'les tables de données ' : 'la table de données ') + m.tables.map(function (t) { return t.titre; }).join(' et ') + ' dans votre document, avec leurs colonnes et leurs listes de choix. Elles restent dans le document, même si vous abandonnez cet élément.', 'Ajouter des lignes d\'exemple (datées autour d\'aujourd\'hui), pour voir tout de suite l\'élément à l\'œuvre');
     if (rep === null) {
         return;
     }
-    afficherLoader('Création des listes…');
+    afficherLoader('Création des tables de données…');
     try {
         var res = await creerTablesModele(m, rep.avec, rep.choix);
         var b = etat.brouillon;
@@ -13856,7 +13956,7 @@ async function utiliserModeleType(m, ty) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits sur ce document ne permettent pas de créer des listes.' : 'Les listes du modèle n\'ont pas pu être créées.', e);
+        afficherErreur(texteRefus(e, 'Vos droits sur ce document ne permettent pas de créer des tables de données.', 'Les tables de données du modèle n\'ont pas pu être créées.', true), e);
     }
 }
 function configModeleFictive(m) {
@@ -13864,11 +13964,11 @@ function configModeleFictive(m) {
 }
 async function utiliserModeleElement(m, k) {
     var b = etat.brouillon;
-    var rep = await choisirTablesModele(m, 'Le widget va créer ' + (m.tables.length > 1 ? 'les listes ' : 'la liste ') + m.tables.map(function (t) { return t.titre; }).join(' et ') + ' dans votre document, avec leurs colonnes et leurs listes de choix. Elles restent dans le document, même si vous abandonnez cet élément.', 'Ajouter des lignes d\'exemple (datées autour d\'aujourd\'hui), pour voir tout de suite l\'élément à l\'œuvre');
+    var rep = await choisirTablesModele(m, 'Le widget va créer ' + (m.tables.length > 1 ? 'les tables de données ' : 'la table de données ') + m.tables.map(function (t) { return t.titre; }).join(' et ') + ' dans votre document, avec leurs colonnes et leurs listes de choix. Elles restent dans le document, même si vous abandonnez cet élément.', 'Ajouter des lignes d\'exemple (datées autour d\'aujourd\'hui), pour voir tout de suite l\'élément à l\'œuvre');
     if (rep === null) {
         return;
     }
-    afficherLoader('Création des listes…');
+    afficherLoader('Création des tables de données…');
     try {
         var res = await creerTablesModele(m, rep.avec, rep.choix);
         if (b) {
@@ -13878,22 +13978,22 @@ async function utiliserModeleElement(m, k) {
         var cfg = configDepuisModele(m, res.T);
         await chargerDonneesTables(tablesDuTableau(cfg));
         masquerLoader();
-        afficherSucces((res.creees.length ? 'Listes prêtes : ' : 'Listes existantes utilisées : ') + Object.keys(res.T).map(function (x) { return libelleTable(res.T[x]); }).join(' et ') + '.');
+        afficherSucces((res.creees.length ? 'Tables de données prêtes : ' : 'Tables de données existantes utilisées : ') + Object.keys(res.T).map(function (x) { return libelleTable(res.T[x]); }).join(' et ') + '.');
         ouvrirConstructionAvec(cfg.tuiles[k]);
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits sur ce document ne permettent pas de créer des listes.' : 'Les listes du modèle n\'ont pas pu être créées.', e);
+        afficherErreur(texteRefus(e, 'Vos droits sur ce document ne permettent pas de créer des tables de données.', 'Les tables de données du modèle n\'ont pas pu être créées.', true), e);
     }
 }
 async function utiliserModele(m) {
     var b = etat.brouillon;
-    var rep = await choisirTablesModele(m, 'Le widget va créer ' + (m.tables.length > 1 ? 'les listes ' : 'la liste ') + m.tables.map(function (t) { return t.titre; }).join(' et ') + ' dans votre document, avec leurs colonnes et leurs listes de choix. Si vous abandonnez ce nouveau tableau de bord, il vous proposera de ' + (m.tables.length > 1 ? 'les supprimer' : 'la supprimer') + '.', 'Ajouter des lignes d\'exemple (datées autour d\'aujourd\'hui), pour voir tout de suite le tableau de bord à l\'œuvre');
+    var rep = await choisirTablesModele(m, 'Le widget va créer ' + (m.tables.length > 1 ? 'les tables de données ' : 'la table de données ') + m.tables.map(function (t) { return t.titre; }).join(' et ') + ' dans votre document, avec leurs colonnes et leurs listes de choix. Si vous abandonnez ce nouveau tableau de bord, il vous proposera de ' + (m.tables.length > 1 ? 'les supprimer' : 'la supprimer') + '.', 'Ajouter des lignes d\'exemple (datées autour d\'aujourd\'hui), pour voir tout de suite le tableau de bord à l\'œuvre');
     if (rep === null) {
         return;
     }
     var avec = rep.avec;
-    afficherLoader('Création des listes…');
+    afficherLoader('Création des tables de données…');
     try {
         var res = await creerTablesModele(m, avec, rep.choix);
         var T = res.T;
@@ -13902,12 +14002,12 @@ async function utiliserModele(m) {
         var cfg = configDepuisModele(m, T);
         await chargerDonneesTables(tablesDuTableau(cfg));
         masquerLoader();
-        afficherSucces((res.creees.length ? 'Listes prêtes : ' : 'Listes existantes utilisées : ') + Object.keys(T).map(function (k) { return libelleTable(T[k]); }).join(' et ') + '.');
+        afficherSucces((res.creees.length ? 'Tables de données prêtes : ' : 'Tables de données existantes utilisées : ') + Object.keys(T).map(function (k) { return libelleTable(T[k]); }).join(' et ') + '.');
         await utiliserConfig(cfg, 'le modèle « ' + m.nom + ' »');
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits sur ce document ne permettent pas de créer des listes.' : 'Les listes du modèle n\'ont pas pu être créées.', e);
+        afficherErreur(texteRefus(e, 'Vos droits sur ce document ne permettent pas de créer des tables de données.', 'Les tables de données du modèle n\'ont pas pu être créées.', true), e);
     }
 }
 async function utiliserConfig(cfg) {
@@ -13933,7 +14033,7 @@ async function utiliserConfig(cfg) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits sur ce document ne permettent pas de créer un tableau de bord.' : 'Le tableau de bord n\'a pas pu être créé. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits sur ce document ne permettent pas de créer un tableau de bord.', 'Le tableau de bord n\'a pas pu être créé. Réessayez.', !etat.biblio), e);
     }
 }
 function nomLibre(nom) {
@@ -13954,9 +14054,9 @@ function optionsColonnesDoc(filtre) {
 }
 function choixTablePrincipale(cfg) {
     var tables = tablesUtilisateur();
-    var mt = liste('wTable', tables.map(function (t) { return { valeur: t, libelle: libelleIcone(t) }; }), cfg.table, { vide: tables.length ? undefined : 'Aucune liste' });
+    var mt = liste('wTable', tables.map(function (t) { return { valeur: t, libelle: libelleIcone(t) }; }), cfg.table, { vide: tables.length ? undefined : 'Aucune table de données' });
     mt.addEventListener('change', function () { cfg.table = mt.value; majAttente(); });
-    return groupeChamp(libListe('Liste principale'), mt, 'Utilisée par défaut pour les nouvelles tuiles. Chaque tuile peut utiliser une autre liste.');
+    return groupeChamp(libListe('Table de données principale'), mt, 'Utilisée par défaut pour les nouvelles tuiles. Chaque tuile peut utiliser une autre table de données.');
 }
 function contexteBrouillon() {
     var b = etat.brouillon;
@@ -13988,7 +14088,7 @@ function etapeAffichage() {
         }
         redessinerParam('#wPeriodeCol');
     });
-    var colPer = [titreColonne('Filtre de période', 'Les filtres sont proposés dans le volet de gauche et s\'appliquent à chaque tuile dont la liste a une colonne de même identifiant. Les autres tuiles indiquent qu\'elles ne sont pas filtrées.', 'wFiltresT'),
+    var colPer = [titreColonne('Filtre de période', 'Les filtres sont proposés dans le volet de gauche et s\'appliquent à chaque tuile dont la table de données a une colonne de même identifiant. Les autres tuiles indiquent qu\'elles ne sont pas filtrées.', 'wFiltresT'),
         groupeChamp('Filtre de période sur la colonne de date', per, 'Propose Cette semaine, Ce mois-ci, Ce trimestre, Cette année, une année donnée, 12 derniers mois, une période personnalisée ou Toute la période.')];
     if (cfg.periode) {
         var def = liste('wPeriodeDef', PERIODES.filter(function (p) { return p.code !== 'custom'; }).map(function (p) { return { valeur: p.code, libelle: p.nom }; }), cfg.periode.defaut || 'all');
@@ -14032,32 +14132,32 @@ function etapeAffichage() {
     return etat.brouillon && etat.brouillon.mode === 'parametrage' ? grilleParam([colPer.concat(colChoix)], '1') : grilleParam([colPer, colChoix], '1-1', null, apercuEtape('Affichage et filtres'));
 }
 var AIDE = {
-    resume: 'WuitViz compose des tableaux de bord à partir des listes du document : nombres clés, totaux, graphiques par catégorie et dans le temps, tableaux, plannings et points d\'attention. Tout est calculé à partir de vos lignes, sans liste de synthèse ni formule, et vos listes ne sont jamais modifiées.',
+    resume: 'WuitViz compose des tableaux de bord à partir des tables de données du document : nombres clés, totaux, graphiques par catégorie et dans le temps, tableaux, plannings et points d\'attention. Tout est calculé à partir de vos lignes, sans table de données de synthèse ni formule, et vos tables de données ne sont jamais modifiées.',
     fonctions: [
         'Tenir plusieurs tableaux de bord dans le même document, chacun dans son onglet.',
         'Filtrer toutes les tuiles à la fois depuis le volet de gauche : période et filtres de choix.',
         'Cliquer sur une barre, une part ou un point pour voir les lignes concernées.',
-        'Suivre des points d\'attention : des règles sur une ou plusieurs listes, avec un compteur vert, orange ou rouge et les lignes qui demandent une action.',
+        'Suivre des points d\'attention : des règles sur une ou plusieurs tables de données, avec un compteur vert, orange ou rouge et les lignes qui demandent une action.',
         'Ouvrir « Voir les données » d\'une tuile, ou l\'exporter en CSV.',
         'Ajouter, modifier, redimensionner et réordonner les tuiles avec « Modifier le tableau de bord ».',
         'Imprimer ou enregistrer en PDF, en bas du volet de gauche ; passer en plein écran en haut à droite.',
         'Publier un ou plusieurs tableaux de bord sur une page pour les utilisateurs, sans paramétrages, avec son titre de bandeau et ses propres filtres.'
     ],
     avant: [
-        'Une ou plusieurs listes avec des lignes : demandes, dépenses, inscriptions, projets...',
-        'Pas encore de liste ? « Utiliser ce modèle », sur l\'accueil, crée ses listes, vides, après votre confirmation.',
+        'Une ou plusieurs tables de données avec des lignes : demandes, dépenses, inscriptions, projets...',
+        'Pas encore de table de données ? « Utiliser ce modèle », sur l\'accueil, crée ses tables de données, vides, après votre confirmation.',
         'Créer ou paramétrer un tableau de bord demande le droit de modifier le document.'
     ],
     etapes: {
         'Point de départ': { titre: 'l\'accueil : vos éléments, les suggestions et les modèles.', points: [
-                'À gauche, « Créer » : un graphique, des points d\'attention, un chiffre, un tableau croisé, un planning ou un tableau de bord. Chaque rubrique montre vos éléments, des suggestions tirées de vos listes et des modèles.',
-                '« Utiliser cette suggestion » ou « Utiliser ce modèle » crée l\'élément et ouvre aussitôt son paramétrage, l\'aperçu au centre et les étapes à droite. Un modèle crée ses listes, vides, après votre confirmation.',
+                'À gauche, « Créer » : un graphique, des points d\'attention, un chiffre, un tableau croisé, un planning ou un tableau de bord. Chaque rubrique montre vos éléments, des suggestions tirées de vos tables de données et des modèles.',
+                '« Utiliser cette suggestion » ou « Utiliser ce modèle » crée l\'élément et ouvre aussitôt son paramétrage, l\'aperçu au centre et les étapes à droite. Un modèle crée ses tables de données, vides, après votre confirmation.',
                 '« Les tableaux de bord » liste tout ce que vous avez créé, avec son état ; « Modifier » l\'ouvre. Vos données sont dans un fichier ? Importez-le d\'abord dans le document avec l\'import de Grist.'
             ] },
         'Les tuiles': { titre: 'les indicateurs, les graphiques et les points d\'attention.', points: [
                 '« Ajouter une tuile » : chiffre, jauge, grille d\'indicateurs, graphique, tableau, tableau croisé, carte de chaleur, progression, planning, dernières lignes, points d\'attention ou texte.',
                 'Un graphique a son étape « Format du graphique » : barres, courbe, anneau, radar, histogramme ou entonnoir. Pour une autre sorte de tuile, « Changer », sous les étapes.',
-                'Points d\'attention : étape « Les règles ». Chaque règle a son nom, sa liste, ses filtres, ses seuils orange et rouge et les colonnes montrées. Une tuile peut suivre plusieurs listes.',
+                'Points d\'attention : étape « Les règles ». Chaque règle a son nom, sa table de données, ses filtres, ses seuils orange et rouge et les colonnes montrées. Une tuile peut suivre plusieurs tables de données.',
                 'Chaque tuile se modifie, se duplique, change de taille ou de place (glisser la poignée, ou Placer avant / Placer après).',
                 'Les tuiles sont dessinées avec vos données : ce que vous voyez est ce que verront les utilisateurs.',
                 '« Annuler le dernier changement » revient en arrière d\'un pas.'
@@ -14066,17 +14166,17 @@ var AIDE = {
                 '« Filtre de période sur la colonne de date » : propose Cette semaine, Ce mois-ci, Cette année...',
                 '« Période affichée à l\'ouverture du tableau de bord » : chaque utilisateur peut la changer.',
                 '« Ajouter un filtre de choix » : trois au plus, avec leur libellé dans le volet et leur valeur à l\'ouverture.',
-                'Un filtre s\'applique aux tuiles dont la liste a la même colonne ; l\'aperçu indique les tuiles non filtrées.'
+                'Un filtre s\'applique aux tuiles dont la table de données a la même colonne ; l\'aperçu indique les tuiles non filtrées.'
             ] },
         'Les droits': { titre: 'inviter les personnes, leur donner un rôle, poser les règles d\'accès.', points: [
                 '« Inviter les personnes » : bouton « Partager », « Gérer les utilisateurs », un courriel et un rôle par personne.',
                 '« Poser les règles d\'accès » : chaque modèle reproduit la page des Permissions avancées ; copiez chaque condition, réglez les lettres, puis cliquez sur « Enregistrer ».',
                 '« Imprimer la marche à suivre » : pour l\'avoir sous les yeux pendant le réglage.'
             ] },
-        'Général': { titre: 'le nom et la liste.', points: [
+        'Général': { titre: 'le nom et la table de données.', points: [
                 '« Nom du tableau de bord » et « Description » : affichés au-dessus des tuiles.',
-                '« Liste principale » : proposée par défaut pour chaque nouvelle tuile.',
-                '« Supprimer le tableau de bord » : vos listes et leurs lignes restent dans le document.'
+                '« Table de données principale » : proposée par défaut pour chaque nouvelle tuile.',
+                '« Supprimer le tableau de bord » : vos tables de données et leurs lignes restent dans le document.'
             ] },
         'Publication': { titre: 'les pages des utilisateurs.', points: [
                 '« Publier sur une nouvelle page » : son nom, le titre du bandeau, les tableaux de bord montrés, les conditions fixes et les filtres laissés aux utilisateurs.',
@@ -14088,20 +14188,20 @@ var AIDE = {
         { q: 'Quels droits donner ?', r: 'Propriétaire pour les administrateurs, Éditeur pour les personnes qui saisissent, Lecteur pour celles qui consultent. Un rôle seul ne suffit pas : posez ensuite les règles d\'accès décrites dans l\'étape « Les droits » des paramétrages, cliquez sur « Enregistrer », puis vérifiez avec « Voir en tant que ».' },
         { q: 'Qui est « Admin » ?', r: 'Toute personne qui a le droit de créer des pages, des tables, des colonnes et des lignes : les propriétaires du document, mais aussi les éditeurs qui ont ces droits. Sur la page où le widget est installé, l\'étiquette « Admin » s\'affiche en haut et donne accès au paramétrage. Seule différence : inviter une nouvelle personne dans la fenêtre « Partager » de Grist reste réservé aux propriétaires.' },
         { q: 'Qui peut paramétrer un tableau de bord ?', r: 'Toute personne qui peut modifier le document, tant que les règles d\'accès ne le réservent pas aux propriétaires. La marche à suivre est dans l\'étape « Les droits » des paramétrages.' },
-        { q: 'Un tableau de bord modifie-t-il mes listes ?', r: 'Non. Il lit vos lignes et calcule chaque chiffre lui-même. Seuls ses réglages sont enregistrés, dans une liste technique du document.' },
-        { q: 'Pourquoi une tuile indique-t-elle qu\'elle n\'est pas filtrée ?', r: 'Sa liste n\'a pas la colonne du filtre. Les filtres du volet ne s\'appliquent qu\'aux tuiles dont la liste a une colonne de même identifiant.' },
-        { q: 'Que se passe-t-il quand je clique sur une barre ou une part ?', r: 'Tout le tableau de bord se filtre sur cette valeur : les autres tuiles dont la liste a la même colonne ne montrent plus que ces lignes. Un bandeau au-dessus des tuiles rappelle le filtre, avec « Voir les lignes » et « Retirer ce filtre ». Un second clic sur la même valeur retire aussi le filtre.' },
+        { q: 'Un tableau de bord modifie-t-il mes tables de données ?', r: 'Non. Il lit vos lignes et calcule chaque chiffre lui-même. Seuls ses réglages sont enregistrés, dans une table de données technique du document.' },
+        { q: 'Pourquoi une tuile indique-t-elle qu\'elle n\'est pas filtrée ?', r: 'Sa table de données n\'a pas la colonne du filtre. Les filtres du volet ne s\'appliquent qu\'aux tuiles dont la table de données a une colonne de même identifiant.' },
+        { q: 'Que se passe-t-il quand je clique sur une barre ou une part ?', r: 'Tout le tableau de bord se filtre sur cette valeur : les autres tuiles dont la table de données a la même colonne ne montrent plus que ces lignes. Un bandeau au-dessus des tuiles rappelle le filtre, avec « Voir les lignes » et « Retirer ce filtre ». Un second clic sur la même valeur retire aussi le filtre.' },
         { q: 'Comment voir le détail d\'une courbe ?', r: 'Cliquez sur un point : une année montre ses trimestres, un trimestre ses mois, un mois ses jours. Le chemin au-dessus de la courbe permet de remonter. Ce détail se coupe dans les réglages de la courbe, « Détail au clic ».' },
         { q: 'Puis-je reprendre mes graphiques WuitBoard, WuitGraphiques ou WuitPivot ?', r: 'Oui : si le document en contient, le menu de gauche de l\'accueil propose « Reprendre mes anciens réglages ». WuitViz en fait une copie dans ses propres réglages ; les originaux ne sont ni modifiés ni supprimés.' },
-        { q: 'Comment fonctionne la tuile Points d\'attention ?', r: 'Chaque règle compte, à chaque affichage, les lignes de sa liste qui remplissent ses filtres : par exemple Statut n\'est pas Répondu et Échéance est avant aujourd\'hui. Sans ligne, la règle est au vert ; elle passe à l\'orange puis au rouge à partir des seuils choisis. Un clic sur la règle montre les lignes, avec leur détail et l\'export CSV.' },
-        { q: 'Comment une ligne sort-elle d\'un point d\'attention ?', r: 'D\'elle-même, dès qu\'elle ne remplit plus les filtres de la règle : statut passé à Traité, case cochée, responsable renseigné, date mise à jour. La tuile ne mémorise rien : elle se fonde uniquement sur les données de vos listes.' },
+        { q: 'Comment fonctionne la tuile Points d\'attention ?', r: 'Chaque règle compte, à chaque affichage, les lignes de sa table de données qui remplissent ses filtres : par exemple Statut n\'est pas Répondu et Échéance est avant aujourd\'hui. Sans ligne, la règle est au vert ; elle passe à l\'orange puis au rouge à partir des seuils choisis. Un clic sur la règle montre les lignes, avec leur détail et l\'export CSV.' },
+        { q: 'Comment une ligne sort-elle d\'un point d\'attention ?', r: 'D\'elle-même, dès qu\'elle ne remplit plus les filtres de la règle : statut passé à Traité, case cochée, responsable renseigné, date mise à jour. La tuile ne mémorise rien : elle se fonde uniquement sur les données de vos tables de données.' },
         { q: 'Une page publiée avec WuitBoard ou WuitGraphiques s\'affiche en lecture seule : pourquoi ?', r: 'L\'adresse de ces widgets sert désormais WuitViz, qui montre leurs pages telles qu\'elles étaient, sans rien écrire dans le document. Pour les faire évoluer : accueil, « Reprendre mes anciens réglages » dans le menu de gauche, puis publier une nouvelle page.' },
         { q: 'Comment publier un seul graphique ?', r: 'Créez-le depuis l\'accueil, rubrique « Un graphique » : son étape « Publier » prépare une page qui ne montre que lui. Dans toute page de consultation, « Tuiles montrées » permet aussi de choisir les tuiles une à une.' },
-        { q: 'Les chiffres sont-ils à jour ?', r: 'Oui : le tableau de bord relit vos listes seul, et l\'heure de la dernière lecture est affichée au-dessus des tuiles.' },
-        { q: 'Supprimer un tableau de bord supprime-t-il mes données ?', r: 'Non. Le tableau de bord disparaît des onglets ; vos listes et leurs lignes restent dans le document.' },
+        { q: 'Les chiffres sont-ils à jour ?', r: 'Oui : le tableau de bord relit vos tables de données seul, et l\'heure de la dernière lecture est affichée au-dessus des tuiles.' },
+        { q: 'Supprimer un tableau de bord supprime-t-il mes données ?', r: 'Non. Le tableau de bord disparaît des onglets ; vos tables de données et leurs lignes restent dans le document.' },
         { q: 'Comment montrer un tableau de bord sans les paramétrages ?', r: 'Ouvrez le tableau de bord depuis l\'accueil, étape « Publier », puis « Publier sur une nouvelle page ». La nouvelle page montre le tableau de bord sans aide ni paramétrages, avec son propre titre de bandeau, ses conditions fixes et les filtres que vous laissez aux utilisateurs.' },
-        { q: 'Comment cacher la page des paramétrages ?', r: 'Accueil, « Les droits », « Cacher cette page ». Puis, dans « Permissions avancées », refusez la lecture de la liste « ❌ ADMIN ONLY ⚡ » aux personnes qui ne gèrent pas les tableaux de bord : la page disparaît de leur liste des pages.' },
-        { q: 'Les conditions d\'une page de consultation protègent-elles les données ?', r: 'Non : elles règlent ce que la page montre. Une personne qui a accès aux listes par ailleurs voit toutes les lignes. Pour une vraie confidentialité, posez des règles d\'accès sur les listes.' },
+        { q: 'Comment cacher la page des paramétrages ?', r: 'Accueil, « Les droits », « Cacher cette page ». Puis, dans « Permissions avancées », refusez la lecture de la table de données « ❌ ADMIN ONLY ⚡ » aux personnes qui ne gèrent pas les tableaux de bord : la page disparaît de leur liste des pages.' },
+        { q: 'Les conditions d\'une page de consultation protègent-elles les données ?', r: 'Non : elles règlent ce que la page montre. Une personne qui a accès aux tables de données par ailleurs voit toutes les lignes. Pour une vraie confidentialité, posez des règles d\'accès sur les tables de données.' },
         { q: 'Comment coller un graphique dans Tchap, un courriel ou un document ?', r: 'Icône « Copier l\'image » en haut à droite de la tuile, puis Ctrl+V (ou Cmd+V) dans le message. Si le navigateur refuse la copie, l\'image est téléchargée : glissez-la dans le message.' },
         { q: 'Comment imprimer ?', r: 'Avec l\'icône d\'imprimante en bas du volet de gauche, en A4 à l\'italienne, avec le rappel des filtres appliqués. L\'icône voisine enregistre en PDF.' }
     ]
@@ -14151,7 +14251,7 @@ function affichageApercu(cfg) {
         var tuiles = (cfg.tuiles || []).filter(function (t) { return t.table && etat.donnees[t.table]; });
         res.push(creer('p', { classe: 'w-apercu__sous-titre', texte: 'Tuiles à l\'ouverture' }));
         if (!tuiles.length) {
-            res.push(creer('p', { classe: 'w-mention', texte: 'Aucune tuile calculée sur une liste.' }));
+            res.push(creer('p', { classe: 'w-mention', texte: 'Aucune tuile calculée sur une table de données.' }));
         }
         else {
             res.push(creer('ul', { classe: 'w-apercu__filtres' }, tuiles.map(function (t) {
@@ -14286,7 +14386,7 @@ async function sortirParametrages(afficher) {
 async function supprimerTableau() {
     var nom = etat.config ? etat.config.nom : '';
     var nbP = pagesDuTableau(etat.cleConfig).length;
-    var ok = await confirmerAction('Supprimer le tableau de bord « ' + nom + ' » ?', 'Le tableau de bord disparaît des onglets et ses réglages sont effacés. Vos listes et leurs lignes restent dans le document.' + (nbP ? ' ' + nombreSur(nbP, 'page') + ' de consultation le ' + (nbP > 1 ? 'montrent : elles ne le montreront plus.' : 'montre : elle ne le montrera plus.') : '') + ' Cette action est définitive.', 'Supprimer le tableau de bord', { danger: true });
+    var ok = await confirmerAction('Supprimer le tableau de bord « ' + nom + ' » ?', 'Le tableau de bord disparaît des onglets et ses réglages sont effacés. Vos tables de données et leurs lignes restent dans le document.' + (nbP ? ' ' + nombreSur(nbP, 'page') + ' de consultation le ' + (nbP > 1 ? 'montrent : elles ne le montreront plus.' : 'montre : elle ne le montrera plus.') : '') + ' Cette action est définitive.', 'Supprimer le tableau de bord', { danger: true });
     if (!ok) {
         return;
     }
