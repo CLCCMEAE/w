@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitFAQ
-  Version : 1.0.10 - 03/12/2026
+  Version : 1.0.11 - 11/12/2026
   Description : foire aux questions, avec questions des utilisateurs et réponses.
 -->
 <head>
@@ -490,7 +490,8 @@ body {margin:0;font-family:"Marianne",Arial,sans-serif;background:var(--backgrou
   </div>
 </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.0.10';
+var VERSION_WIDGET = '1.0.11';
+function plierRecherche(t) { return String(t === null || t === undefined ? '' : t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\u0153/g, 'oe').replace(/\u00e6/g, 'ae').replace(/\u00df/g, 'ss').replace(/\u03c2/g, '\u03c3').replace(/[\u2018\u2019\u02bc`]/g, "'").replace(/[\u00a0\u202f]/g, ' '); }
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -3180,10 +3181,24 @@ function statusPill(s) {
     el.textContent = s || '?';
     return el;
 }
+function plierAvecPositions(texte) {
+    var s = '', pos = [];
+    for (var i = 0; i < texte.length; i++) {
+        var c = plierRecherche(texte.charAt(i));
+        for (var k = 0; k < c.length; k++) {
+            s += c.charAt(k);
+            pos.push(i);
+        }
+    }
+    pos.push(texte.length);
+    return { s: s, pos: pos };
+}
 function surlignerNoeudsTexte(racine, terme) {
     if (!racine || !terme)
         return;
-    var motif = new RegExp(terme.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    var cherche = plierRecherche(terme);
+    if (!cherche)
+        return;
     var aTraiter = [];
     var parcours = document.createTreeWalker(racine, NodeFilter.SHOW_TEXT, null);
     var courant;
@@ -3192,21 +3207,26 @@ function surlignerNoeudsTexte(racine, terme) {
     }
     aTraiter.forEach(function (noeud) {
         var texte = noeud.nodeValue;
-        motif.lastIndex = 0;
-        if (!motif.test(texte))
+        var plie = plierAvecPositions(texte);
+        var idx = plie.s.indexOf(cherche);
+        if (idx === -1)
             return;
-        motif.lastIndex = 0;
         var frag = document.createDocumentFragment();
-        var pos = 0, trouve;
-        while ((trouve = motif.exec(texte)) !== null) {
-            if (trouve.index > pos) {
-                frag.appendChild(document.createTextNode(texte.slice(pos, trouve.index)));
+        var pos = 0;
+        while (idx !== -1) {
+            var debut = plie.pos[idx], fin = Math.max(plie.pos[idx + cherche.length - 1] + 1, plie.pos[idx + cherche.length]);
+            if (debut > pos) {
+                frag.appendChild(document.createTextNode(texte.slice(pos, debut)));
             }
             var marque = document.createElement('mark');
             marque.className = 'qa-highlight';
-            marque.textContent = trouve[0];
+            marque.textContent = texte.slice(debut, fin);
             frag.appendChild(marque);
-            pos = trouve.index + trouve[0].length;
+            pos = fin;
+            var suivant = idx + cherche.length;
+            while (suivant < plie.s.length && plie.pos[suivant] < fin)
+                suivant++;
+            idx = plie.s.indexOf(cherche, suivant);
         }
         if (pos < texte.length) {
             frag.appendChild(document.createTextNode(texte.slice(pos)));
@@ -3224,7 +3244,7 @@ function echapperHTML(texte) {
 }
 function renderConsultation(ap) {
     ap = ap && ap.zone ? ap : null;
-    var textFilter = ap ? '' : ($('searchText').value || '').toLowerCase().trim();
+    var textFilter = ap ? '' : plierRecherche($('searchText').value || '').trim();
     var catFilter = ap ? '' : $('searchCat').value;
     var prefixe = ap ? ap.prefixe : '';
     var visibles = records.filter(function (r) {
@@ -3239,9 +3259,9 @@ function renderConsultation(ap) {
         if (catFilter && r.CATEGORIE !== catFilter)
             return false;
         if (textFilter) {
-            var q = (r.QUESTION || '').toLowerCase();
-            var rep = r.STATUT === 'Publiée' ? (r.REPONSE || '').toLowerCase() : '';
-            var cat = (r.CATEGORIE || '').toLowerCase();
+            var q = plierRecherche(r.QUESTION || '');
+            var rep = r.STATUT === 'Publiée' ? plierRecherche(r.REPONSE || '') : '';
+            var cat = plierRecherche(r.CATEGORIE || '');
             if (q.indexOf(textFilter) === -1 && rep.indexOf(textFilter) === -1 && cat.indexOf(textFilter) === -1)
                 return false;
         }
@@ -4128,7 +4148,7 @@ async function ajouterQuestionAdmin(publier) {
     }
 }
 function renderAdminList() {
-    var textFilter = ($('adminSearch').value || '').toLowerCase().trim();
+    var textFilter = plierRecherche($('adminSearch').value || '').trim();
     var statutFilter = $('adminStatut').value;
     var catFilter = $('adminCat').value;
     var all = records.filter(function (r) { return r.STATUT !== 'PARAM' && PARAM_KEYS.indexOf(r.QUESTION) === -1; });
@@ -4138,9 +4158,9 @@ function renderAdminList() {
         if (catFilter && r.CATEGORIE !== catFilter)
             return false;
         if (textFilter) {
-            var q = (r.QUESTION || '').toLowerCase();
-            var rep = (r.REPONSE || '').toLowerCase();
-            var cat = (r.CATEGORIE || '').toLowerCase();
+            var q = plierRecherche(r.QUESTION || '');
+            var rep = plierRecherche(r.REPONSE || '');
+            var cat = plierRecherche(r.CATEGORIE || '');
             if (q.indexOf(textFilter) === -1 && rep.indexOf(textFilter) === -1 && cat.indexOf(textFilter) === -1)
                 return false;
         }
