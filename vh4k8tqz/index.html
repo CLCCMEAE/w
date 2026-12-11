@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitVéhicules
-  Version : 1.4.13 - 11/12/2026
+  Version : 1.4.14 - 11/12/2026
   Description : trajets en voiture de service du poste : demande, affectation d'un chauffeur et d'un véhicule, suivi de course, planning et parc.
 -->
 <head>
@@ -767,7 +767,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.4.13';
+var VERSION_WIDGET = '1.4.14';
 var ID_TRAITEMENT = 'TRAITEMENT_WUITVEHICULES', TITRE_TRAITEMENT = '🔑 TRAITEMENT WUITVÉHICULES ⚡', NOM_PAGE_TRAITEMENT = '📥 🚙 Traiter les trajets';
 var SCENES_GESTION_SEULES = ['traiter', 'planning', 'trajets', 'echeances', 'stats'];
 var SCENES_TRAITEMENT = ["traiter", "planning", "trajets", "echeances", "stats", "vehicules", "chauffeurs"];
@@ -790,7 +790,7 @@ var ROLE_CHEF = 'Suivi du service';
 var LIBELLES_ROLES = { 'Agent': 'Agent', 'Suivi du service': 'Suivi du service', 'Gestionnaire trajets': 'Gestionnaire' };
 var ANCIENS_LIBELLES_ROLES = { 'Demander': 'Agent', 'Suivre les demandes de mon service': 'Suivi du service', 'Traiter les demandes': 'Gestionnaire trajets' };
 
-var AIDES_ROLES = { 'Agent': 'fait ses propres demandes, pour soi ou pour un collègue', 'Suivi du service': 'voit les trajets des personnes de son service, sans rien valider', 'Gestionnaire trajets': 'traite les demandes de tout le poste : affecte chauffeurs et véhicules' };
+var AIDES_ROLES = { 'Agent': 'fait ses propres demandes, pour soi ou pour un collègue', 'Suivi du service': 'voit, modifie et annule les trajets des personnes de son service, sans rien valider', 'Gestionnaire trajets': 'traite les demandes de tout le poste : affecte chauffeurs et véhicules' };
 var AIDE_ROLES_SIMPLES = 'Un seul rôle est enregistré tant que la liste des personnes n\'est pas mise à jour : un propriétaire doit ouvrir la structure du document, puis recharger cette page. Si plusieurs cases sont cochées, la dernière est retenue.';
 var AIDE_CUMUL_ROLES = 'Toute personne active peut faire ses propres demandes. Cochez seulement ce qu\'elle fait en plus : plusieurs cases possibles.';
 function libelleRole(r) { return LIBELLES_ROLES[r] || r; }
@@ -1004,7 +1004,7 @@ function secDe(jour, minutes) {
     var s = mur - decalage(mur);
     return mur - decalage(s);
 }
-function jourDeSec(v) { return typeof v === 'number' && isFinite(v) ? Math.floor(v / 86400) : null; }
+function jourDeSec(v) { return typeof v === 'number' && isFinite(v) && v !== 0 ? Math.floor(v / 86400) : null; }
 function secDeJour(j) { return j * 86400; }
 function texteJour(j, o) {
     o = o || {};
@@ -1018,7 +1018,7 @@ function texteHeure(minutes) {
     return Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0');
 }
 function texteDateHeure(sec, o) {
-    if (typeof sec !== 'number' || !isFinite(sec)) {
+    if (typeof sec !== 'number' || !isFinite(sec) || !sec) {
         return '';
     }
     o = o || {};
@@ -1030,10 +1030,14 @@ function texteDateHeure(sec, o) {
 function dateSaisie(j) { return j === null || j === undefined ? '' : new Date(j * 86400000).toISOString().slice(0, 10); }
 function jourDeSaisie(v) {
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v || ''));
-    return m ? Math.floor(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 86400000) : null;
+    if (!m || Number(m[1]) < 1900 || Number(m[1]) > 2100) {
+        return null;
+    }
+    var t = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return new Date(t).getUTCDate() === Number(m[3]) ? Math.floor(t / 86400000) : null;
 }
 function texteHorodatage(sec) {
-    if (typeof sec !== 'number' || !isFinite(sec)) {
+    if (typeof sec !== 'number' || !isFinite(sec) || !sec) {
         return '';
     }
     return texteJour(partiesDe(sec).jour, { court: true, annee: true, sansJour: true });
@@ -1246,7 +1250,7 @@ function lireTrajets(d) {
         ['MOTIF', 'MOTIF_STATUT', 'AVIS_COMMENTAIRE'].forEach(function (c) { o[c] = texteBorne(colonneDe(d, c, i), 1000); });
         o.ETAPES = texteBorne(colonneDe(d, 'ETAPES', i), 1500).split('\n').map(function (x) { return ligneBornee(x, 300); }).filter(Boolean).slice(0, 5);
         ['SANS_CHAUFFEUR', 'TRAJET_RETOUR', 'RETOUR_AU_DEPART'].forEach(function (c) { o[c] = colonneDe(d, c, i) === true; });
-        ['DEPART', 'ARRIVEE'].forEach(function (c) { o[c] = nombreDe(colonneDe(d, c, i)); });
+        ['DEPART', 'ARRIVEE'].forEach(function (c) { o[c] = nombreDe(colonneDe(d, c, i)) || null; });
         ['DEMANDEUR', 'BENEFICIAIRE', 'AGENT_RESPONSABLE', 'CHAUFFEUR', 'VEHICULE', 'ALLER'].forEach(function (c) { o[c] = refDe(colonneDe(d, c, i)); });
         o.NB_PERSONNES = entierBorne(colonneDe(d, 'NB_PERSONNES', i), 0, 99, 1);
         var mob = nombreDe(colonneDe(d, 'MOBILISATION', i));
@@ -1283,7 +1287,7 @@ function lireVehicules(d) {
 }
 function lireIndispos(d) {
     return (d.id || []).map(function (id, i) {
-        return { id: id, chauffeur: refDe(colonneDe(d, 'CHAUFFEUR', i)), vehicule: refDe(colonneDe(d, 'VEHICULE', i)), debut: nombreDe(colonneDe(d, 'DEBUT', i)), fin: nombreDe(colonneDe(d, 'FIN', i)),
+        return { id: id, chauffeur: refDe(colonneDe(d, 'CHAUFFEUR', i)), vehicule: refDe(colonneDe(d, 'VEHICULE', i)), debut: nombreDe(colonneDe(d, 'DEBUT', i)) || null, fin: nombreDe(colonneDe(d, 'FIN', i)) || null,
             motif: ligneBornee(colonneDe(d, 'MOTIF', i), 60), detail: ligneBornee(colonneDe(d, 'DETAIL', i), 300) };
     }).filter(function (x) { return (x.chauffeur || x.vehicule) && x.debut !== null && x.fin !== null && x.fin > x.debut; });
 }
@@ -1536,7 +1540,7 @@ async function corrigerNumerotation() {
             if (!estErreurCellule(nums[k])) {
                 return;
             }
-            var an = String(typeof crees[k] === 'number' ? new Date(crees[k] * 1000).getFullYear() : new Date().getFullYear());
+            var an = String(new Date(partiesDe(typeof crees[k] === 'number' && crees[k] ? crees[k] : maintenant()).jour * 86400000).getUTCFullYear());
             maxi[an] = (maxi[an] || 0) + 1;
             actions.push(['UpdateRecord', tid, id, { NUMERO: an + m[1] + String(maxi[an]).padStart(4, '0') }]);
         });
@@ -2962,9 +2966,14 @@ function bouton(libelle, variante, icone, clic, o) {
     }
     if (clic) {
         b.addEventListener('click', function (e) {
+            if (b.getAttribute('data-en-cours') === '1') {
+                return;
+            }
             var r = clic(e);
             if (r && typeof r.then === 'function') {
-                relayer(r, 'Action : ' + libelle);
+                b.setAttribute('data-en-cours', '1');
+                var fin = function () { b.removeAttribute('data-en-cours'); };
+                relayer(r, 'Action : ' + libelle).then(fin, fin);
             }
         });
     }
@@ -3528,6 +3537,9 @@ async function rolesEnListesDocument() {
 
 var _panneau = { retour: null, surFermeture: null, echap: null };
 function ouvrirPanneau(o) {
+    if (!etat.modaleOuverte || !etat.statutsVus) {
+        etat.statutsVus = photoStatuts();
+    }
     var p = document.getElementById('wPanneau');
     document.getElementById('wPanneauTitre').textContent = o.titre;
     var sous = document.getElementById('wPanneauSous');
@@ -3777,7 +3789,17 @@ function ligneTableau(cellules, o) {
 function boutonLien(libelle, action, o) {
     o = o || {};
     var b = creer('button', { classe: 'wb-lien' + (o.classe ? ' ' + o.classe : ''), id: o.id, texte: libelle, attrs: { 'aria-label': o.aria || null } });
-    b.addEventListener('click', function (e) { relayer(Promise.resolve(action(e)), 'Lien ' + libelle); });
+    b.addEventListener('click', function (e) {
+        if (b.getAttribute('data-en-cours') === '1') {
+            return;
+        }
+        var r = action(e);
+        if (r && typeof r.then === 'function') {
+            b.setAttribute('data-en-cours', '1');
+            var fin = function () { b.removeAttribute('data-en-cours'); };
+            relayer(r, 'Lien ' + libelle).then(fin, fin);
+        }
+    });
     return b;
 }
 function alerte(type, titre, texte, o) {
@@ -3821,10 +3843,99 @@ function telecharger(nom, contenu, type) {
         a.remove();
     }, 1000);
 }
-async function executer(actions, message, succes) {
+function sourcesStatut() {
+    var s = {};
+    s[etat.t.trajets] = { lire: lireTrajets, liste: etat.trajets, libelle: function (d) { return 'Le trajet ' + (d.NUMERO || ''); } };
+    return s;
+}
+function photoStatuts() {
+    var sources = sourcesStatut();
+    var photo = {};
+    Object.keys(sources).forEach(function (tid) {
+        if (!tid || tid === 'undefined') {
+            return;
+        }
+        photo[tid] = {};
+        (sources[tid].liste || []).forEach(function (x) { photo[tid][x.id] = x.STATUT; });
+    });
+    return photo;
+}
+function noterStatutsEcrits(actions) {
+    if (!etat.statutsVus) {
+        return;
+    }
+    actions.forEach(function (a) {
+        if (aChamp(a, 'STATUT') && etat.statutsVus[a[1]] && a[3].STATUT !== null) {
+            etat.statutsVus[a[1]][a[2]] = a[3].STATUT;
+        }
+    });
+}
+function aChamp(a, champ) {
+    return a[0] === 'UpdateRecord' && a[3] && Object.prototype.hasOwnProperty.call(a[3], champ);
+}
+async function controlerAvantEcriture(actions, o) {
+    var sources = sourcesStatut();
+    var aVerifier = actions.filter(function (a) { return sources[a[1]] && aChamp(a, 'STATUT'); });
+    var stock = [];
+    if (!aVerifier.length && !stock.length) {
+        return { actions: actions };
+    }
+    var tids = [];
+    aVerifier.concat(stock).forEach(function (a) {
+        if (tids.indexOf(a[1]) === -1) {
+            tids.push(a[1]);
+        }
+    });
+    var lus = {};
+    for (var i = 0; i < tids.length; i++) {
+        lus[tids[i]] = await lireTable(tids[i]);
+    }
+    for (var j = 0; j < aVerifier.length; j++) {
+        var act = aVerifier[j];
+        var src = sources[act[1]];
+        var avant = src.liste.filter(function (x) { return x.id === act[2]; })[0];
+        if (!avant) {
+            continue;
+        }
+        var maintenant = src.lire(lus[act[1]]).filter(function (x) { return x.id === act[2]; })[0];
+        var statutVu = etat.statutsVus && etat.statutsVus[act[1]] && Object.prototype.hasOwnProperty.call(etat.statutsVus[act[1]], act[2]) ? etat.statutsVus[act[1]][act[2]] : avant.STATUT;
+        if (!maintenant || maintenant.STATUT !== statutVu) {
+            return { erreur: src.libelle(avant) + (maintenant ? ' a changé entre-temps : son statut est maintenant « ' + maintenant.STATUT + ' ».' : ' n\'existe plus.') };
+        }
+    }
+    return { actions: actions.map(function (a) {
+        return a;
+    }) };
+}
+async function statutInchange(tid, id) {
+    var ctl = await controlerAvantEcriture([['UpdateRecord', tid, id, { STATUT: null }]], {});
+    if (!ctl.erreur) {
+        return true;
+    }
+    await lireDonnees();
+    rafraichirMoi();
+    masquerLoader();
+    fermerPanneau();
+    dessiner();
+    afficherErreur(ctl.erreur + ' Rien n\'a été enregistré. L\'affichage est à jour : vérifiez avant de recommencer.');
+    return false;
+}
+async function executer(actions, message, succes, o) {
     try {
         afficherLoader(message || 'Enregistrement…');
+        var controle = await controlerAvantEcriture(actions, o || {});
+        if (controle.erreur) {
+            await lireDonnees();
+            rafraichirMoi();
+            masquerLoader();
+            fermerPanneau();
+            dessiner();
+            afficherErreur(controle.erreur + ' Rien n\'a été enregistré. L\'affichage est à jour : vérifiez avant de recommencer.');
+            return null;
+        }
+        actions = controle.actions;
         var r = await agir(actions);
+        noterStatutsEcrits(actions);
         await lireDonnees();
         rafraichirMoi();
         masquerLoader();
@@ -4250,7 +4361,7 @@ function vueEquipe(l) {
     var z = creer('div', { classe: 've-courses' });
     var moi = etat.moiChauffeur;
     z.appendChild(creer('h3', { classe: 'bi-sous-titre', texte: 'Trajets à reprendre (' + l.length + ')' }));
-    z.appendChild(creer('p', { classe: 'w-mention', texte: cfg().repriseDirecte ? 'Trajets validés dont le chauffeur est absent ou pas encore choisi. Si vous êtes libre, prenez-le : le passager voit aussitôt votre nom et le gestionnaire est averti.' : 'Trajets validés dont le chauffeur est absent ou pas encore choisi. Si vous êtes libre, dites-le au gestionnaire des trajets : c\'est lui qui change le chauffeur.' }));
+    z.appendChild(creer('p', { classe: 'w-mention', texte: cfg().repriseDirecte ? 'Trajets validés dont le chauffeur est absent ou pas encore choisi. Si vous êtes libre, prenez-le : le passager voit aussitôt votre nom, et la reprise est inscrite dans l\'historique du trajet.' : 'Trajets validés dont le chauffeur est absent ou pas encore choisi. Si vous êtes libre, dites-le au gestionnaire des trajets : c\'est lui qui change le chauffeur.' }));
     if (!l.length) {
         z.appendChild(creer('p', { classe: 'w-mention bi-vide', texte: 'Aucun trajet à reprendre.' }));
     }
@@ -4287,7 +4398,7 @@ function vueEquipe(l) {
 async function reprendreTrajet(t, focus) {
     var moi = etat.moiChauffeur;
     var prevu = chauffeurParId(t.CHAUFFEUR);
-    var ok = await confirmerAction('Prendre le trajet ' + t.NUMERO + ' ?', trajetTexte(t) + ', ' + texteCreneau(t) + '. Le passager verra votre nom et votre téléphone, et le gestionnaire des trajets est averti.', 'Je le prends');
+    var ok = await confirmerAction('Prendre le trajet ' + t.NUMERO + ' ?', trajetTexte(t) + ', ' + texteCreneau(t) + '. Le passager verra votre nom et votre téléphone, et la reprise sera inscrite dans l\'historique du trajet.', 'Je le prends');
     if (!ok) {
         return;
     }
@@ -4562,6 +4673,9 @@ function controleEtape(i) {
         if (dep === null || arr === null) {
             e.push({ id: 'dJour', t: 'Indiquez le jour et les heures.' });
         }
+        else if (b.jour > aujourdhui() + 365 || (b.retour && b.jourRetour !== null && b.jourRetour !== undefined && b.jourRetour > aujourdhui() + 366)) {
+            e.push({ id: b.jour > aujourdhui() + 365 ? 'dJour' : 'dJourRetour', t: 'Un trajet se demande au plus un an à l\'avance.' });
+        }
         else {
             if (dep < mini) {
                 e.push({ id: 'dHDep', t: cfg().delai ? 'Le départ doit être dans ' + pluriel(cfg().delai, 'heure') + ' au moins. Pour un trajet plus proche, appelez le gestionnaire des trajets.' : 'Le départ ne peut pas être passé.' });
@@ -4740,7 +4854,7 @@ function etapeQuand() {
     }
     var auj = aujourdhui();
     var gArr = null;
-    l.push(champJour('dJour', 'Jour du départ', b.jour, { jourSemaine: true, verifierTout: true, min: auj, messageMin: 'Ce jour est déjà passé.', change: function (j) { b.jour = j; b.quand = 'planifier'; if (b.jourRetour !== null && j !== null && b.jourRetour < j) {
+    l.push(champJour('dJour', 'Jour du départ', b.jour, { jourSemaine: true, verifierTout: true, min: auj, messageMin: 'Ce jour est déjà passé.', max: auj + 365, messageMax: 'Un trajet se demande au plus un an à l\'avance.', change: function (j) { b.jour = j; b.quand = 'planifier'; if (b.jourRetour !== null && j !== null && b.jourRetour < j) {
         b.jourRetour = j;
         var r = document.getElementById('dJourRetour');
         if (r) {
@@ -4761,7 +4875,7 @@ function etapeQuand() {
     if (b.retour && _dem.mode !== 'modifier') {
         var gRA = null;
         l.push(creer('h3', { classe: 'bi-sous-titre', texte: 'Retour' }));
-        l.push(champJour('dJourRetour', 'Jour du retour', b.jourRetour, { jourSemaine: true, verifierTout: true, min: function () { return b.jour !== null ? b.jour : auj; }, messageMin: 'Le retour ne peut pas être avant l\'aller.', change: function (j) { b.jourRetour = j; } }));
+        l.push(champJour('dJourRetour', 'Jour du retour', b.jourRetour, { jourSemaine: true, verifierTout: true, min: function () { return b.jour !== null ? b.jour : auj; }, messageMin: 'Le retour ne peut pas être avant l\'aller.', max: auj + 366, messageMax: 'Un trajet se demande au plus un an à l\'avance.', change: function (j) { b.jourRetour = j; } }));
         l.push(creer('div', { classe: 'bi-deux' }, [champ('Heure de départ du retour', listeHeure('dHDepRetour', b.hDepRetour, function (m) {
                 var ecart = b.hArrRetour !== null && b.hDepRetour !== null ? b.hArrRetour - b.hDepRetour : 60;
                 b.hDepRetour = m;
@@ -4909,10 +5023,15 @@ async function envoyerDemande() {
         MOTIF: texteBorne(b.motif, 1000), SANS_CHAUFFEUR: cfg().sansChauffeur && b.sansChauffeur
     };
     afficherLoader(src ? 'Enregistrement…' : 'Envoi de la demande…');
+    var crees = [];
+    var ecrit = false;
     try {
         var numeros = [];
         if (src) {
             champs.HISTORIQUE = entreeHistorique(src, 'Modifiée');
+            if (!(await statutInchange(etat.t.trajets, src.id))) {
+                return;
+            }
             await agir([['UpdateRecord', etat.t.trajets, src.id, champs]]);
         }
         else {
@@ -4924,6 +5043,7 @@ async function envoyerDemande() {
                 throw new Error('Trajet non créé');
             }
             numeros.push(idA);
+            crees.push([etat.t.trajets, idA]);
             if (retour) {
                 var rr = await agir([['AddRecord', etat.t.trajets, null, Object.assign({}, champs, { DEMANDEUR: etat.moi.id, ALLER: idA, ADRESSE_DEPART: champs.ADRESSE_DESTINATION,
                         ADRESSE_DESTINATION: b.retourAuDepart ? champs.ADRESSE_DEPART : ligneBornee(b.adresseRetour, 300), ETAPES: '', RETOUR_AU_DEPART: b.retourAuDepart,
@@ -4933,6 +5053,8 @@ async function envoyerDemande() {
                 }
             }
         }
+        crees = [];
+        ecrit = true;
         await lireDonnees();
         rafraichirMoi();
         masquerLoader();
@@ -4944,8 +5066,33 @@ async function envoyerDemande() {
         afficherSucces(src ? 'Trajet ' + src.NUMERO + ' modifié.' : (nums.length > 1 ? 'Aller et retour demandés : ' + nums.join(' et ') + '.' : 'Trajet ' + (nums[0] || '') + ' demandé.') + ' Vous voyez ici quand il est pris en charge.');
     }
     catch (e) {
+        if (ecrit) {
+            masquerLoader();
+            fermerPanneau();
+            afficherErreur('La demande est enregistrée, mais l\'affichage n\'a pas pu être mis à jour. Rechargez la page avant de continuer.', e);
+            return;
+        }
+        var partielle = await annulerCreations(crees);
         masquerLoader();
+        if (partielle) {
+            afficherErreur('La demande n\'a été enregistrée qu\'en partie (l\'aller sans le retour). Avant de la renvoyer, vérifiez vos trajets à venir.', e);
+            relayer(lireDonnees().then(function () { rafraichirMoi(); }), 'Relecture après un envoi incomplet');
+            return;
+        }
         afficherErreur(texteRefus(e, 'Vos droits sur ce document ne permettent pas d\'envoyer cette demande.', 'La demande n\'a pas été envoyée. Réessayez.', false), e);
+    }
+}
+async function annulerCreations(crees) {
+    if (!crees.length) {
+        return false;
+    }
+    try {
+        await agir(crees.slice().reverse().map(function (c) { return ['RemoveRecord', c[0], c[1]]; }));
+        return false;
+    }
+    catch (e2) {
+        logSecurite('AVERTISSEMENT', 'Envoi incomplet non retiré', e2);
+        return true;
     }
 }
 function rafraichirMoi() {
@@ -6397,7 +6544,7 @@ function vueReglesParc(main) {
         coche('gKm', 'Kilométrage saisi en fin de trajet', c, 'kilometrage', 'Met à jour le kilométrage du véhicule.'),
         coche('gAvis', 'Avis du passager après le trajet', c, 'avis', 'Une question : « Le trajet s\'est bien passé ? ». L\'avis porte sur le service, pas sur une personne.'),
         coche('gRegroup', 'Suggérer les regroupements', c, 'regroupement', 'Deux demandes vers la même destination à moins de ' + REGROUPEMENT_MINUTES + ' minutes d\'écart peuvent partager un chauffeur et un véhicule.'),
-        coche('gReprise', 'Les chauffeurs peuvent reprendre un trajet eux-mêmes', c, 'repriseDirecte', 'Quand un chauffeur est absent, un collègue libre prend son trajet depuis « L\'équipe ». Le passager voit le nouveau nom et le gestionnaire est averti par la cloche.')
+        coche('gReprise', 'Les chauffeurs peuvent reprendre un trajet eux-mêmes', c, 'repriseDirecte', 'Quand un chauffeur est absent, un collègue libre prend son trajet depuis « L\'équipe ». Le passager voit le nouveau nom, et la reprise est inscrite dans l\'historique du trajet.')
     ], lecture);
     var b2 = blocRegle(2, 'Les échéances des véhicules', [
         creer('div', { classe: 'bi-regle-ligne' }, [creer('label', { attrs: { for: 'gAlerte' }, texte: 'Signaler une échéance' }), nombreRegle('gAlerte', c, 'alerteJours', 1, 365, 'Jours avant l\'échéance'), creer('span', { texte: 'jours avant' })]),
@@ -6959,7 +7106,7 @@ async function installerCorps() {
         etat.vue = 'admin';
         etat.admin = maj ? 'chauffeurs' : 'demande';
         dessiner();
-        afficherSucces(maj ? 'WuitVéhicules est à jour : les chauffeurs ont maintenant leur propre liste.' + (etat.chauffeursTransferes ? ' ' + pluriel(etat.chauffeursTransferes, 'chauffeur transféré', 'chauffeurs transférés') + ', avec leurs trajets et leurs indisponibilités.' : '') : 'Les listes sont créées. Réglez la demande et les lieux du poste, puis ajoutez les véhicules et les chauffeurs.');
+        afficherSucces(maj ? (etat.chauffeursTransferes === undefined ? 'WuitVéhicules est à jour.' : 'WuitVéhicules est à jour : les chauffeurs ont maintenant leur propre liste.') + (etat.chauffeursTransferes ? ' ' + pluriel(etat.chauffeursTransferes, 'chauffeur transféré', 'chauffeurs transférés') + ', avec leurs trajets et leurs indisponibilités.' : '') : 'Les listes sont créées. Réglez la demande et les lieux du poste, puis ajoutez les véhicules et les chauffeurs.');
         var t = document.getElementById('aTitre');
         if (t) {
             t.focus();
@@ -6977,14 +7124,14 @@ var AIDE = {
         'Demander un trajet en cinq étapes : où, quand, qui, le motif, le récapitulatif ; aller-retour et étapes en route.',
         'Suivre son trajet : prise en charge, chauffeur et véhicule affectés (nom, téléphone, immatriculation, couleur), course en cours.',
         'Modifier ou annuler une demande, refaire un trajet passé, donner son avis.',
-        'Pour les chauffeurs : la prochaine course, « Je pars », « Passager à bord », « Trajet terminé », leurs indisponibilités, et « L\'équipe » pour reprendre le trajet d\'un collègue absent.',
+        'Pour les chauffeurs : la prochaine course, « Je pars », « Passager à bord », « Trajet terminé », leurs indisponibilités, et « L\'équipe » pour reprendre le trajet d\'un collègue absent, si le poste l\'autorise.',
         'Pour les gestionnaires : affecter en voyant qui est libre, le planning, le parc et ses échéances, une liste de chauffeurs à part avec leurs langues et l\'habilitation au blindé.',
         'La page « ' + NOM_PAGE_TRAITEMENT + ' », cachée aux agents, rassemble ce travail pour les gestionnaires, sans les réglages.'
     ],
     avant: [
         'Le widget a besoin de l\'accès complet au document.',
         'Vous êtes reconnu par l\'adresse avec laquelle vous vous connectez.',
-        'Les agents demandent leur accès par le formulaire ; un administrateur du document l\'accepte, leur ouvre le document dans « Partager » et les prévient lui-même.'
+        'Les agents demandent leur accès par le formulaire ; un administrateur du document l\'accepte et leur ouvre le document dans « Partager » ; aucun message n\'est envoyé automatiquement.'
     ],
     etapes: {
         'Demander un trajet': { titre: 'cinq étapes', points: ['Destination d\'abord : lieux du poste et adresses récentes en un clic.', '« Dès que possible » ou « Planifier » ; un retour en une case.'] },
@@ -6993,15 +7140,15 @@ var AIDE = {
         'Installer': { titre: 'les listes et les réglages', points: ['Le widget crée ses listes dans le document et reprend la liste des personnes du poste.'] },
         'La demande': { titre: 'ce que l\'agent peut demander', points: ['Délai minimum, sans chauffeur, étapes, motif obligatoire.', 'Les lieux du poste proposés en un clic.'] },
         'Le parc et le suivi': { titre: 'les options du poste', points: ['Suivi de course, kilométrage, avis, regroupements.', 'Échéances et motifs d\'indisponibilité.'] },
-        'Publier': { titre: 'le formulaire et la page', points: ['Le formulaire de demande d\'accès, sauf si le document en a un commun à tous les services : publiez-le et donnez son lien.', 'Publiez la page des agents, puis réglez les droits.'] }
+        'Publier': { titre: 'le formulaire et la page', points: ['« Créer le formulaire » (réservé aux propriétaires), sauf si le document en a un commun à tous les services : publiez-le dans Grist et donnez son lien.', 'Publiez les pages des agents et de traitement (réservé aux propriétaires), puis réglez les droits.'] }
     },
     questions: [
         { q: 'Qui voit mes trajets ?', r: 'Vous, la personne pour qui vous demandez, le chauffeur affecté, les gestionnaires et, une fois les droits du document réglés, la personne qui suit les demandes de votre service et les collègues de votre service. Si votre chauffeur est absent, les autres chauffeurs voient le trajet pour le reprendre.' },
-        { q: 'Mon chauffeur a changé', r: 'Un collègue a repris votre trajet parce que votre chauffeur est absent. Son nom, son téléphone et le véhicule sont à jour sur votre page.' },
+        { q: 'Mon chauffeur a changé', r: 'Le gestionnaire a affecté un autre chauffeur, ou un collègue a repris votre trajet ; une reprise est inscrite dans l\'historique du trajet. Le nom et le téléphone du nouveau chauffeur sont à jour sur votre page.' },
         { q: 'Puis-je modifier ma demande ?', r: 'Oui, tant qu\'elle n\'est pas prise en charge. Ensuite, annulez-la et refaites-en une, ou appelez le gestionnaire.' },
         { q: 'Mon trajet est dans moins de deux heures', r: 'Le délai minimum est fixé par le poste. Pour un trajet plus proche, appelez directement le gestionnaire des trajets.' },
         { q: 'Que veut dire « Regroupement » ?', r: 'Deux demandes vers la même destination à quelques minutes d\'écart peuvent partager le même chauffeur et le même véhicule.' },
-        { q: 'Je ne trouve pas la page des trajets', r: 'Demandez votre accès avec le formulaire de demande d\'accès qui vous a été transmis. Une fois votre demande acceptée, un administrateur vous ouvre le document et vous prévient lui-même.' }
+        { q: 'Je ne trouve pas la page des trajets', r: 'Demandez votre accès avec le formulaire de demande d\'accès qui vous a été transmis. Une fois votre demande acceptée, un administrateur vous ouvre le document ; aucun message n\'est envoyé automatiquement.' }
     ]
 };
 var ETAPES_ADMIN = ['Installer', 'La demande', 'Le parc et le suivi', 'Publier'];
@@ -7040,6 +7187,9 @@ function majBandeau() {
     }
 }
 function dessiner(focusId) {
+    if (!etat.modaleOuverte) {
+        etat.statutsVus = photoStatuts();
+    }
     var racine = document.getElementById('contenu');
     if (!racine) {
         return;
