@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitCarte
-  Version : 1.2.12 - 10/12/2026
+  Version : 1.2.13 - 11/12/2026
   Description : carte des lieux d'une table, avec fiches, filtres et pages pour les utilisateurs.
 -->
 <head>
@@ -972,7 +972,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.12';
+var VERSION_WIDGET = '1.2.13';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -1436,14 +1436,19 @@ async function chargerLogo() {
                     break;
                 }
             }
-            if (!logoSvg) {
+            if (logoSvg && logoSvg.indexOf('fill=""') !== -1) {
                 logoSvg = genererLogoMEAE();
-                try {
-                    await agir([['AddRecord', centrale, null, { WIDGET: '__RESSOURCE__', NOM: 'LOGO_SVG', CONTENU: logoSvg }]]);
-                    logSecurite('INFO', 'Logo MEAE stocké dans la bibliothèque centrale');
-                }
-                catch (e) {
-                    logSecurite('INFO', 'Stockage logo non possible', e);
+            }
+            else if (!logoSvg) {
+                logoSvg = genererLogoMEAE();
+                if (logoSvg.indexOf('fill=""') === -1) {
+                    try {
+                        await agir([['AddRecord', centrale, null, { WIDGET: '__RESSOURCE__', NOM: 'LOGO_SVG', CONTENU: logoSvg }]]);
+                        logSecurite('INFO', 'Logo MEAE stocké dans la bibliothèque centrale');
+                    }
+                    catch (e) {
+                        logSecurite('INFO', 'Stockage logo non possible', e);
+                    }
                 }
             }
         }
@@ -1549,9 +1554,14 @@ function bouton(libelle, variante, icone, clic, o) {
     }
     if (clic) {
         b.addEventListener('click', function (e) {
+            if (b.getAttribute('data-en-cours') === '1') {
+                return;
+            }
             var r = clic(e);
             if (r && typeof r.then === 'function') {
-                relayer(r, 'Action : ' + libelle);
+                b.setAttribute('data-en-cours', '1');
+                var fin = function () { b.removeAttribute('data-en-cours'); };
+                relayer(r, 'Action : ' + libelle).then(fin, fin);
             }
         });
     }
@@ -1677,10 +1687,11 @@ function saisieVersDate(texte) {
     var a = parseInt(m[1], 10);
     var mo = parseInt(m[2], 10);
     var j = parseInt(m[3], 10);
-    if (mo < 1 || mo > 12 || j < 1 || j > 31) {
+    if (a < 1900 || a > 2100 || mo < 1 || mo > 12 || j < 1 || j > 31) {
         return null;
     }
-    return Date.UTC(a, mo - 1, j) / 1000;
+    var t = Date.UTC(a, mo - 1, j);
+    return new Date(t).getUTCDate() === j ? t / 1000 : null;
 }
 function fuseauDe(col) {
     var t = col && col.type ? String(col.type) : '';
@@ -1726,7 +1737,7 @@ function dateHeureVersSaisie(sec, fuseau) {
 }
 function saisieVersDateHeure(texte, fuseau) {
     var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(texte || ''));
-    if (!m) {
+    if (!m || saisieVersDate(m[1] + '-' + m[2] + '-' + m[3]) === null) {
         return null;
     }
     return epochDansFuseau(parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10), parseInt(m[4], 10), parseInt(m[5], 10), fuseau);
@@ -1870,6 +1881,9 @@ function estRefusStructure(e, actions) {
         return false;
     }
     return actions.every(estActionStructure) || /structure|schema/i.test(String((e && (e.message || e)) || ''));
+}
+function estRefusEcriture(e) {
+    return estRefusDroits(e) || estRefusGeneral(e);
 }
 function texteRefus(e, texteDroits, texteAutre, structure) {
     if (!estRefusDroits(e) && !estRefusGeneral(e)) {
@@ -5459,7 +5473,7 @@ async function basculerAffichage(id, afficher) {
         }
     }
     catch (e) {
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier ce lieu.' : 'Le changement n\'a pas été enregistré. Réessayez.', e);
+        afficherErreur(estRefusEcriture(e) ? 'Vos droits ne permettent pas de modifier ce lieu.' : 'Le changement n\'a pas été enregistré. Réessayez.', e);
         majListe();
     }
 }
@@ -5475,17 +5489,24 @@ function aujourdhuiIso() {
 }
 function periodeActive() { return !!(etat.config && etat.config.colDate && (etat.periode.du || etat.periode.au)); }
 function passePeriode(l) { return passePeriodeEntre(l, etat.periode.du, etat.periode.au); }
+function jourLieu(colId, sec) {
+    var j = jourIsoLieux(colLieux(colId), sec);
+    return j ? jourVersSecondes(j) : null;
+}
 function passePeriodeEntre(l, jourDu, jourAu) {
     var du = jourVersSecondes(jourDu);
     var au = jourVersSecondes(jourAu);
-    if (l.debut === null) {
+    var c = etat.config || {};
+    var d0 = l.debut === null ? null : jourLieu(c.colDate, l.debut);
+    if (d0 === null) {
         return false;
     }
-    var fin = l.fin !== null && l.fin >= l.debut ? l.fin : l.debut;
+    var f0 = l.fin !== null && l.fin >= l.debut ? jourLieu(c.colDateFin, l.fin) : null;
+    var fin = f0 !== null && f0 >= d0 ? f0 : d0;
     if (du !== null && fin < du) {
         return false;
     }
-    if (au !== null && l.debut > au + 86399) {
+    if (au !== null && d0 > au) {
         return false;
     }
     return true;
@@ -5513,7 +5534,8 @@ function blocPeriode() {
     fs.appendChild(creer('div', { classe: 'w-liens-cats' }, [
         bouton('À venir', 'discret', null, function () { etat.periode = { du: aujourdhuiIso(), au: '' }; surFiltrage('vAVenir'); }, { petit: true, id: 'vAVenir' }),
         bouton('Passés', 'discret', null, function () {
-            var hier = new Date(Date.now() - 86400000);
+            var n0 = new Date();
+            var hier = new Date(n0.getFullYear(), n0.getMonth(), n0.getDate() - 1);
             var m = hier.getMonth() + 1, j = hier.getDate();
             etat.periode = { du: '', au: hier.getFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (j < 10 ? '0' : '') + j };
             surFiltrage('vPasses');
@@ -6073,7 +6095,7 @@ function imprimer() {
     vider(z);
     var filtres = descriptionFiltres();
     var vis = etat.visibles.length;
-    z.appendChild(creer('p', { texte: 'Imprimé le ' + formaterDate(Math.floor(Date.now() / 1000)) + '. ' + (vis === etat.lieux.length ? vis + (vis > 1 ? ' lieux.' : ' lieu.') : vis + ' lieux affichés sur ' + etat.lieux.length + '.') }));
+    z.appendChild(creer('p', { texte: 'Imprimé le ' + formaterDate(jourVersSecondes(aujourdhuiIso())) + '. ' + (vis === etat.lieux.length ? vis + (vis > 1 ? ' lieux.' : ' lieu.') : vis + ' lieux affichés sur ' + etat.lieux.length + '.') }));
     var dePage = etat.filtrePage ? etiquettesFiltresPage(etat.filtrePage) : [];
     if (dePage.length) {
         z.appendChild(creer('p', { texte: 'Cette page montre : ' + dePage.join(' ; ') + '.' }));
@@ -6116,14 +6138,14 @@ function imprimer() {
     }, DELAI_PREPARATION_IMPRESSION_MS);
 }
 function texteDates(l) {
-    if (l.debut === null) {
+    var c = etat.config || {};
+    var dj = l.debut === null ? '' : jourIsoLieux(colLieux(c.colDate), l.debut);
+    if (!dj) {
         return '';
     }
-    var d = formaterDate(l.debut);
-    if (l.fin !== null && l.fin > l.debut) {
-        return d + ' au ' + formaterDate(l.fin);
-    }
-    return d;
+    var d = dateLisibleLieux(dj);
+    var fj = l.fin !== null && l.fin > l.debut ? jourIsoLieux(colLieux(c.colDateFin), l.fin) : '';
+    return fj && fj !== dj ? d + ' au ' + dateLisibleLieux(fj) : d;
 }
 function coordonneesAffichees(l) {
     if (etat.config && etat.config.approximatif) {
@@ -6675,9 +6697,9 @@ async function executerImport(suivi, cfg, pays, types, typesDe, presents) {
             }
             catch (eEcr) {
                 ligne.etat = 'erreur';
-                ligne.texte = estRefusDroits(eEcr) ? 'Ajout refusé (droits)' : 'Ajout non enregistré';
+                ligne.texte = estRefusEcriture(eEcr) ? 'Ajout refusé (droits)' : 'Ajout non enregistré';
                 logSecurite('ERREUR', 'Import : écriture impossible pour ' + x.p.code, eEcr);
-                if (estRefusDroits(eEcr)) {
+                if (estRefusEcriture(eEcr)) {
                     suivi.arret = true;
                 }
             }
@@ -6975,7 +6997,7 @@ async function ecrireImport(c, choisis) {
     var avecCat = modif(c.colCategorie) && ['choix', 'etiquettes', 'texte'].indexOf(gCat) !== -1;
     var colDescr = c.mode === 'vierge' && modif('DESCRIPTION') ? 'DESCRIPTION' : null;
     var colLien = c.mode === 'vierge' && modif('LIEN') ? 'LIEN' : null;
-    var date = formaterDate(Math.floor(Date.now() / 1000));
+    var date = formaterDate(jourVersSecondes(aujourdhuiIso()));
     if (avecCat && (gCat === 'choix' || gCat === 'etiquettes')) {
         var libs = [];
         choisis.forEach(function (x) { var l = libelleType(x.type); if (libs.indexOf(l) === -1) {
@@ -7476,7 +7498,7 @@ async function enregistrerFicheLecture(l, edits, erreur) {
     catch (err) {
         logSecurite('AVERTISSEMENT', 'Modification du lieu refusée', err);
         erreur.hidden = false;
-        erreur.textContent = estRefusDroits(err) ? 'Modification non enregistrée : vos droits ne le permettent pas.' : 'Modification non enregistrée. Réessayez.';
+        erreur.textContent = estRefusEcriture(err) ? 'Modification non enregistrée : vos droits ne le permettent pas.' : 'Modification non enregistrée. Réessayez.';
         annoncer(erreur.textContent);
     }
 }
@@ -7576,12 +7598,12 @@ function metaLieu(l) {
     var date = function (k) {
         var col = colLieux(k);
         var v = col ? l.valeurs[k] : null;
-        if (typeof v !== 'number') {
+        if (typeof v !== 'number' || !isFinite(v) || !v) {
             return { court: '', long: '' };
         }
         var long = /^DateTime/.test(String(col.type)) ? formaterDateHeure(v, fuseauDe(col)).replace(', ', ' à ') : formaterDate(v);
-        var d = new Date(v * 1000);
-        return { court: ('0' + d.getUTCDate()).slice(-2) + '/' + ('0' + (d.getUTCMonth() + 1)).slice(-2) + '/' + d.getUTCFullYear(), long: long };
+        var pj = jourIsoLieux(col, v).split('-');
+        return { court: pj.length === 3 ? pj[2] + '/' + pj[1] + '/' + pj[0] : '', long: long };
     };
     var qui = function (k) {
         var p = k && colLieux(k) ? texteValeur(k, l.valeurs[k]).trim() : '';
@@ -7997,7 +8019,7 @@ function editeurChamp(colId, valeur, idx) {
         var dh0 = dh.value;
         return { noeud: groupeChamp(lib, dh, 'Heure de ' + fz.replace('_', ' ')), lire: function () { if (dh.value === dh0) {
                 return valeur;
-            } return dh.value ? saisieVersDateHeure(dh.value, fz) : null; } };
+            } return dh.value ? saisieVersDateHeure(dh.value, fz) : null; }, champ: dh, verifier: function () { return dh.value === dh0 || !dh.value || saisieVersDateHeure(dh.value, fz) !== null; }, message: 'Date non valide : vérifiez le jour, le mois et l\'année (entre 1900 et 2100).' };
     }
     if (g === 'nombre') {
         var nb = saisie(id, typeof valeur === 'number' ? String(valeur).replace('.', ',') : (valeur || ''), { clavier: 'decimal' });
@@ -8171,7 +8193,7 @@ async function placerDepuisAdresse(id) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits sur ce document ne permettent pas de modifier les lieux.' : 'L\'enregistrement de la position n\'a pas abouti.', e);
+        afficherErreur(estRefusEcriture(e) ? 'Vos droits sur ce document ne permettent pas de modifier les lieux.' : 'L\'enregistrement de la position n\'a pas abouti.', e);
     }
 }
 async function enregistrerLieu() {
@@ -8300,7 +8322,7 @@ async function enregistrerLieu() {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits sur ce document ne permettent pas de modifier les lieux.' : 'L\'enregistrement du lieu n\'a pas abouti. Vos saisies sont conservées : vous pouvez réessayer.', e);
+        afficherErreur(estRefusEcriture(e) ? 'Vos droits sur ce document ne permettent pas de modifier les lieux.' : 'L\'enregistrement du lieu n\'a pas abouti. Vos saisies sont conservées : vous pouvez réessayer.', e);
     }
 }
 async function supprimerLieu(id) {
@@ -8335,7 +8357,7 @@ async function supprimerLieu(id) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits sur ce document ne permettent pas de supprimer les lieux.' : 'La suppression n\'a pas abouti.', e);
+        afficherErreur(estRefusEcriture(e) ? 'Vos droits sur ce document ne permettent pas de supprimer les lieux.' : 'La suppression n\'a pas abouti.', e);
     }
 }
 async function copieLignes(tid, ids) {
@@ -8380,7 +8402,7 @@ async function retablirLignes(tid, copie, message) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits sur ce document ne permettent pas de rétablir le lieu.' : 'La suppression n\'a pas pu être annulée.', e);
+        afficherErreur(estRefusEcriture(e) ? 'Vos droits sur ce document ne permettent pas de rétablir le lieu.' : 'La suppression n\'a pas pu être annulée.', e);
     }
 }
 async function apresRetablissement() {
@@ -11767,10 +11789,10 @@ var AIDE = {
         'Tenir plusieurs cartes dans le même document : l\'accueil du paramétrage les montre toutes, avec leur état Brouillon ou Publié. Chaque page des utilisateurs en montre une.'
     ],
     avant: [
-        'Une table avec une ligne par lieu et, pour le placer, des coordonnées (latitude et longitude), une adresse ou un pays. Sans coordonnées, le widget ajoute les colonnes de latitude et de longitude à votre table.',
+        'Une table avec une ligne par lieu et, pour le placer, des coordonnées (latitude et longitude), une adresse ou un pays. Sans coordonnées, le widget ajoute les colonnes de latitude et de longitude à votre table (réservé aux propriétaires).',
         'Vos lieux sont déjà dans une table ? Dans l\'accueil, « Mes données sont dans ce document » : « Utiliser cette suggestion », ou « Choisir une table moi-même ».',
         'Pas encore de table ? Dans l\'accueil, « Je n\'ai pas encore de données » : « Utiliser ce modèle » ou « Une table vide » créent une table de lieux prête à remplir. La carte s\'ouvre aussitôt, avec son paramétrage à droite.',
-        'Créer ou paramétrer une carte demande le droit de modifier le document.'
+        'Créer une carte à partir d\'un modèle, créer la première carte du document, ajouter les colonnes de coordonnées et publier une page sont réservés aux propriétaires. Paramétrer une carte existante demande le droit de modifier le document.'
     ],
     etapes: {
         'La table': { titre: 'la table où sont vos lieux.', points: [
@@ -11779,7 +11801,7 @@ var AIDE = {
             ] },
         'La localisation': { titre: 'ce qui place chaque lieu.', points: [
                 '« Colonne de latitude » et « Colonne de longitude » : en degrés décimaux, par exemple 48,8566 et 2,3522.',
-                'Pas de coordonnées ? Choisissez « Ajouter les colonnes LATITUDE et LONGITUDE à ma table ».',
+                'Pas de coordonnées ? Choisissez « Ajouter les colonnes LATITUDE et LONGITUDE à ma table » (réservé aux propriétaires).',
                 '« Colonne d\'adresse » : le widget retrouve les coordonnées d\'après l\'adresse, pour un lieu ou pour toute la table.',
                 '« Colonne de pays » : améliore la recherche à l\'étranger et permet de compter les lieux par pays.',
                 'L\'aperçu compte les lieux déjà placés et ceux à placer.'
@@ -11795,7 +11817,7 @@ var AIDE = {
                 '« Colonne du nom » : le titre de la fiche et du repère.',
                 'Dans le tableau : « Dans la fiche » pour chaque information à montrer au clic ; « Couleur des repères » pour la colonne qui colore les repères, une seule à la fois.',
                 '« Valeurs des listes de choix » : renommez, ajoutez ou supprimez une valeur, et changez sa couleur.',
-                '« Ordre dans la fiche » : les flèches montent ou descendent une information.',
+                '« La fiche du lieu » : les flèches « Monter » et « Descendre » changent l\'ordre des informations.',
                 'Partie de zéro : « Catégories des lieux » donne une couleur par catégorie.',
                 'Image, icône, dates et colonne « afficher » : à régler seulement si besoin.'
             ] },
@@ -11821,10 +11843,10 @@ var AIDE = {
             ] },
         'Général': { titre: 'le nom et la description.', points: [
                 '« Nom » : affiché en titre de la carte ; « Description » s\'affiche dessous.',
-                '« Supprimer la carte », tout en bas du panneau : elle disparaît. Votre table et ses lignes restent dans le document ; une carte partie de zéro perd aussi ses lieux.'
+                '« Supprimer la carte », tout en bas du panneau : elle disparaît, ainsi que ses pages de consultation. Votre table et ses lignes restent dans le document ; une carte partie de zéro perd aussi ses lieux.'
             ] },
         'Publier': { titre: 'la page des utilisateurs.', points: [
-                '« Publier la page » crée une page qui montre cette carte seule, sans les paramétrages, puis son nom et ses filtres (catégories, valeurs, période).',
+                '« Publier la page » (ou « Publier sur une nouvelle page » s\'il en existe déjà une), réservé aux propriétaires, crée une page qui montre cette carte seule, sans les paramétrages, puis son nom et ses filtres (catégories, valeurs, période).',
                 'Chaque page se modifie, se duplique ou se retire depuis la liste.',
                 'Le badge Brouillon ou Publié, à côté du nom de la carte, ouvre cette étape.'
             ] }
@@ -11832,16 +11854,16 @@ var AIDE = {
     questions: [
         { q: 'Comment inviter les utilisateurs ?', r: 'Bouton « Partager », en haut à droite du document, puis « Gérer les utilisateurs » : un courriel et un rôle par personne, puis « Confirmer ». L\'accès public doit rester désactivé. Le détail est dans l\'étape « Les droits » des paramétrages.' },
         { q: 'Quels droits donner ?', r: 'Propriétaire pour les administrateurs, Éditeur pour les personnes qui saisissent, Lecteur pour celles qui consultent. Un rôle seul ne suffit pas : posez ensuite les règles d\'accès décrites dans l\'étape « Les droits » des paramétrages, cliquez sur « Enregistrer », puis vérifiez avec « Voir en tant que ».' },
-        { q: 'Qui est « Admin » ?', r: 'Toute personne qui a le droit de créer des pages, des tables, des colonnes et des lignes : les propriétaires du document, mais aussi les éditeurs qui ont ces droits. Sur la page où le widget est installé, l\'étiquette « Admin » s\'affiche en haut et donne accès au paramétrage. Seule différence : inviter une nouvelle personne dans la fenêtre « Partager » de Grist reste réservé aux propriétaires.' },
-        { q: 'Qui peut paramétrer une carte ?', r: 'Toute personne qui voit la page d\'administration et peut modifier le document. Pour la cacher aux autres : Accueil, « Les droits », « Cacher cette page » ; le bouton « i » voisin donne les règles d\'accès à poser.' },
+        { q: 'Qui est « Admin » ?', r: 'Toute personne qui a le droit de créer des pages, des tables, des colonnes et des lignes : les propriétaires du document, mais aussi les éditeurs qui ont ces droits. Sur la page où le widget est installé, l\'étiquette « Admin » s\'affiche en haut et donne accès au paramétrage. Les actions qui modifient la structure (créer une table, ajouter des colonnes, publier ou cacher une page) sont marquées « Réservé aux propriétaires » : un éditeur ne les fait que si le document l\'autorise à modifier la structure. Inviter une nouvelle personne dans la fenêtre « Partager » de Grist reste réservé aux propriétaires.' },
+        { q: 'Qui peut paramétrer une carte ?', r: 'Toute personne qui voit la page d\'administration et peut modifier le document. Pour la cacher aux autres : Accueil, « Les droits », « Cacher cette page », puis posez la règle d\'accès décrite dans cette même rubrique.' },
         { q: 'Comment réserver une carte à certaines personnes ?', r: 'Dans « Permissions avancées », sur ' + LABEL_CENTRALE + ', refusez la Lecture avec la condition rec.CLE == clé de la carte (colonne CLÉ de sa ligne) and user.Email not in [...] : son onglet disparaît pour les autres. Pour masquer aussi ses lieux, posez la même restriction sur sa table de lieux.' },
         { q: 'Pourquoi un lieu n\'apparaît-il pas sur la carte ?', r: 'Il n\'a pas encore de coordonnées, ou il est masqué par un filtre, par la légende ou par la colonne « afficher ». La vue en liste permet de le retrouver.' },
         { q: 'Comment placer les lieux qui n\'ont qu\'une adresse ?', r: 'Choisissez la « Colonne d\'adresse » à l\'étape « La localisation ». Sur la carte, « Placer les lieux sans coordonnées » les place d\'un coup ; seule l\'adresse est envoyée au service de recherche.' },
         { q: 'Pourquoi une information ne se modifie-t-elle pas ?', r: 'Elle vient d\'une colonne calculée par une formule : elle s\'affiche dans la fiche, mais se modifie dans la table, pas depuis la carte. Ou bien le paramétrage la fige : case « Modifiable » décochée, ou fiche « En consultation seule ».' },
         { q: 'Comment régler la fiche d\'un lieu ?', r: 'Accueil, ouvrez la carte, étape « La fiche ». « En consultation seule » : personne ne modifie ni ne supprime le lieu depuis la fiche. Sinon, décochez « Modifiable » pour figer une information. « En valeur » la fait ressortir sur fond grisé : placez-la en tête avec les flèches. Décochez « Montrer les informations vides » pour ne garder que ce qui est renseigné. Les adresses web et courriels écrits dans un texte deviennent des liens, et les choix gardent les couleurs données dans Grist.' },
         { q: 'D\'où viennent « Créé le » et « Modifié par » en bas de la fiche ?', r: 'Des colonnes de votre table qui les enregistrent : CRÉÉ LE, CRÉÉ PAR, MODIFIÉ LE, MODIFIÉ PAR, ou des colonnes équivalentes reconnues à leur nom (« Date de création », « Dernière modification par »…) ou à leur formule (NOW(), user.Name, user.Email, appliquées à la création ou à chaque modification). La date complète s\'affiche au survol de la ligne.' },
-        { q: 'Supprimer une carte supprime-t-il mes données ?', r: 'Non pour une carte faite sur votre table : elle disparaît des onglets, la table et ses lignes restent dans le document. Une carte partie de zéro supprime aussi ses lieux.' },
-        { q: 'Comment montrer une seule carte sur une page ?', r: 'Accueil, ouvrez la carte, étape « Publier », « Publier la page » : donnez-lui un nom et, si besoin, des filtres. Pour une autre sélection de lieux, dupliquez la page et changez ses filtres. Les paramétrages restent sur la page d\'administration.' },
+        { q: 'Supprimer une carte supprime-t-il mes données ?', r: 'Non pour une carte faite sur votre table : elle disparaît des onglets, ainsi que ses pages de consultation ; la table et ses lignes restent dans le document. Une carte partie de zéro supprime aussi ses lieux.' },
+        { q: 'Comment montrer une seule carte sur une page ?', r: 'Accueil, ouvrez la carte, étape « Publier », « Publier la page » (réservé aux propriétaires) : donnez-lui un nom et, si besoin, des filtres. Pour une autre sélection de lieux, dupliquez la page et changez ses filtres. Les paramétrages restent sur la page d\'administration.' },
         { q: 'Comment cacher la page des paramétrages ?', r: 'Accueil, « Les droits », « Cacher cette page ». Puis, dans « Permissions avancées », refusez la lecture de la table « ' + titreOwner() + ' » aux personnes qui ne gèrent pas les cartes : la page disparaît de leur liste des pages.' },
         { q: 'Comment imprimer ?', r: 'Avec l\'icône d\'imprimante en bas du panneau de gauche ; l\'icône voisine enregistre en PDF. La carte s\'imprime telle qu\'elle est affichée, avec les filtres en cours.' }
     ]
@@ -12523,7 +12545,7 @@ async function supprimerCarte() {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur('La suppression de la carte n\'a pas abouti.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de supprimer cette carte.', 'La suppression de la carte n\'a pas abouti.', true), e);
     }
 }
 var _initialise = false;
