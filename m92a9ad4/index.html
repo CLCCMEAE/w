@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitAchats
-  Version : 1.2.14 - 11/12/2026
+  Version : 1.2.15 - 11/12/2026
   Description : fournitures et achats du poste : catalogue, achats hors catalogue, validation du chef de service, traitement, commandes fournisseur et stock en option.
 -->
 <head>
@@ -702,7 +702,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.14';
+var VERSION_WIDGET = '1.2.15';
 var ID_TRAITEMENT = 'TRAITEMENT_WUITACHATS', TITRE_TRAITEMENT = '🔑 TRAITEMENT WUITACHATS ⚡', NOM_PAGE_TRAITEMENT = '📥 🛒 Traiter les achats';
 var SCENES_GESTION_SEULES = ['traiter', 'demandes', 'stats', 'acommander', 'commandes'];
 var SCENES_TRAITEMENT = ['traiter', 'demandes', 'stats', 'acommander', 'commandes', 'catalogue'];
@@ -5360,8 +5360,8 @@ function vuePublier(main) {
 }
 function lignePage(x, k, mention, prefixe, zone, extra) {
     return creer('li', { classe: 'w-pages-liste__item' }, [
-        creer('div', { classe: 'w-pages-liste__texte' }, [creer('span', { classe: 'w-pages-liste__nom', texte: x.nom || 'Page sans nom' }), creer('span', { classe: 'w-mention', texte: mention })].concat(extra || [])),
-        boutonIcone('Supprimer « ' + (x.nom || 'la page') + ' »', 'delete-line', function () { return supprimerPage(x, zone); }, { variante: 'discret', id: prefixe + k, classe: 'w-infobulle--dessus', desactive: !accesComplet() })
+        creer('div', { classe: 'w-pages-liste__texte' }, [creer('span', { classe: 'w-pages-liste__nom', texte: x.nom || 'Page sans nom' }), creer('span', { classe: 'w-mention', texte: mention })].concat(extra || []).concat(accesComplet() ? [mentionReserve(prefixe + k + 'Reserve', reserveProprio('supprimer la page modifie la structure du document.'), 'span')] : [])),
+        appliquerReserve(boutonIcone('Supprimer « ' + (x.nom || 'la page') + ' »', 'delete-line', function () { return supprimerPage(x, zone, prefixe + k); }, { variante: 'discret', id: prefixe + k, classe: 'w-infobulle--dessus', desactive: !accesComplet() }), accesComplet() ? reserveProprio('supprimer la page modifie la structure du document.') : null, prefixe + k + 'Reserve')
     ]);
 }
 async function remplirPublier(zone) {
@@ -5519,11 +5519,16 @@ async function publierPagesServiceCorps(zone, info) {
         t.focus();
     }
 }
-async function supprimerPage(x, zone) {
+function supprimerPage(x, zone, idBouton) {
+    return verrouiller(supprimerPageCorps, [x, zone, idBouton]);
+}
+async function supprimerPageCorps(x, zone, idBouton) {
     var ok = await confirmerAction('Supprimer la page « ' + (x.nom || 'la page') + ' » ?', 'La page disparaît du document. Les personnes et les commandes ne sont pas touchées : vous pourrez la recréer.', 'Supprimer la page', { danger: true });
     if (!ok) {
         return;
     }
+    idBouton = idBouton || '';
+    var retour = { aFormSuppr: 'aSecForm', aPageSuppr: 'aSecConsult', aTraitSuppr: 'aSecTraitement' }[idBouton.replace(/\d+$/, '')] || null;
     try {
         afficherLoader('Suppression de la page…');
         await agir([['RemoveRecord', '_grist_Views', x.vue]]);
@@ -5533,8 +5538,18 @@ async function supprimerPage(x, zone) {
     catch (e) {
         masquerLoader();
         afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de supprimer cette page.', 'La page n\'a pas été supprimée. Réessayez.', true), e);
+        if (retour) {
+            retour = e && e.refusStructure ? idBouton + 'Reserve' : idBouton;
+        }
     }
     await remplirPublier(zone);
+    var cible = retour ? document.getElementById(retour) : null;
+    if (cible) {
+        if (cible.tagName !== 'BUTTON') {
+            cible.setAttribute('tabindex', '-1');
+        }
+        cible.focus();
+    }
 }
 function questionsFormulaire() {
     var l = [['EMAIL', 'Adresse e-mail professionnelle', true, 'Celle avec laquelle vous vous connecterez au document.']];
