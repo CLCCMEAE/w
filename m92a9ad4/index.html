@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitAchats
-  Version : 1.2.15 - 11/12/2026
+  Version : 1.2.16 - 11/12/2026
   Description : fournitures et achats du poste : catalogue, achats hors catalogue, validation du chef de service, traitement, commandes fournisseur et stock en option.
 -->
 <head>
@@ -702,7 +702,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.15';
+var VERSION_WIDGET = '1.2.16';
 var ID_TRAITEMENT = 'TRAITEMENT_WUITACHATS', TITRE_TRAITEMENT = '🔑 TRAITEMENT WUITACHATS ⚡', NOM_PAGE_TRAITEMENT = '📥 🛒 Traiter les achats';
 var SCENES_GESTION_SEULES = ['traiter', 'demandes', 'stats', 'acommander', 'commandes'];
 var SCENES_TRAITEMENT = ['traiter', 'demandes', 'stats', 'acommander', 'commandes', 'catalogue'];
@@ -900,7 +900,7 @@ function partiesDe(sec) {
 function maintenant() { return Math.floor(Date.now() / 1000); }
 function partiesMaintenant() { return partiesDe(maintenant()); }
 function aujourdhui() { return partiesMaintenant().jour; }
-function jourDeSec(v) { return typeof v === 'number' && isFinite(v) ? Math.floor(v / 86400) : null; }
+function jourDeSec(v) { return typeof v === 'number' && isFinite(v) && v !== 0 ? Math.floor(v / 86400) : null; }
 function secDeJour(j) { return j * 86400; }
 function texteJour(j, o) {
     o = o || {};
@@ -914,7 +914,7 @@ function texteHeure(minutes) {
     return Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0');
 }
 function texteDateHeure(sec, o) {
-    if (typeof sec !== 'number' || !isFinite(sec)) {
+    if (typeof sec !== 'number' || !isFinite(sec) || !sec) {
         return '';
     }
     o = o || {};
@@ -926,10 +926,14 @@ function texteDateHeure(sec, o) {
 function dateSaisie(j) { return j === null || j === undefined ? '' : new Date(j * 86400000).toISOString().slice(0, 10); }
 function jourDeSaisie(v) {
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v || ''));
-    return m ? Math.floor(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 86400000) : null;
+    if (!m || Number(m[1]) < 1900 || Number(m[1]) > 2100) {
+        return null;
+    }
+    var t = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return new Date(t).getUTCDate() === Number(m[3]) ? Math.floor(t / 86400000) : null;
 }
 function texteHorodatage(sec) {
-    if (typeof sec !== 'number' || !isFinite(sec)) {
+    if (typeof sec !== 'number' || !isFinite(sec) || !sec) {
         return '';
     }
     return texteJour(partiesDe(sec).jour, { court: true, annee: true, sansJour: true });
@@ -1339,7 +1343,7 @@ async function corrigerNumerotation() {
             if (!estErreurCellule(nums[k])) {
                 return;
             }
-            var an = String(typeof crees[k] === 'number' ? new Date(crees[k] * 1000).getFullYear() : new Date().getFullYear());
+            var an = String(new Date(partiesDe(typeof crees[k] === 'number' && crees[k] ? crees[k] : maintenant()).jour * 86400000).getUTCFullYear());
             maxi[an] = (maxi[an] || 0) + 1;
             actions.push(['UpdateRecord', tid, id, { NUMERO: an + m[1] + String(maxi[an]).padStart(4, '0') }]);
         });
@@ -2640,9 +2644,14 @@ function bouton(libelle, variante, icone, clic, o) {
     }
     if (clic) {
         b.addEventListener('click', function (e) {
+            if (b.getAttribute('data-en-cours') === '1') {
+                return;
+            }
             var r = clic(e);
             if (r && typeof r.then === 'function') {
-                relayer(r, 'Action : ' + libelle);
+                b.setAttribute('data-en-cours', '1');
+                var fin = function () { b.removeAttribute('data-en-cours'); };
+                relayer(r, 'Action : ' + libelle).then(fin, fin);
             }
         });
     }
@@ -3206,6 +3215,9 @@ async function rolesEnListesDocument() {
 
 var _panneau = { retour: null, surFermeture: null, echap: null };
 function ouvrirPanneau(o) {
+    if (!etat.modaleOuverte || !etat.statutsVus) {
+        etat.statutsVus = photoStatuts();
+    }
     var p = document.getElementById('wPanneau');
     document.getElementById('wPanneauTitre').textContent = o.titre;
     var sous = document.getElementById('wPanneauSous');
@@ -3455,7 +3467,17 @@ function ligneTableau(cellules, o) {
 function boutonLien(libelle, action, o) {
     o = o || {};
     var b = creer('button', { classe: 'wb-lien' + (o.classe ? ' ' + o.classe : ''), id: o.id, texte: libelle, attrs: { 'aria-label': o.aria || null } });
-    b.addEventListener('click', function (e) { relayer(Promise.resolve(action(e)), 'Lien ' + libelle); });
+    b.addEventListener('click', function (e) {
+        if (b.getAttribute('data-en-cours') === '1') {
+            return;
+        }
+        var r = action(e);
+        if (r && typeof r.then === 'function') {
+            b.setAttribute('data-en-cours', '1');
+            var fin = function () { b.removeAttribute('data-en-cours'); };
+            relayer(r, 'Lien ' + libelle).then(fin, fin);
+        }
+    });
     return b;
 }
 function alerte(type, titre, texte, o) {
@@ -3499,10 +3521,96 @@ function telecharger(nom, contenu, type) {
         a.remove();
     }, 1000);
 }
-async function executer(actions, message, succes) {
+function sourcesStatut() {
+    var s = {};
+    s[etat.t.lignes] = { lire: lireLignes, liste: etat.lignes, libelle: function (l) { return '« ' + libelleLigne(l) + ' »' + (l.NUMERO ? ' (' + l.NUMERO + ')' : ''); } };
+    s[etat.t.commandes] = { lire: lireCommandes, liste: etat.commandes, libelle: function (c) { return 'La commande fournisseur ' + (c.NUMERO || ''); } };
+    return s;
+}
+function photoStatuts() {
+    var sources = sourcesStatut();
+    var photo = {};
+    Object.keys(sources).forEach(function (tid) {
+        if (!tid || tid === 'undefined') {
+            return;
+        }
+        photo[tid] = {};
+        (sources[tid].liste || []).forEach(function (x) { photo[tid][x.id] = x.STATUT; });
+    });
+    return photo;
+}
+function noterStatutsEcrits(actions) {
+    if (!etat.statutsVus) {
+        return;
+    }
+    actions.forEach(function (a) {
+        if (aChamp(a, 'STATUT') && etat.statutsVus[a[1]] && a[3].STATUT !== null) {
+            etat.statutsVus[a[1]][a[2]] = a[3].STATUT;
+        }
+    });
+}
+function aChamp(a, champ) {
+    return a[0] === 'UpdateRecord' && a[3] && Object.prototype.hasOwnProperty.call(a[3], champ);
+}
+async function controlerAvantEcriture(actions, o) {
+    var sources = sourcesStatut();
+    var aVerifier = actions.filter(function (a) { return sources[a[1]] && aChamp(a, 'STATUT'); });
+    var stock = o.stockRelatif ? actions.filter(function (a) { return a[1] === etat.t.articles && aChamp(a, 'STOCK'); }) : [];
+    if (!aVerifier.length && !stock.length) {
+        return { actions: actions };
+    }
+    var tids = [];
+    aVerifier.concat(stock).forEach(function (a) {
+        if (tids.indexOf(a[1]) === -1) {
+            tids.push(a[1]);
+        }
+    });
+    var lus = {};
+    for (var i = 0; i < tids.length; i++) {
+        lus[tids[i]] = await lireTable(tids[i]);
+    }
+    for (var j = 0; j < aVerifier.length; j++) {
+        var act = aVerifier[j];
+        var src = sources[act[1]];
+        var avant = src.liste.filter(function (x) { return x.id === act[2]; })[0];
+        if (!avant) {
+            continue;
+        }
+        var maintenant = src.lire(lus[act[1]]).filter(function (x) { return x.id === act[2]; })[0];
+        var statutVu = etat.statutsVus && etat.statutsVus[act[1]] && Object.prototype.hasOwnProperty.call(etat.statutsVus[act[1]], act[2]) ? etat.statutsVus[act[1]][act[2]] : avant.STATUT;
+        if (!maintenant || maintenant.STATUT !== statutVu) {
+            return { erreur: src.libelle(avant) + (maintenant ? ' a changé entre-temps : son statut est maintenant « ' + maintenant.STATUT + ' ».' : ' n\'existe plus.') };
+        }
+    }
+    return { actions: actions.map(function (a) {
+        if (stock.indexOf(a) !== -1) {
+            var art = articleParId(a[2]);
+            var t = lus[a[1]];
+            var k = (t.id || []).indexOf(a[2]);
+            if (art && k !== -1) {
+                var frais = Number((t.STOCK || [])[k]) || 0;
+                return [a[0], a[1], a[2], Object.assign({}, a[3], { STOCK: frais + (a[3].STOCK - art.stock) })];
+            }
+        }
+        return a;
+    }) };
+}
+async function executer(actions, message, succes, o) {
     try {
         afficherLoader(message || 'Enregistrement…');
+        var controle = await controlerAvantEcriture(actions, o || {});
+        if (controle.erreur) {
+            await lireDonnees();
+            rafraichirMoi();
+            masquerLoader();
+            fermerPanneau();
+            dessiner();
+            afficherErreur(controle.erreur + ' Rien n\'a été enregistré. L\'affichage est à jour : vérifiez avant de recommencer.');
+            return null;
+        }
+        actions = controle.actions;
         var r = await agir(actions);
+        noterStatutsEcrits(actions);
         await lireDonnees();
         rafraichirMoi();
         masquerLoader();
@@ -4088,16 +4196,23 @@ async function envoyerCommande() {
         }
         return Object.assign(base, { ARTICLE: x.article, STATUT: ST.attente, HISTORIQUE: entreeHistorique(null, 'Envoyée') });
     });
+    var crees = [];
+    var ecrit = false;
     try {
         afficherLoader('Envoi de la commande…');
         var r = await agir([['AddRecord', etat.t.lignes, null, champs[0]]]);
         var id0 = r && r.retValues ? r.retValues[0] : null;
+        if (typeof id0 === 'number') {
+            crees.push([etat.t.lignes, id0]);
+        }
         var d = lireLignes(await lireTable(etat.t.lignes));
         var premiere = d.filter(function (l) { return l.id === id0; })[0];
         var numero = premiere ? premiere.NUMERO : '';
         if (champs.length > 1) {
             await agir(champs.slice(1).map(function (ch) { return ['AddRecord', etat.t.lignes, null, numero ? Object.assign({ NUMERO: numero }, ch) : ch]; }));
         }
+        crees = [];
+        ecrit = true;
         await lireDonnees();
         masquerLoader();
         fermerPanneau();
@@ -4107,14 +4222,39 @@ async function envoyerCommande() {
         afficherSucces('Commande ' + numero + ' envoyée.' + (champs.some(function (ch) { return ch.STATUT === ST.chef; }) ? (chefPresent ? ' Les articles hors catalogue attendent la validation de votre service.' : ' Les articles hors catalogue attendent la validation de celui qui traite les demandes.') : ''));
     }
     catch (e) {
+        if (ecrit) {
+            masquerLoader();
+            fermerPanneau();
+            afficherErreur('La commande est envoyée, mais l\'affichage n\'a pas pu être mis à jour. Rechargez la page avant de continuer.', e);
+            return;
+        }
+        var partielle = await annulerCreations(crees);
         masquerLoader();
-        afficherErreur(texteRefus(e, 'Vos droits sur ce document ne permettent pas d\'envoyer cette commande.', 'La commande n\'a pas été envoyée. Réessayez.', false), e);
+        if (partielle) {
+            afficherErreur('La commande n\'a été enregistrée qu\'en partie. Avant de la renvoyer, ouvrez « En cours » pour vérifier ce qui est arrivé.', e);
+        }
+        else {
+            afficherErreur(texteRefus(e, 'Vos droits sur ce document ne permettent pas d\'envoyer cette commande.', 'La commande n\'a pas été envoyée. Réessayez.', false), e);
+        }
         try {
             await lireDonnees();
         }
         catch (e2) {
             logSecurite('INFO', 'Relecture après échec impossible', e2);
         }
+    }
+}
+async function annulerCreations(crees) {
+    if (!crees.length) {
+        return false;
+    }
+    try {
+        await agir(crees.slice().reverse().map(function (c) { return ['RemoveRecord', c[0], c[1]]; }));
+        return false;
+    }
+    catch (e2) {
+        logSecurite('AVERTISSEMENT', 'Envoi incomplet non retiré', e2);
+        return true;
     }
 }
 function passagersActifs() { return etat.personnes.filter(function (p) { return p.actif && (p.prenom || p.nom); }).sort(function (a, b) { return a.id === etat.moi.id ? -1 : b.id === etat.moi.id ? 1 : comparerTexte(nomListe(a), nomListe(b)); }); }
@@ -4746,7 +4886,7 @@ function ouvrirReception(c) {
         if (lig && st === CMD.recue && estOuverte(lig)) {
             act.push(['UpdateRecord', etat.t.lignes, lig.id, champsValidation(lig, lig.QUANTITE)]);
         }
-        var r = await executer(act, 'Enregistrement…', st === CMD.recue ? 'Commande ' + c.NUMERO + ' reçue.' : 'Réception partielle enregistrée.');
+        var r = await executer(act, 'Enregistrement…', st === CMD.recue ? 'Commande ' + c.NUMERO + ' reçue.' : 'Réception partielle enregistrée.', { stockRelatif: true });
         if (r) {
             fermerPanneau();
             dessiner();
@@ -5027,7 +5167,7 @@ async function validerLignes(lignes, servis, numero, focus) {
             return;
         }
     }
-    var r = await executer(actionsValidation(lignes, servis), 'Enregistrement…', lignes.length > 1 ? pluriel(lignes.length, 'article validé', 'articles validés') + '.' : libelleLigne(lignes[0]) + ' : validé.');
+    var r = await executer(actionsValidation(lignes, servis), 'Enregistrement…', lignes.length > 1 ? pluriel(lignes.length, 'article validé', 'articles validés') + '.' : libelleLigne(lignes[0]) + ' : validé.', { stockRelatif: true });
     if (r) {
         rouvrirTraitement(numero, focus);
     }
@@ -5107,7 +5247,7 @@ function exporterDemandes() {
         var a = x.HORS_CATALOGUE ? null : articleParId(x.ARTICLE);
         return [x.NUMERO, x.STATUT, nomListe(personneParId(x.DEMANDEUR)), nomListe(personneParId(x.BENEFICIAIRE)), serviceDe(x), x.HORS_CATALOGUE ? 'Oui' : '', a ? a.code : '', libelleLigne(x), x.REFERENCE_PROPOSEE,
             x.QUANTITE, x.QUANTITE_SERVIE === null ? '' : x.QUANTITE_SERVIE, celluleDate(x.ECHEANCE), x.COMMENTAIRE, x.MOTIF_STATUT, x.AGENT_RESPONSABLE ? nomListe(personneParId(x.AGENT_RESPONSABLE)) : '',
-            typeof x.creeLe === 'number' ? dateSaisie(partiesDe(x.creeLe).jour) : ''].map(celluleCsv).join(';');
+            typeof x.creeLe === 'number' && x.creeLe ? dateSaisie(partiesDe(x.creeLe).jour) : ''].map(celluleCsv).join(';');
     });
     telecharger('demandes-achats.csv', '﻿' + [ent.map(celluleCsv).join(';')].concat(lignes).join('\r\n'), 'text/csv;charset=utf-8');
     afficherSucces(pluriel(l.length, 'ligne exportée', 'lignes exportées') + '.');
@@ -5129,7 +5269,7 @@ function noteSuiviAdmin(main) {
 function vueStats(main) {
     noteSuiviAdmin(main);
     var annee = new Date(aujourdhui() * 86400000).getUTCFullYear();
-    var l = etat.lignes.filter(function (x) { return typeof x.creeLe === 'number' && new Date(partiesDe(x.creeLe).jour * 86400000).getUTCFullYear() === annee; });
+    var l = etat.lignes.filter(function (x) { return typeof x.creeLe === 'number' && x.creeLe && new Date(partiesDe(x.creeLe).jour * 86400000).getUTCFullYear() === annee; });
     var num = {};
     l.forEach(function (x) { num[x.NUMERO] = true; });
     var valides = l.filter(function (x) { return x.STATUT === ST.validee || x.STATUT === ST.archivee; });
@@ -5774,7 +5914,7 @@ var AIDE = {
     avant: [
         'Le widget a besoin de l\'accès complet au document.',
         'Vous êtes reconnu par l\'adresse avec laquelle vous vous connectez.',
-        'Les agents demandent leur accès par le formulaire ; un administrateur du document l\'accepte, leur ouvre le document dans « Partager » et les prévient lui-même.'
+        'Les agents demandent leur accès par le formulaire ; un administrateur du document l\'accepte et leur ouvre le document dans « Partager » ; aucun message n\'est envoyé automatiquement.'
     ],
     etapes: {
         'Commander': { titre: 'trois étapes', points: ['Cherchez l\'article ou choisissez une catégorie, réglez la quantité : il passe dans le panier.', '« Je ne trouve pas mon article » pour un achat hors catalogue.', 'Indiquez pour qui et pour quand, relisez, envoyez.'] },
@@ -5782,14 +5922,14 @@ var AIDE = {
         'Pour les personnes qui valident': { titre: 'la vue « Mon service »', points: ['Les commandes des agents de votre service.', 'Les achats hors catalogue à valider en premier : Valider ou Refuser avec un motif.'] },
         'Installer': { titre: 'les listes', points: ['Le widget crée ses listes dans le document et reprend la liste des personnes du poste si elle existe.', 'Vous êtes ajouté comme gestionnaire des achats.'] },
         'La demande et le stock': { titre: 'les options du poste', points: ['Le hors catalogue, la validation par le service, des gestionnaires à part.', 'Le stock : suivi, visible ou non par les agents, bloquant ou non.', 'Les catégories du catalogue et le message aux agents.'] },
-        'Publier': { titre: 'le formulaire et la page', points: ['Le formulaire de demande d\'accès, sauf si le document en a un commun à tous les services : publiez-le et donnez son lien.', 'Publiez la page « ' + NOM_PAGE_UTILISATEURS + ' », puis posez les droits.'] }
+        'Publier': { titre: 'le formulaire et la page', points: ['« Créer le formulaire » (réservé aux propriétaires), sauf si le document en a un commun à tous les services : publiez-le dans Grist et donnez son lien.', 'Publiez les pages des agents et de traitement (réservé aux propriétaires), puis réglez les droits.'] }
     },
     questions: [
         { q: 'Qui voit mes commandes ?', r: 'Vous, la personne pour qui vous commandez, les collègues de son service, les gestionnaires des achats et, une fois les droits du document posés, personne d\'autre.' },
         { q: 'Puis-je modifier ma commande ?', r: 'Oui, tant qu\'elle n\'est pas traitée : ouvrez « Voir le suivi ». Ensuite, annulez-la et refaites-en une, ou contactez le gestionnaire.' },
         { q: 'Mon article n\'est pas dans le catalogue', r: 'Choisissez « Je ne trouve pas mon article » : décrivez-le, donnez une référence si vous en avez une et dites à quoi il va servir, sans rien de personnel.' },
-        { q: 'Pourquoi mon article hors catalogue attend ?', r: 'Le poste peut demander l\'accord de la personne qui valide les demandes du service avant le traitement. Dès qu\'elle valide, celui qui traite les demandes le reçoit.' },
-        { q: 'Je ne trouve pas la page des commandes', r: 'Demandez votre accès avec le formulaire de demande d\'accès qui vous a été transmis. Une fois votre demande acceptée, un administrateur vous ouvre le document et vous prévient lui-même.' }
+        { q: 'Pourquoi mon article hors catalogue attend ?', r: 'Le poste peut demander l\'accord de la personne qui valide les demandes du service avant le traitement. Dès qu\'elle valide, l\'article passe dans les demandes à traiter du gestionnaire.' },
+        { q: 'Je ne trouve pas la page des commandes', r: 'Demandez votre accès avec le formulaire de demande d\'accès qui vous a été transmis. Une fois votre demande acceptée, un administrateur vous ouvre le document ; aucun message n\'est envoyé automatiquement.' }
     ]
 };
 var ETAPES_ADMIN = ['Installer', 'La demande et le stock', 'Publier'];
@@ -5828,6 +5968,9 @@ function majBandeau() {
     }
 }
 function dessiner(focusId) {
+    if (!etat.modaleOuverte) {
+        etat.statutsVus = photoStatuts();
+    }
     var racine = document.getElementById('contenu');
     if (!racine) {
         return;
@@ -6288,7 +6431,7 @@ function blocDroits() {
             { colonnes: 'Toutes', regles: [proprio, { condition: 'rec.CREE_PAR == user.Email and not rec.EMAIL', droits: tout(true), note: 'ligne provisoire' }, { condition: moi + ' or rec.CREE_PAR == user.Email', droits: { R: true, U: true, C: true, D: false } }, { droits: { R: true, U: false, C: true, D: false } }] }], 'aAclP') },
         { titre: 'Le catalogue', texte: 'Tout le monde lit le catalogue pour commander. Seuls les propriétaires et les gestionnaires le modifient, et le stock avec lui.', modele: modeleAcl(nomT('articles', 'du catalogue'), [
             { colonnes: 'Toutes', regles: [proprio, gestion, { droits: { R: true, U: false, C: false, D: false } }] }], 'aAclR') },
-        { titre: 'Les demandes', texte: 'Comme dans l\'outil d\'origine : le demandeur et le bénéficiaire voient leurs demandes, la personne qui valide les demandes du service celles de son service, les collègues du même service les lisent. Tant qu\'une demande n\'est pas traitée, le demandeur peut la modifier ou l\'annuler, et la personne qui valide les demandes du service valider ou refuser un achat hors catalogue ; avec la validation par le service, un agent ne peut pas envoyer lui-même un achat hors catalogue au SGA. Cette règle suit le réglage « validation par le service » : si vous le changez, reposez la ligne STATUT. Seuls les propriétaires traitent, servent et refusent ensuite. Une personne inactive ne voit plus rien.', modele: modeleAcl(nomT('lignes', 'des demandes'), [
+        { titre: 'Les demandes', texte: 'Comme dans l\'outil d\'origine : le demandeur et le bénéficiaire voient leurs demandes, la personne qui valide les demandes du service celles de son service, les collègues du même service les lisent. Tant qu\'une demande n\'est pas traitée, le demandeur peut la modifier ou l\'annuler, et la personne qui valide les demandes du service valider ou refuser un achat hors catalogue ; avec la validation par le service, un agent ne peut pas envoyer lui-même un achat hors catalogue au SGA. Cette règle suit le réglage « validation par le service » : si vous le changez, reposez la ligne STATUT. Seuls les propriétaires et les gestionnaires des achats traitent, servent et refusent ensuite. Une personne inactive ne voit plus rien.', modele: modeleAcl(nomT('lignes', 'des demandes'), [
             { colonnes: 'QUANTITE_SERVIE, DEJA_DISPONIBLE, AGENT_RESPONSABLE', regles: [proprio, gestionCol, { droits: lu }] },
             { colonnes: 'STATUT', regles: [proprio, gestionCol, { condition: (circuitHC() ? '(newRec.STATUT in ["' + ST.chef + '", "' + ST.annulee + '"] or (newRec.STATUT == "' + ST.attente + '" and newRec.HORS_CATALOGUE != True))' : 'newRec.STATUT in ["' + ST.chef + '", "' + ST.attente + '", "' + ST.annulee + '"]') + ' and (' + demandeur + ')', droits: { R: true, U: true }, note: 'créer une demande ou l\'annuler' },
                 { condition: 'newRec.STATUT in ["' + ST.attente + '", "' + ST.refusee + '"] and rec.HORS_CATALOGUE == True and (' + chef + ')', droits: { R: true, U: true }, note: 'validation par le service' }, { droits: lu }] },
