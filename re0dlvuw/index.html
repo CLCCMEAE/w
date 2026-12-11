@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitBillets
-  Version : 1.2.13 - 03/12/2026
+  Version : 1.2.14 - 11/12/2026
   Description : demandes de déplacement du poste, du profil voyageur aux billets émis, avec circuit de validation conditionnel.
 -->
 <head>
@@ -347,6 +347,7 @@
     .s-depart__titre { margin: 0; font-size: 1rem; }
     .s-depart__points { margin: 0; padding-left: 1.25rem; }
     .s-depart__bouton { margin-top: .5rem; font-size: 1rem; padding: .75rem 1.5rem; }
+    .w-reserve { display: flex; align-items: flex-start; gap: .25rem; margin: .25rem 0 0; font-size: .75rem; color: var(--text-default-warning); }
     .s-depart__carte > .fr-btn { align-self: flex-end; }
     .wb-carte { color: inherit; background: var(--background-default-grey); border: 1px solid var(--border-default-grey); padding: 1rem; display: flex; flex-direction: column; gap: .625rem; }
     .wb-carte__titre { align-self: flex-start; margin: 0; padding: .125rem .625rem; font-size: .875rem; font-weight: 700; line-height: 1.5rem; background: var(--background-contrast-yellow-tournesol); color: var(--text-default-grey); }
@@ -666,7 +667,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.13';
+var VERSION_WIDGET = '1.2.14';
 var ID_TRAITEMENT = 'TRAITEMENT_WUITBILLETS', TITRE_TRAITEMENT = '🔑 TRAITEMENT WUITBILLETS ⚡', NOM_PAGE_TRAITEMENT = '📥 ✈️ Traiter les billets';
 var SCENES_GESTION_SEULES = ['traiter', 'toutes', 'stats'];
 var SCENES_TRAITEMENT = ["traiter", "toutes", "stats"];
@@ -2083,6 +2084,70 @@ function estRefusDroits(e) {
     var m = String((e && (e.message || e)) || '');
     return /blocked by|access rules|acl_deny|permission|not allowed|insufficient|read.?only|viewer|refus|droits/i.test(m);
 }
+function estRefusGeneral(e) {
+    var m = String((e && (e.message || e)) || '');
+    return /no write access|read.?only|viewer|cannot edit|non accord/i.test(m);
+}
+var ACTIONS_STRUCTURE = ['AddTable', 'AddEmptyTable', 'RemoveTable', 'RenameTable', 'AddColumn', 'AddVisibleColumn', 'ModifyColumn', 'RemoveColumn', 'RenameColumn', 'CreateViewSection', 'SetDisplayFormula'];
+function estActionStructure(a) {
+    return Array.isArray(a) && (ACTIONS_STRUCTURE.indexOf(a[0]) !== -1 || (typeof a[1] === 'string' && a[1].indexOf('_grist_') === 0));
+}
+function estRefusStructure(e, actions) {
+    if (!estRefusDroits(e) || estRefusGeneral(e) || !Array.isArray(actions) || !actions.some(estActionStructure)) {
+        return false;
+    }
+    return actions.every(estActionStructure) || /structure|schema/i.test(String((e && (e.message || e)) || ''));
+}
+function texteRefus(e, texteDroits, texteAutre, structure) {
+    if (!estRefusDroits(e) && !estRefusGeneral(e)) {
+        return texteAutre;
+    }
+    return structure && e && e.refusStructure && !estRefusGeneral(e) ? texteDroits + ' Demandez à un propriétaire du document.' : texteDroits;
+}
+function reserveProprio(texte) {
+    return { texte: 'Réservé aux propriétaires : ' + texte, bloque: !!etat.refusStructure };
+}
+function mentionReserve(id, reserve, balise) {
+    return creer(balise || 'p', { classe: 'w-reserve', id: id }, [creer('span', { classe: 'fr-icon-lock-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), creer('span', { texte: reserve.texte })]);
+}
+function appliquerReserve(b, reserve, id) {
+    if (!reserve) {
+        return b;
+    }
+    if (id) {
+        b.setAttribute('aria-describedby', id);
+    }
+    if (reserve.bloque) {
+        b.disabled = true;
+    }
+    return b;
+}
+var _actionEnCours = false;
+function verrouiller(fn, args) {
+    if (_actionEnCours) {
+        return Promise.resolve();
+    }
+    _actionEnCours = true;
+    return Promise.resolve().then(function () { return fn.apply(null, args); }).finally(function () { _actionEnCours = false; });
+}
+function griserReserves() {
+    var actif = document.activeElement;
+    var refuge = null;
+    document.querySelectorAll('.w-reserve').forEach(function (n) {
+        if (n.id) {
+            document.querySelectorAll('[aria-describedby="' + n.id + '"]').forEach(function (b) {
+                if (b === actif) {
+                    refuge = n;
+                }
+                b.disabled = true;
+            });
+        }
+    });
+    if (refuge) {
+        refuge.setAttribute('tabindex', '-1');
+        refuge.focus();
+    }
+}
 async function chargerMeta() {
     etat.metaLueA = Date.now();
     if (!_docInfoLu) {
@@ -2700,8 +2765,13 @@ async function agir(actions) {
         return await gristAvecTimeout(grist.docApi.applyUserActions(actions), DELAI_API_MS);
     }
     catch (e) {
-        if (estRefusDroits(e)) {
+        if (estRefusDroits(e) || estRefusGeneral(e)) {
             logSecurite('INFO', 'Écriture refusée par les règles d\'accès du document', e);
+        }
+        if (e && typeof e === 'object' && estRefusStructure(e, actions)) {
+            e.refusStructure = true;
+            etat.refusStructure = true;
+            griserReserves();
         }
         throw e;
     }
@@ -3534,7 +3604,7 @@ async function executer(actions, message, succes) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits sur ce document ne permettent pas cet enregistrement.' : 'L\'enregistrement n\'a pas abouti. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits sur ce document ne permettent pas cet enregistrement.', 'L\'enregistrement n\'a pas abouti. Réessayez.', false), e);
         try {
             await lireDonnees();
         }
@@ -4982,7 +5052,7 @@ async function envoyerDemande() {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits sur ce document ne permettent pas d\'envoyer cette demande.' : 'La demande n\'a pas été envoyée. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits sur ce document ne permettent pas d\'envoyer cette demande.', 'La demande n\'a pas été envoyée. Réessayez.', false), e);
     }
 }
 function rafraichirMoi() {
@@ -5956,7 +6026,7 @@ async function enregistrerConfig(c, focus, suite) {
     catch (e) {
         etat.cfg = avant;
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de changer le paramétrage.' : 'Le paramétrage n\'a pas été enregistré. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de changer le paramétrage.', 'Le paramétrage n\'a pas été enregistré. Réessayez.', false), e);
     }
     dessiner(focus);
 }
@@ -6064,8 +6134,8 @@ function vuePublier(main) {
 }
 function lignePage(x, k, mention, prefixe, zone, extra) {
     return creer('li', { classe: 'w-pages-liste__item' }, [
-        creer('div', { classe: 'w-pages-liste__texte' }, [creer('span', { classe: 'w-pages-liste__nom', texte: x.nom || 'Page sans nom' }), creer('span', { classe: 'w-mention', texte: mention })].concat(extra || [])),
-        boutonIcone('Supprimer « ' + (x.nom || 'la page') + ' »', 'delete-line', function () { return supprimerPage(x, zone); }, { variante: 'discret', id: prefixe + k, classe: 'w-infobulle--dessus', desactive: !accesComplet() })
+        creer('div', { classe: 'w-pages-liste__texte' }, [creer('span', { classe: 'w-pages-liste__nom', texte: x.nom || 'Page sans nom' }), creer('span', { classe: 'w-mention', texte: mention })].concat(extra || []).concat(accesComplet() ? [mentionReserve(prefixe + k + 'Reserve', reserveProprio('supprimer la page modifie la structure du document.'), 'span')] : [])),
+        appliquerReserve(boutonIcone('Supprimer « ' + (x.nom || 'la page') + ' »', 'delete-line', function () { return supprimerPage(x, zone, prefixe + k); }, { variante: 'discret', id: prefixe + k, classe: 'w-infobulle--dessus', desactive: !accesComplet() }), accesComplet() ? reserveProprio('supprimer la page modifie la structure du document.') : null, prefixe + k + 'Reserve')
     ]);
 }
 async function remplirPublier(zone) {
@@ -6106,7 +6176,8 @@ async function remplirPublier(zone) {
         s1.appendChild(alerte('info', null, 'Le formulaire ne donne accès à rien d\'autre : la personne envoie sa demande, vous l\'acceptez, l\'ajoutez dans « Partager » et la prévenez vous-même.'));
     }
     else if (accesComplet()) {
-        s1.appendChild(bouton('Créer le formulaire « ' + NOM_PAGE_FORMULAIRE + ' »', null, 'file-add-line', function () { return creerFormulaire(zone); }, { petit: true, id: 'aCreerForm' }));
+        s1.appendChild(mentionReserve('aCreerFormReserve', reserveProprio('le formulaire crée une page dans le document.')));
+        s1.appendChild(appliquerReserve(bouton('Créer le formulaire « ' + NOM_PAGE_FORMULAIRE + ' »', null, 'file-add-line', function () { return creerFormulaire(zone); }, { petit: true, id: 'aCreerForm' }), reserveProprio('le formulaire crée une page dans le document.'), 'aCreerFormReserve'));
     }
     if (formulaireCommun() && !info.formulaires.length) {
         s1 = sectionFormulaireCommun();
@@ -6118,7 +6189,8 @@ async function remplirPublier(zone) {
         s2.appendChild(creer('ul', { classe: 'w-pages-liste' }, info.utilisateurs.map(function (x, k) { return lignePage(x, k, 'Pour les demandeurs et les valideurs', 'aPageSuppr', zone); })));
     }
     else if (accesComplet()) {
-        s2.appendChild(bouton(info.traitement.length ? 'Publier la page « ' + NOM_PAGE_UTILISATEURS + ' »' : 'Publier les pages « ' + NOM_PAGE_UTILISATEURS + ' » et « ' + NOM_PAGE_TRAITEMENT + ' »', null, 'send-plane-line', function () { return publierPagesService(zone, info); }, { petit: true, id: 'aPageAgents' }));
+        s2.appendChild(mentionReserve('aPageAgentsReserve', reserveProprio(info.traitement.length ? 'publier crée une page dans le document.' : 'publier crée des pages dans le document.')));
+        s2.appendChild(appliquerReserve(bouton(info.traitement.length ? 'Publier la page « ' + NOM_PAGE_UTILISATEURS + ' »' : 'Publier les pages « ' + NOM_PAGE_UTILISATEURS + ' » et « ' + NOM_PAGE_TRAITEMENT + ' »', null, 'send-plane-line', function () { return publierPagesService(zone, info); }, { petit: true, id: 'aPageAgents' }), reserveProprio('publier crée des pages dans le document.'), 'aPageAgentsReserve'));
     }
     zone.appendChild(s2);
     var s3 = creer('section', { classe: 'w-section', attrs: { 'aria-labelledby': 'aSecTraitement' } }, [creer('h3', { classe: 'w-c3__titre', id: 'aSecTraitement', texte: '3. La page de traitement des gestionnaires', attrs: { tabindex: '-1' } }),
@@ -6127,7 +6199,10 @@ async function remplirPublier(zone) {
         s3.appendChild(creer('ul', { classe: 'w-pages-liste' }, info.traitement.map(function (x, k) { return lignePage(x, k, x.cachee ? 'Pour les gestionnaires, cachée aux agents' : 'Pas encore cachée aux agents', 'aTraitSuppr', zone); })));
     }
     else if (accesComplet()) {
-        s3.appendChild(info.utilisateurs.length ? bouton('Publier la page « ' + NOM_PAGE_TRAITEMENT + ' »', null, 'send-plane-line', function () { return publierPagesService(zone, info); }, { petit: true, id: 'aPageTraitement' })
+        if (info.utilisateurs.length) {
+            s3.appendChild(mentionReserve('aPageTraitementReserve', reserveProprio('publier crée une page dans le document.')));
+        }
+        s3.appendChild(info.utilisateurs.length ? appliquerReserve(bouton('Publier la page « ' + NOM_PAGE_TRAITEMENT + ' »', null, 'send-plane-line', function () { return publierPagesService(zone, info); }, { petit: true, id: 'aPageTraitement' }), reserveProprio('publier crée une page dans le document.'), 'aPageTraitementReserve')
             : creer('p', { classe: 'w-mention', texte: 'Elle est créée en même temps que la page des agents.' }));
     }
     s3.appendChild(creer('p', { classe: 'w-mention fr-mt-2w', texte: 'Qui voit chaque page et chaque demande se règle dans « Les droits ».' }));
@@ -6186,7 +6261,10 @@ async function rangerPage(vue, motif) {
         return false;
     }
 }
-async function publierPagesService(zone, info) {
+function publierPagesService(zone, info) {
+    return verrouiller(publierPagesServiceCorps, [zone, info]);
+}
+async function publierPagesServiceCorps(zone, info) {
     afficherLoader('Création des pages…');
     var faites = [], rangees = true;
     try {
@@ -6207,7 +6285,7 @@ async function publierPagesService(zone, info) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de créer une page dans ce document.' : (faites.length ? 'La page « ' + faites[0] + ' » est créée, mais pas la suivante. Réessayez.' : 'La page n\'a pas été créée. Réessayez.'), e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de créer une page dans ce document.', (faites.length ? 'La page « ' + faites[0] + ' » est créée, mais pas la suivante. Réessayez.' : 'La page n\'a pas été créée. Réessayez.'), true), e);
     }
     await remplirPublier(zone);
     var t = document.getElementById('aSecConsult');
@@ -6215,11 +6293,16 @@ async function publierPagesService(zone, info) {
         t.focus();
     }
 }
-async function supprimerPage(x, zone) {
+function supprimerPage(x, zone, idBouton) {
+    return verrouiller(supprimerPageCorps, [x, zone, idBouton]);
+}
+async function supprimerPageCorps(x, zone, idBouton) {
     var ok = await confirmerAction('Supprimer la page « ' + (x.nom || 'la page') + ' » ?', 'La page disparaît du document. Les personnes et les demandes ne sont pas touchées : vous pourrez la recréer.', 'Supprimer la page', { danger: true });
     if (!ok) {
         return;
     }
+    idBouton = idBouton || '';
+    var retour = { aFormSuppr: 'aSecForm', aPageSuppr: 'aSecConsult', aTraitSuppr: 'aSecTraitement' }[idBouton.replace(/\d+$/, '')] || null;
     try {
         afficherLoader('Suppression de la page…');
         await agir([['RemoveRecord', '_grist_Views', x.vue]]);
@@ -6228,9 +6311,19 @@ async function supprimerPage(x, zone) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de supprimer cette page.' : 'La page n\'a pas été supprimée. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de supprimer cette page.', 'La page n\'a pas été supprimée. Réessayez.', true), e);
+        if (retour) {
+            retour = e && e.refusStructure ? idBouton + 'Reserve' : idBouton;
+        }
     }
     await remplirPublier(zone);
+    var cible = retour ? document.getElementById(retour) : null;
+    if (cible) {
+        if (cible.tagName !== 'BUTTON') {
+            cible.setAttribute('tabindex', '-1');
+        }
+        cible.focus();
+    }
 }
 function questionsFormulaire() {
     var l = [['EMAIL', 'Adresse professionnelle', true, 'Celle avec laquelle vous vous connecterez au document.']];
@@ -6278,7 +6371,10 @@ async function synchroniserFormulaires() {
         await miseEnPageFormulaire(info.formulaires[i].section);
     }
 }
-async function creerFormulaire(zone) {
+function creerFormulaire(zone) {
+    return verrouiller(creerFormulaireCorps, [zone]);
+}
+async function creerFormulaireCorps(zone) {
     afficherLoader('Création du formulaire…');
     var vue = null;
     try {
@@ -6306,7 +6402,7 @@ async function creerFormulaire(zone) {
         if (vue) {
             await agir([['RemoveRecord', '_grist_Views', vue]]).catch(function (eA) { logSecurite('AVERTISSEMENT', 'Création du formulaire non annulée', eA); });
         }
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de créer une page dans ce document.' : 'Le formulaire n\'a pas été créé. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de créer une page dans ce document.', 'Le formulaire n\'a pas été créé. Réessayez.', true), e);
     }
     await remplirPublier(zone);
     var t = document.getElementById('aSecForm');
@@ -6333,9 +6429,10 @@ async function miseEnPageFormulaire(section) {
 function vueDroits(main) {
     var cachee = etat.pageProtegee === true;
     main.appendChild(creer('section', { classe: 'w-section', id: 'gPageAdmin', attrs: { 'aria-labelledby': 'aSecAdmin' } }, [
-        creer('div', { classe: 'w-champ-aide w-opt' }, [creer('h3', { classe: 'w-c3__titre', id: 'aSecAdmin', texte: 'Cette page de paramétrage' })]),
+        creer('div', { classe: 'w-champ-aide w-opt' }, [creer('h3', { classe: 'w-c3__titre', id: 'aSecAdmin', texte: 'Cette page de paramétrage', attrs: { tabindex: '-1' } })]),
         creer('p', { classe: 'w-texte', texte: cachee ? 'Elle est cachée : seules les personnes qui peuvent lire la table ' + titreOwner() + ' la voient.' : 'Elle est visible par tous les membres du document.' }),
-        cachee || !accesComplet() ? null : bouton('Cacher cette page', 'secondaire', 'eye-off-line', cacherPageGestion, { petit: true, id: 'aReserverPage' })
+        cachee || !accesComplet() ? null : mentionReserve('aReserverPageReserve', reserveProprio('cacher la page modifie la structure du document.')),
+        cachee || !accesComplet() ? null : appliquerReserve(bouton('Cacher cette page', 'secondaire', 'eye-off-line', cacherPageGestion, { petit: true, id: 'aReserverPage' }), reserveProprio('cacher la page modifie la structure du document.'), 'aReserverPageReserve')
     ]));
     main.appendChild(etapeDroits());
 }
@@ -6359,7 +6456,10 @@ async function referenceWidget() {
     }
     return { mode: 'url', url: ici, widgetDef: null, pluginId: '', sectionId: '', renderAfterReady: false };
 }
-async function cacherPageGestion() {
+function cacherPageGestion() {
+    return verrouiller(cacherPageGestionCorps, []);
+}
+async function cacherPageGestionCorps() {
     var ok = await confirmerAction('Cacher cette page ?', 'Seules les personnes qui peuvent lire la table ' + TITRE_OWNER + ' la verront. La règle d\'accès à poser sur cette table est décrite plus bas.', 'Cacher la page');
     if (!ok) {
         return;
@@ -6378,7 +6478,7 @@ async function cacherPageGestion() {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de cacher cette page.' : 'La page n\'a pas pu être cachée. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de cacher cette page.', 'La page n\'a pas pu être cachée. Réessayez.', true), e);
     }
     dessiner('aSecAdmin');
 }
@@ -6390,14 +6490,18 @@ function vueInstallation(racine) {
         creer('ul', { classe: 's-depart__points' }, ['Les types de déplacement et le circuit de validation', 'Un formulaire de demande d\'accès pour les agents', 'Une page « ' + NOM_PAGE_UTILISATEURS + ' » pour les demandeurs et les valideurs'].map(function (x) { return creer('li', { texte: x }); }))
     ]);
     if (accesComplet()) {
-        carteD.appendChild(bouton('Commencer : créer les listes', null, 'arrow-right-line', installer, { id: 'iInstaller', iconeDroite: true, classe: 's-depart__bouton' }));
+        carteD.appendChild(mentionReserve('iInstallerReserve', reserveProprio('l\'installation crée des listes dans le document.')));
+        carteD.appendChild(appliquerReserve(bouton('Commencer : créer les listes', null, 'arrow-right-line', installer, { id: 'iInstaller', iconeDroite: true, classe: 's-depart__bouton' }), reserveProprio('l\'installation crée des listes dans le document.'), 'iInstallerReserve'));
     }
     else {
         carteD.appendChild(alerte('warning', null, 'Le widget n\'a pas l\'accès complet au document : donnez-le-lui dans le panneau de droite, puis rechargez la page.', { role: 'status' }));
     }
     racine.appendChild(creer('div', { classe: 'w-assistant s-depart' }, [carteD]));
 }
-async function installer() {
+function installer() {
+    return verrouiller(installerCorps, []);
+}
+async function installerCorps() {
     afficherLoader('Installation de WuitBillets…');
     try {
         await creerListes();
@@ -6427,7 +6531,7 @@ async function installer() {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas d\'installer WuitBillets dans ce document.' : 'L\'installation n\'a pas abouti. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas d\'installer WuitBillets dans ce document.', 'L\'installation n\'a pas abouti. Réessayez.', true), e);
     }
 }
 
@@ -6995,7 +7099,8 @@ function etapeDroits() {
         statutAdmin: function () {
             return creer('p', { classe: 's-droits__ligne s-dg__statut' }, [
                 creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon ' + (etat.pageProtegee ? 'fr-badge--success' : 'fr-badge--warning'), texte: etat.pageProtegee ? 'Page de gestion prête' : 'Page de gestion pas encore cachée' }),
-                etat.pageProtegee || !accesComplet() ? null : bouton('Cacher cette page', 'secondaire', 'eye-off-line', cacherPageGestion, { petit: true, id: 'aReserverPage2' })]);
+                etat.pageProtegee || !accesComplet() ? null : mentionReserve('aReserverPage2Reserve', reserveProprio('cacher la page modifie la structure du document.'), 'span'),
+                etat.pageProtegee || !accesComplet() ? null : appliquerReserve(bouton('Cacher cette page', 'secondaire', 'eye-off-line', cacherPageGestion, { petit: true, id: 'aReserverPage2' }), reserveProprio('cacher la page modifie la structure du document.'), 'aReserverPage2Reserve')]);
         },
         carte1: 'Les personnes acceptées : vous les ajoutez dans « Partager ».',
         roles: [['Propriétaire', 'Les admins du document', 'Tout : régler WuitBillets, gérer les personnes et leurs rôles, ouvrir le document, régler le circuit et les droits ; et traiter, comme les gestionnaires.'],
