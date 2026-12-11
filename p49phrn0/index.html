@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitBureaux
-  Version : 1.0.14 - 11/12/2026
+  Version : 1.0.15 - 11/12/2026
   Description : réservation de postes de travail par demi-journée, présence et prêt des postes attitrés.
 -->
 <head>
@@ -724,7 +724,7 @@ async function nettoyerEmailsDocument(tablesEnPlus) {
         etat.nettoyageEmailsEnCours = false;
     }
 }
-var VERSION_WIDGET = '1.0.14';
+var VERSION_WIDGET = '1.0.15';
 var HOMOLOGUE = false;
 var NOM_WIDGET = 'WuitBureaux';
 var ID_CENTRALE = 'BIBLIOTHEQUE_CENTRALE';
@@ -848,7 +848,7 @@ function texteHeure(hhmm) {
     var h = Math.floor(m / 60), mi = m % 60;
     return h + ' h' + (mi ? ' ' + String(mi).padStart(2, '0') : '');
 }
-function jourDeSec(v) { return typeof v === 'number' && isFinite(v) ? Math.floor(v / 86400) : null; }
+function jourDeSec(v) { return typeof v === 'number' && isFinite(v) && v !== 0 ? Math.floor(v / 86400) : null; }
 function secDeJour(j) { return j * 86400; }
 function jourSemaine(j) { return new Date(j * 86400000).getUTCDay(); }
 function lundiDe(j) { return j - ((jourSemaine(j) + 6) % 7); }
@@ -862,10 +862,14 @@ function texteJourCourt(j) { return JOURS_COURTS[jourSemaine(j)] + ' ' + new Dat
 function dateSaisie(j) { return j === null || j === undefined ? '' : new Date(j * 86400000).toISOString().slice(0, 10); }
 function jourDeSaisie(v) {
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v || ''));
-    return m ? Math.floor(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 86400000) : null;
+    if (!m || Number(m[1]) < 1900 || Number(m[1]) > 2100) {
+        return null;
+    }
+    var t = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return new Date(t).getUTCDate() === Number(m[3]) ? Math.floor(t / 86400000) : null;
 }
 function texteHorodatage(sec) {
-    if (typeof sec !== 'number' || !isFinite(sec)) {
+    if (typeof sec !== 'number' || !isFinite(sec) || !sec) {
         return '';
     }
     try {
@@ -1691,8 +1695,12 @@ function statistiques(nbSemaines) {
 function texteIcs(resas) {
     var c = cfg();
     var echap = function (t) { return String(t).replace(/[\\;,]/g, function (x) { return '\\' + x; }).replace(/\n/g, '\\n'); };
-    var date = function (j, hhmm) { return dateSaisie(j).replace(/-/g, '') + 'T' + hhmm.replace(':', '') + '00'; };
-    var tz = fuseauDoc();
+    var date = function (j, hhmm) {
+        var mur = j * 86400 + (Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5))) * 60;
+        var t = mur - decalageFuseau(mur);
+        t = mur - decalageFuseau(t);
+        return new Date(t * 1000).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+    };
     var l = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//WuitBureaux//FR', 'CALSCALE:GREGORIAN'];
     var horo = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
     resas.forEach(function (r) {
@@ -1700,7 +1708,7 @@ function texteIcs(resas) {
         var debut = r.creneau === 'Après-midi' ? c.midi : c.matin;
         var fin = r.creneau === 'Matin' ? c.midi : c.soir;
         l.push('BEGIN:VEVENT', 'UID:wuitbureaux-' + r.id + '-' + r.jour + '@wuitbureaux', 'DTSTAMP:' + horo,
-            'DTSTART;TZID=' + tz + ':' + date(r.jour, debut), 'DTEND;TZID=' + tz + ':' + date(r.jour, fin),
+            'DTSTART:' + date(r.jour, debut), 'DTEND:' + date(r.jour, fin),
             'SUMMARY:' + echap('Poste de travail ' + (p ? p.numero : '')), 'LOCATION:' + echap(lieuPoste(p, { long: true })), 'END:VEVENT');
     });
     l.push('END:VCALENDAR');
@@ -2662,9 +2670,14 @@ function bouton(libelle, variante, icone, clic, o) {
     }
     if (clic) {
         b.addEventListener('click', function (e) {
+            if (b.getAttribute('data-en-cours') === '1') {
+                return;
+            }
             var r = clic(e);
             if (r && typeof r.then === 'function') {
-                relayer(r, 'Action : ' + libelle);
+                b.setAttribute('data-en-cours', '1');
+                var fin = function () { b.removeAttribute('data-en-cours'); };
+                relayer(r, 'Action : ' + libelle).then(fin, fin);
             }
         });
     }
@@ -3053,7 +3066,17 @@ function ligneTableau(cellules, o) {
 function boutonLien(libelle, action, o) {
     o = o || {};
     var b = creer('button', { classe: 'wb-lien' + (o.classe ? ' ' + o.classe : ''), id: o.id, texte: libelle, attrs: { 'aria-label': o.aria || null } });
-    b.addEventListener('click', function (e) { relayer(Promise.resolve(action(e)), 'Lien ' + libelle); });
+    b.addEventListener('click', function (e) {
+        if (b.getAttribute('data-en-cours') === '1') {
+            return;
+        }
+        var r = action(e);
+        if (r && typeof r.then === 'function') {
+            b.setAttribute('data-en-cours', '1');
+            var fin = function () { b.removeAttribute('data-en-cours'); };
+            relayer(r, 'Lien ' + libelle).then(fin, fin);
+        }
+    });
     return b;
 }
 function alerte(type, titre, texte, o) {
@@ -3436,7 +3459,19 @@ function iconeCoche() { return iconeDispo(['checkbox-circle-fill', 'check-line']
 function nomMoi() {
     return creer('span', { classe: 'wb-g__nom-moi' }, [creer('span', { classe: 'fr-icon-' + iconeCoche() + ' fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), creer('span', { texte: nomCourt(etat.moi) })]);
 }
-async function reserverDemi(idPoste, j, d, focus) {
+var _fileReservations = Promise.resolve();
+function enFile(fn, args) {
+    var p = _fileReservations.then(function () { return fn.apply(null, args); });
+    _fileReservations = p.catch(function () { return null; });
+    return p;
+}
+function reserverDemi(idPoste, j, d, focus) {
+    return enFile(reserverDemiCorps, [idPoste, j, d, focus]);
+}
+function rendreDemi(idPoste, j, d, focus) {
+    return enFile(rendreDemiCorps, [idPoste, j, d, focus]);
+}
+async function reserverDemiCorps(idPoste, j, d, focus) {
     try {
         await lireDonnees();
     }
@@ -3461,7 +3496,7 @@ async function reserverDemi(idPoste, j, d, focus) {
     await executer([action], 'Réservation…', 'Réservé : poste de travail ' + p.numero + ', ' + texteJour(j) + ', ' + (voisine ? 'toute la journée' : texteCreneauMin(d)) + '.');
     dessiner(focus);
 }
-async function rendreDemi(idPoste, j, d, focus) {
+async function rendreDemiCorps(idPoste, j, d, focus) {
     var now = partiesMaintenant();
     var r = etat.moi ? resaActiveDe(etat.moi.id, j, d, now).filter(function (x) { return x.poste === idPoste; })[0] : null;
     if (!r) {
@@ -3528,7 +3563,7 @@ function ouvrirSignalement(p) {
             toast('Décrivez le problème en quelques mots.', { type: 'avertissement' });
             return;
         }
-        var r = await executer([['AddRecord', etat.t.signalements, null, { POSTE: p.id, PROBLEME: t, STATUT: 'À traiter' }]], 'Envoi…', 'Merci : le problème est signalé aux gestionnaires.');
+        var r = await executer([['AddRecord', etat.t.signalements, null, { POSTE: p.id, PROBLEME: t, STATUT: 'À traiter' }]], 'Envoi…', 'Merci : le problème est enregistré, les gestionnaires le voient dans « À traiter ».');
         if (r) {
             fermerPanneau();
         }
@@ -3588,7 +3623,13 @@ function reglagesReservation() {
     l.push(champ('Où ?', ou, { aide: fav ? 'Poste de travail épinglé : ' + lieuPoste(fav, { long: true }) : null }));
     if (cfg().recurrence) {
         var date = creer('input', { classe: 'fr-input wb-date', id: 'rJusqua', attrs: { type: 'date', min: dateSaisie(now.jour + 7), max: dateSaisie(now.jour + 7 * MAX_SEMAINES_RESA) }, valeur: dem.jusquA ? dateSaisie(dem.jusquA) : '' });
-        date.addEventListener('change', function () { dem.jusquA = jourDeSaisie(date.value); refaire('rJusqua'); });
+        date.addEventListener('change', function () {
+            dem.jusquA = jourDeSaisie(date.value);
+            if (date.value && dem.jusquA === null) {
+                toast('Date non valide : vérifiez le jour, le mois et l\'année (entre 1900 et 2100).', { type: 'avertissement' });
+            }
+            refaire('rJusqua');
+        });
         l.push(creer('div', { classe: 'wb-recurrence' }, [
             caseACocher('rRepeter', 'Répéter chaque semaine', dem.recurrence, { change: function (e) {
                 dem.recurrence = e.target.checked;
@@ -3760,9 +3801,26 @@ function ouvrirPret(focus) {
     cfg().jours.slice().sort(function (a, b) { return ((a + 6) % 7) - ((b + 6) % 7); }).forEach(function (d) {
         var code = JOURS_PRET[(d + 6) % 7];
         habitudes.appendChild(caseACocher('pHab' + code, 'Chaque ' + JOURS_LONGS[d], etat.moi.pretJours.indexOf(code) !== -1, { change: function (e) {
-            var l = e.target.checked ? etat.moi.pretJours.concat([code]) : etat.moi.pretJours.filter(function (x) { return x !== code; });
+            var coche = e.target.checked;
             relayer((async function () {
-                var ok = await executer([['UpdateRecord', etat.t.personnes, etat.moi.id, { PRET_JOURS: ['L'].concat(l) }]], 'Enregistrement…', e.target.checked ? 'Votre poste de travail est prêté chaque ' + JOURS_LONGS[d] + '.' : 'Votre poste de travail n\'est plus prêté le ' + JOURS_LONGS[d] + '.');
+                if (!coche) {
+                    if (!(await relireAvantReprise())) {
+                        etat.aRedessiner = true;
+                        ouvrirPret('pHab' + code);
+                        return;
+                    }
+                    var attP = posteAttitreDe(etat.moi);
+                    var genees = attP ? reservationsGenees(attP, etat.moi.pretJours.filter(function (x) { return x !== code; })) : [];
+                    if (genees.length) {
+                        afficherErreur('Votre poste de travail est déjà réservé par ' + nomPersonne(personneParId(genees[0].personne)) + ' le ' + texteJour(genees[0].jour)
+                            + (genees.length > 1 ? ', et ' + pluriel(genees.length - 1, 'autre réservation') : '') + (genees.length > 1 ? '. Pour garder ces jours, demandez d\'abord l\'annulation de ces réservations.' : '. Pour garder ce jour, demandez d\'abord l\'annulation de cette réservation.'));
+                        etat.aRedessiner = true;
+                        ouvrirPret('pHab' + code);
+                        return;
+                    }
+                }
+                var l = coche ? etat.moi.pretJours.filter(function (x) { return x !== code; }).concat([code]) : etat.moi.pretJours.filter(function (x) { return x !== code; });
+                var ok = await executer([['UpdateRecord', etat.t.personnes, etat.moi.id, { PRET_JOURS: ['L'].concat(l) }]], 'Enregistrement…', coche ? 'Votre poste de travail est prêté chaque ' + JOURS_LONGS[d] + '.' : 'Votre poste de travail n\'est plus prêté le ' + JOURS_LONGS[d] + '.');
                 if (ok) {
                     rafraichirMoi();
                 }
@@ -3814,6 +3872,11 @@ function ouvrirPret(focus) {
                 du.focus();
                 return;
             }
+            if (b > now.jour + 7 * MAX_SEMAINES_RESA) {
+                toast('Au plus ' + MAX_SEMAINES_RESA + ' semaines à l\'avance : choisissez une date de fin plus proche.', { type: 'avertissement' });
+                au.focus();
+                return;
+            }
             var l = [];
             for (var j = Math.max(a, now.jour); j <= b; j++) {
                 if (jourOuvert(j) && !attitrePrete(att, j)) {
@@ -3862,7 +3925,47 @@ async function preterJours(jours, focus) {
         dessiner(focus);
     }
 }
+async function relireAvantReprise() {
+    try {
+        await lireDonnees();
+        rafraichirMoi();
+        return true;
+    }
+    catch (err) {
+        afficherErreur('Les réservations n\'ont pas pu être relues. Réessayez.', err);
+        return false;
+    }
+}
+function reservationsGenees(att, habitudes) {
+    var tit = personneParId(att.attitre);
+    if (!tit) {
+        return [];
+    }
+    var now = partiesMaintenant();
+    var avant = tit.pretJours;
+    var genees = [];
+    var occupees = etat.resas.filter(function (r) { return r.poste === att.id && r.personne !== tit.id && r.jour >= now.jour && resaActive(r, now); });
+    try {
+        occupees.forEach(function (r) {
+            tit.pretJours = avant;
+            var pretAvant = attitrePrete(att, r.jour);
+            tit.pretJours = habitudes;
+            if (pretAvant && !attitrePrete(att, r.jour)) {
+                genees.push(r);
+            }
+        });
+    }
+    finally {
+        tit.pretJours = avant;
+    }
+    return genees.sort(function (a, b) { return a.jour - b.jour; });
+}
 async function reprendreJour(att, j, focus) {
+    if (!(await relireAvantReprise())) {
+        ouvrirPret(focus);
+        return;
+    }
+    att = posteParId(att.id) || att;
     var occ = resasDuPoste(att.id, j, 'Journée');
     if (occ.length) {
         afficherErreur('Ce jour-là, votre poste de travail est déjà réservé par ' + nomPersonne(personneParId(occ[0].personne)) + '.');
@@ -4220,7 +4323,7 @@ function vueStats(main) {
     main.appendChild(creer('div', { classe: 'wb-tuiles' }, [
         tuile('Occupation moyenne', s.occupation + ' %'),
         tuile('Jours complets', s.complets + ' sur ' + s.ouverts),
-        tuile('Présences non confirmées', s.nonConfirmees + ' %'),
+        cfg().liberer ? tuile('Présences non confirmées', s.nonConfirmees + ' %') : null,
         tuile('Jours de postes de travail attitrés prêtés', String(s.pretes))
     ]));
     var g = creer('div', { classe: 'wb-deux' });
@@ -4232,6 +4335,9 @@ function vueStats(main) {
         return creer('li', {}, [creer('span', { classe: 'wb-barres__nom', texte: x.nom }), barre(x.taux, 100), creer('span', { classe: 'wb-barres__val', texte: x.taux + ' %' })]);
     })), s.parEtage.length > 1 && bas ? creer('p', { classe: 'w-mention', texte: bas.nom + ' reste le moins demandé.' }) : null], { id: 'aStatEtages' }));
     main.appendChild(g);
+    if (!cfg().liberer) {
+        return;
+    }
     main.appendChild(creer('h3', { classe: 'wb-sous-titre', texte: 'Présences non confirmées le plus souvent' }));
     if (s.absents.length) {
         main.appendChild(tableau(['Personne', 'Société', 'Poste de travail libéré sans confirmation'], s.absents.map(function (x) {
@@ -4323,7 +4429,7 @@ function ouvrirPersonne(p) {
         champ('Jours' + libelleCle() + ' par semaine', f.limite),
         pourEquipe,
         champ('Fin de mission', f.fin, { aide: 'Après cette date, plus de réservation possible.' }),
-        typeof p.creeLe === 'number' ? creer('p', { classe: 'w-mention', texte: 'Créé le ' + texteHorodatage(p.creeLe) + ' par ' + creePar + (typeof p.modifieLe === 'number' ? ' · Modifié le ' + texteHorodatage(p.modifieLe) + ' par ' + modifPar : '') }) : null
+        typeof p.creeLe === 'number' && p.creeLe ? creer('p', { classe: 'w-mention', texte: 'Créé le ' + texteHorodatage(p.creeLe) + ' par ' + creePar + (typeof p.modifieLe === 'number' && p.modifieLe ? ' · Modifié le ' + texteHorodatage(p.modifieLe) + ' par ' + modifPar : '') }) : null
     ];
     if (p.id !== (etat.moi && etat.moi.id)) {
         corps.push(creer('div', { classe: 'wb-zone-danger' }, [bouton('Retirer ' + nomPersonne(p) + ' de la liste', 'tertiaire', 'delete-line', function () { return retirerPersonne(p); }, { id: 'fRetirer', classe: 'w-btn-danger', petit: true })]));
@@ -4338,6 +4444,11 @@ function ouvrirPersonne(p) {
         if (email && etat.personnes.some(function (x) { return x.id !== p.id && x.email === email; })) {
             toast('Cette adresse est déjà celle d\'une autre personne.', { type: 'avertissement' });
             f.email.focus();
+            return;
+        }
+        if (f.fin.value && jourDeSaisie(f.fin.value) === null) {
+            toast('Date non valide : vérifiez le jour, le mois et l\'année (entre 1900 et 2100).', { type: 'avertissement' });
+            f.fin.focus();
             return;
         }
         var ch = { PRENOM: texteBorne(f.prenom.value, 80), NOM: texteBorne(f.nom.value, 80), EMAIL: email, PROFIL: profil, SOCIETE: texteBorne(f.societe.value, 80), EQUIPE: texteBorne(f.equipe.value, 80),
@@ -4509,6 +4620,11 @@ function ouvrirPoste(p) {
             return;
         }
         var du = jourDeSaisie(f.du.value), au = jourDeSaisie(f.au.value);
+        if ((f.du.value && du === null) || (f.au.value && au === null)) {
+            toast('Date non valide : vérifiez le jour, le mois et l\'année (entre 1900 et 2100).', { type: 'avertissement' });
+            (f.du.value && du === null ? f.du : f.au).focus();
+            return;
+        }
         if (au !== null && du === null) {
             du = now.jour;
         }
@@ -4632,6 +4748,11 @@ function ouvrirFermetureEtage(bat, et) {
     var raison = saisie('eRaison', '', { indice: 'Travaux, déménagement…' });
     var fermer = async function () {
         var a = jourDeSaisie(du.value), b = jourDeSaisie(au.value);
+        if (au.value && b === null) {
+            toast('Date non valide : vérifiez le jour, le mois et l\'année (entre 1900 et 2100).', { type: 'avertissement' });
+            au.focus();
+            return;
+        }
         if (a === null) {
             toast('Indiquez le premier jour de fermeture.', { type: 'avertissement' });
             du.focus();
@@ -5131,17 +5252,17 @@ var AIDE = {
     etapes: {
         'Choisir sa semaine': { titre: 'dans le planning', points: ['Les flèches changent de semaine. Chaque ligne est un poste de travail, avec les pictogrammes de son équipement.', 'Les cases prises portent le nom de la personne qui a réservé.'] },
         'Activer les demi-journées': { titre: 'réserver et rendre', points: ['Activez l\'interrupteur du matin, de l\'après-midi ou des deux : c\'est réservé tout de suite.', 'Désactivez-le pour rendre le poste de travail.', 'Limite atteinte : les interrupteurs grisés comptent dans la limite ; la veille à l\'heure de la dernière minute, ils sont ouverts à tous.'] },
-        'Confirmer sa présence': { titre: 'le jour même', points: ['En arrivant, activez « Je suis sur place ».', 'Sans confirmation à l\'heure limite, le poste de travail est proposé à d\'autres.'] },
-        'Installer': { titre: 'les listes et les réglages', points: ['Le widget crée ses quatre listes et ses réglages dans le document.'] },
+        'Confirmer sa présence': { titre: 'le jour même', points: ['En arrivant, cliquez sur « Je suis là ».', 'Sans confirmation à l\'heure limite, le poste de travail est proposé à d\'autres.'] },
+        'Installer': { titre: 'les listes et les réglages', points: ['Le widget crée ses quatre listes et ses réglages dans le document (réservé aux propriétaires).'] },
         'Régler': { titre: 'les règles communes', points: ['Créneaux, heure limite de confirmation, limite de jours par semaine, délai de réservation.'] },
         'Ajouter les postes de travail': { titre: 'étage par étage', points: ['« Ajouter des postes de travail » crée une série de postes de travail numérotés.', 'Ouvrez un poste de travail pour le réserver à une équipe, l\'attitrer ou le fermer.'] },
-        'Publier': { titre: 'la page des utilisateurs', points: ['Dans « Pages et droits », publiez la page des utilisateurs et cachez la page de gestion.'] }
+        'Publier': { titre: 'la page des utilisateurs', points: ['Dans « Publier », publiez la page des utilisateurs, puis dans « Les droits », cachez la page de gestion.'] }
     },
     questions: [
-        { q: 'Comment le widget sait-il qui je suis ?', r: 'À votre première visite, il note l\'adresse avec laquelle vous êtes connecté au document. Vous êtes agent ou prestataire selon cette adresse ; un gestionnaire peut corriger votre profil.' },
-        { q: 'Pourquoi mon poste de travail a-t-il été proposé à d\'autres ?', r: 'Votre présence n\'a pas été confirmée à l\'heure limite. Si le poste de travail est encore libre, « Je suis là : reprendre ce poste de travail » vous le rend.' },
+        { q: 'Comment le widget sait-il qui je suis ?', r: 'À votre première visite, il note l\'adresse avec laquelle vous êtes connecté au document. Vous êtes agent ou prestataire selon cette adresse ; un propriétaire du document peut corriger votre profil.' },
+        { q: 'Pourquoi mon poste de travail a-t-il été proposé à d\'autres ?', r: 'Votre présence n\'a pas été confirmée à l\'heure limite. Si le poste de travail est encore libre, « Je suis là » vous le rend.' },
         { q: 'Que veut dire « dernière minute » ?', r: 'La veille, à partir de l\'heure fixée par les gestionnaires, les postes de travail encore libres sont ouverts à tous : ces réservations ne comptent pas dans votre limite de jours.' },
-        { q: 'Qui voit mes réservations ?', r: 'Votre nom s\'affiche sur le planning, aux yeux de tous, pour les demi-journées que vous réservez : cela vous engage à venir ou à rendre le poste de travail. La confirmation de présence et l\'historique ne sont vus que par vous et les gestionnaires.' },
+        { q: 'Qui voit mes réservations ?', r: 'Votre nom s\'affiche sur le planning, aux yeux de tous, pour les demi-journées que vous réservez : cela vous engage à venir ou à rendre le poste de travail. Votre confirmation de présence et votre historique restent lisibles dans la table des réservations par les membres du document.' },
         { q: 'Comment ajouter mes réservations à mon agenda ?', r: 'Le bouton agenda, au-dessus du planning, télécharge un fichier à ouvrir : votre messagerie ajoute les réservations à votre agenda.' }
     ]
 };
@@ -5529,7 +5650,7 @@ function guideDroitsDg(o) {
     var olRegles = creer('ol', { classe: 's-droits' }, regles.map(function (x, k) { return sousEtape(x, k, x.titre === 'Enregistrer' ? 's-dg__enreg' : ''); }));
     var verifier = creer('div', { classe: 's-dg__verif' }, [
         o.verifAvant ? creer('p', { classe: 's-droits__texte', texte: o.verifAvant }) : null,
-        creer('p', { classe: 's-droits__texte', texte: 'Dans les Permissions avancées, bouton « Voir en tant que », en haut à droite : choisissez le courriel d\'un éditeur. Le document s\'affiche comme il le voit. Contrôlez :' }),
+        creer('p', { classe: 's-droits__texte', texte: 'Dans les Permissions avancées, bouton « Voir en tant que », en haut à droite : choisissez l\'adresse e-mail d\'un éditeur. Le document s\'affiche comme il le voit. Contrôlez :' }),
         creer('ul', { classe: 's-dg__coches' }, (o.coches || [
             'Il ne voit pas la page Admin.',
             'Il ne voit ni l\'étiquette « Admin » ni le paramétrage du widget.',
