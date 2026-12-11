@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitViz
-  Version : 1.2.2 - 10/12/2026
+  Version : 1.2.3 - 11/12/2026
   Description : graphiques, chiffres clés, tableaux croisés, plannings et tableaux de bord.
 -->
 <head>
@@ -461,6 +461,14 @@
     .gb-reprise__col { margin: 0; padding: .75rem 1rem; border: 1px solid var(--border-default-grey); }
     .gb-reprise__bas { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 1rem; margin-top: 1rem; }
     .gb-aire { stroke: none; opacity: .1; }
+.gb-aire.gb-aire--type { opacity: .3; }
+.gb-aire.gb-aire--pleine { opacity: .7; }
+.gb-mosaique__case { cursor: pointer; }
+.gb-mosaique__case:focus-visible { outline: 2px solid var(--border-action-high-blue-france); outline-offset: -2px; }
+.gb-mosaique__lib { font-size: .75rem; font-weight: 700; pointer-events: none; }
+.gb-mosaique__val { font-size: .75rem; font-variant-numeric: tabular-nums; pointer-events: none; }
+.gb-point { opacity: .85; }
+.gb-axe--titre { fill: var(--text-default-grey); }
     .gb-curseur { stroke: var(--border-contrast-grey); stroke-width: 1; shape-rendering: crispEdges; pointer-events: none; }
     .gb-zone:focus-visible { outline: 2px solid var(--border-action-high-blue-france); outline-offset: 2px; }
     .gb-centre-total { fill: var(--text-title-grey); font-size: 1rem; font-weight: 650; }
@@ -1125,7 +1133,7 @@ select.w-af__lien-choix { flex: none; width: 3.75rem; margin: 0; padding: .25rem
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.2';
+var VERSION_WIDGET = '1.2.3';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -2207,6 +2215,8 @@ var COULEUR_AUTRE = '#666666';
 var COULEUR_SURFACE = '#ffffff';
 var COULEUR_PISTE = '#eeeeee';
 var COULEUR_TENDANCE = '#929292';
+var COULEUR_TEXTE_SOMBRE = '#161616';
+var COULEUR_TEXTE_CLAIR = '#ffffff';
 function resoudreCouleurs() {
     try {
         var cs = getComputedStyle(document.documentElement);
@@ -2216,6 +2226,8 @@ function resoudreCouleurs() {
         COULEUR_SURFACE = lire('--background-default-grey', COULEUR_SURFACE);
         COULEUR_PISTE = lire('--background-contrast-grey', COULEUR_PISTE);
         COULEUR_TENDANCE = lire('--border-contrast-grey', COULEUR_TENDANCE);
+        COULEUR_TEXTE_SOMBRE = lire('--text-title-grey', COULEUR_TEXTE_SOMBRE);
+        COULEUR_TEXTE_CLAIR = lire('--text-inverted-grey', COULEUR_TEXTE_CLAIR);
     }
     catch (e) {
         logSecurite('INFO', 'Couleurs du DSFR non lues : valeurs de repli', e);
@@ -2232,7 +2244,10 @@ var TYPES_TUILES = [
     { code: 'kpigrid', nom: 'Grille d\'indicateurs', icone: 'layout-grid-line', desc: 'Un petit indicateur par site, équipe ou catégorie, comparé à un objectif.', taille: 'L' },
     { code: 'bar', nom: 'Graphique en barres', icone: 'bar-chart-box-line', desc: 'Compare des catégories, groupées ou empilées selon une deuxième colonne.', taille: 'L' },
     { code: 'line', nom: 'Courbe', icone: 'line-chart-line', desc: 'Une évolution dans le temps, par jour, semaine, mois, trimestre ou année.', taille: 'L' },
+    { code: 'area', nom: 'Aire', icone: 'line-chart-line', icones: ['line-chart-fill', 'line-chart-line'], desc: 'Une évolution dans le temps, avec la part de chaque catégorie.', taille: 'L' },
     { code: 'donut', nom: 'Anneau', icone: 'pie-chart-2-line', desc: 'La part de chaque catégorie dans un ensemble.', taille: 'M' },
+    { code: 'treemap', nom: 'Mosaïque', icone: 'layout-grid-line', icones: ['layout-masonry-line', 'layout-grid-line'], desc: 'La part de chaque catégorie, en rectangles proportionnels.', taille: 'M' },
+    { code: 'scatter', nom: 'Nuage de points', icone: 'line-chart-line', icones: ['bubble-chart-line', 'line-chart-line'], desc: 'Le lien entre deux mesures : une ligne, un point.', taille: 'L' },
     { code: 'radar', nom: 'Radar', icone: 'compass-3-line', desc: 'Compare jusqu\'à 3 profils sur plusieurs axes.', taille: 'M' },
     { code: 'table', nom: 'Tableau', icone: 'table-line', desc: 'Les premières lignes selon une mesure, ou un tableau croisé.', taille: 'L' },
     { code: 'gauge', nom: 'Jauge', icone: 'dashboard-3-line', icones: ['speed-up-line', 'dashboard-3-line'], desc: 'Un chiffre en demi-cercle, comparé à son objectif.', taille: 'S' },
@@ -2249,6 +2264,7 @@ var AGREGATS = [
     { code: 'count', nom: 'Nombre de lignes', col: 0 },
     { code: 'sum', nom: 'Somme', col: 1 },
     { code: 'avg', nom: 'Moyenne', col: 1 },
+    { code: 'median', nom: 'Médiane (la valeur du milieu)', col: 1 },
     { code: 'min', nom: 'Plus petite valeur', col: 1 },
     { code: 'max', nom: 'Plus grande valeur', col: 1 },
     { code: 'last', nom: 'Dernière valeur (selon une date)', col: 2 },
@@ -4188,7 +4204,10 @@ function lecteur(tid, colId) {
     }
     else {
         var g = genreCol(col);
-        if (g === 'num' || g === 'date' || g === 'datetime') {
+        if (g === 'date' || g === 'datetime') {
+            f = function (i) { var v = arr[i]; return typeof v === 'number' && isFinite(v) && v !== 0 ? v : null; };
+        }
+        else if (g === 'num') {
             f = function (i) { var v = arr[i]; return typeof v === 'number' && isFinite(v) ? v : null; };
         }
         else if (g === 'bool') {
@@ -4240,6 +4259,13 @@ function comparateurNaturel(tid, colId) {
     var choix = choixDe(col);
     var g = genreCol(col);
     var loc = localeFormat();
+    var coll = null;
+    try {
+        coll = new Intl.Collator(loc, { numeric: true, sensitivity: 'base' });
+    }
+    catch (e) {
+        coll = null;
+    }
     return function (a, b) {
         if (a === b) {
             return 0;
@@ -4263,7 +4289,7 @@ function comparateurNaturel(tid, colId) {
         if (ia !== -1 || ib !== -1) {
             return (ia === -1 ? 1e6 : ia) - (ib === -1 ? 1e6 : ib);
         }
-        return String(a).localeCompare(String(b), loc, { numeric: true, sensitivity: 'base' });
+        return coll ? coll.compare(String(a), String(b)) : String(a).localeCompare(String(b), loc, { numeric: true, sensitivity: 'base' });
     };
 }
 function libelleCle(k) { return k === '' ? NOM_VIDE : (k === CLE_AUTRE ? 'Autres' : k); }
@@ -4734,14 +4760,17 @@ function mesurer(tid, idx, m) {
         return n ? s / n : null;
     }
     var l = lecteur(tid, m.col);
-    var mini = null, maxi = null;
+    var mini = null, maxi = null, tous = agg === 'median' ? [] : null;
     for (i = 0; i < idx.length; i++) {
         v = l(idx[i]);
         if (typeof v === 'boolean') {
             v = v ? 1 : 0;
         }
-        if (typeof v !== 'number') {
+        if (typeof v !== 'number' || !isFinite(v)) {
             continue;
+        }
+        if (tous) {
+            tous.push(v);
         }
         s += v;
         n++;
@@ -4757,6 +4786,14 @@ function mesurer(tid, idx, m) {
     }
     if (agg === 'avg') {
         return n ? s / n : null;
+    }
+    if (agg === 'median') {
+        if (!tous.length) {
+            return null;
+        }
+        tous.sort(function (a, b) { return a - b; });
+        var mil = Math.floor(tous.length / 2);
+        return tous.length % 2 ? tous[mil] : (tous[mil - 1] + tous[mil]) / 2;
     }
     if (agg === 'min') {
         return mini;
@@ -4819,10 +4856,10 @@ function formateurMesure(tid, m, o) {
     else {
         var col = colonneDeFormat(tid, m);
         opts = formatNombreDe(col);
-        if (agg === 'avg' && col && col.type === 'Int') {
+        if ((agg === 'avg' || agg === 'median') && col && col.type === 'Int') {
             opts.maximumFractionDigits = 1;
         }
-        if (agg === 'avg' && opts.style === 'decimal' && opts.maximumFractionDigits > 2) {
+        if ((agg === 'avg' || agg === 'median') && opts.style === 'decimal' && opts.maximumFractionDigits > 2) {
             opts.maximumFractionDigits = 2;
         }
         if (opts.style === 'decimal' && opts.maximumFractionDigits > 4) {
@@ -4892,7 +4929,7 @@ function libelleMesure(tid, m) {
     if (agg === 'last') {
         return 'Dernière valeur de ' + libCol(tid, m.col) + ' (selon ' + libCol(tid, m.col2) + ')';
     }
-    var noms = { sum: 'Somme de ', avg: 'Moyenne de ', min: 'Minimum de ', max: 'Maximum de ', distinct: 'Valeurs distinctes de ' };
+    var noms = { sum: 'Somme de ', avg: 'Moyenne de ', median: 'Médiane de ', min: 'Minimum de ', max: 'Maximum de ', distinct: 'Valeurs distinctes de ' };
     return (noms[agg] || '') + libCol(tid, m.col);
 }
 function mesureValide(tid, m) {
@@ -4977,7 +5014,8 @@ function jeuCategories(t) {
             g.cles.push(c);
         } });
     }
-    var cats = categoriesTriees(tid, g, m, t.tri || (t.type === 'donut' ? 'valeur' : 'naturel'), t.type === 'donut' ? (t.max || 6) : (t.max || 12), avecVides);
+    var parts = t.type === 'donut' || t.type === 'treemap';
+    var cats = categoriesTriees(tid, g, m, t.tri || (parts ? 'valeur' : 'naturel'), t.type === 'donut' ? (t.max || 6) : (t.type === 'treemap' ? (t.max || 8) : (t.max || 12)), avecVides);
     if (t._cats) {
         var connues = {};
         t._cats.forEach(function (c) { if (!c.autre) {
@@ -4989,7 +5027,7 @@ function jeuCategories(t) {
         });
     }
     var fmt = formateurMesure(tid, m);
-    if (!t.serie || !infoColonne(tid, t.serie) || t.type === 'donut') {
+    if (!t.serie || !infoColonne(tid, t.serie) || parts) {
         return { cats: cats.map(function (c) { return { cle: c.cle, lib: c.lib, autre: !!c.autre }; }),
             series: [{ cle: '', lib: libelleMesure(tid, m), couleur: couleurValeur(t, 0, '', false, null) }],
             val: [cats.map(function (c) { return c.v; })], lignes: [cats.map(function (c) { return c.lignes; })], fmt: fmt, total: mesurer(tid, idx, m), n: idx.length };
@@ -5012,7 +5050,7 @@ function jeuCategories(t) {
         lignes.push(ls);
     });
     return { cats: cats.map(function (c) { return { cle: c.cle, lib: c.lib, autre: !!c.autre }; }),
-        series: series.map(function (s, i) { return { cle: s.cle, lib: s.lib, couleur: couleurValeur(t, i, s.cle, s.autre, t.serie) }; }),
+        series: series.map(function (s, i) { return { cle: s.cle, lib: s.lib, autre: !!s.autre, couleur: couleurValeur(t, i, s.cle, s.autre, t.serie) }; }),
         val: val, lignes: lignes, fmt: fmt, total: mesurer(tid, idx, m), n: idx.length };
 }
 function jeuTemps(t) {
@@ -5073,6 +5111,14 @@ function jeuTemps(t) {
         garde++;
     }
     buckets.reverse();
+    var hors = null;
+    if (k >= debut && buckets.length) {
+        hors = { de: null, a: null };
+        idx.forEach(function (r) { var dh = ld(r); if (dh !== null) {
+            hors.de = hors.de === null || dh < hors.de ? dh : hors.de;
+            hors.a = hors.a === null || dh > hors.a ? dh : hors.a;
+        } });
+    }
     var pos = {};
     buckets.forEach(function (b, j) { pos[b] = j; });
     var seriesDef = [{ cle: '', lib: libelleMesure(tid, m), filtre: null }];
@@ -5128,8 +5174,8 @@ function jeuTemps(t) {
         seriesDef.push({ cle: '\u0000n1', lib: 'Un an plus tôt', n1: true });
     }
     return { cats: buckets.map(function (b) { return { cle: String(b), lib: libellePas(b, pas), court: libellePas(b, pas, true), t: b }; }),
-        series: seriesDef.map(function (s, i) { return { cle: s.cle, lib: s.lib, couleur: s.n1 ? COULEUR_AUTRE : couleurValeur(t, i, s.cle, s.autre, t.serie), n1: !!s.n1 }; }),
-        val: val, lignes: lignes, fmt: fmt, n: idx.length, pas: pas };
+        series: seriesDef.map(function (s, i) { return { cle: s.cle, lib: s.lib, autre: !!s.autre, couleur: s.n1 ? COULEUR_AUTRE : couleurValeur(t, i, s.cle, s.autre, t.serie), n1: !!s.n1 }; }),
+        val: val, lignes: lignes, fmt: fmt, n: idx.length, pas: pas, hors: hors };
 }
 function valeurCible(t, idxTuile) {
     var c = t.cible;
@@ -5267,12 +5313,12 @@ function largeurTexte(txt, taille, gras) {
     _ctxMesure.font = (gras ? '600 ' : '') + taille + 'px ' + getComputedStyle(document.body).fontFamily;
     return _ctxMesure.measureText(s).width;
 }
-function tronquer(txt, largeurMax, taille) {
+function tronquer(txt, largeurMax, taille, gras) {
     var s = String(txt);
-    if (largeurTexte(s, taille) <= largeurMax) {
+    if (largeurTexte(s, taille, gras) <= largeurMax) {
         return s;
     }
-    while (s.length > 1 && largeurTexte(s + '…', taille) > largeurMax) {
+    while (s.length > 1 && largeurTexte(s + '…', taille, gras) > largeurMax) {
         s = s.slice(0, -1);
     }
     return s + '…';
@@ -5585,14 +5631,41 @@ function dessinerLignes(zone, jeu, t, largeur, surClic) {
     largeur = lat.largeur;
     var fmt = jeu.fmt;
     var nS = jeu.series.length, nC = jeu.cats.length;
+    var typeAire = t.type === 'area';
+    var empile = typeAire && nS > 1 && mesureAdditive(t.mesure) && jeu.val.every(function (vs) { return vs.every(function (v) { return typeof v !== 'number' || v >= 0; }); });
+    var aire = !!t.aire || typeAire;
+    var trace = jeu.val, bas = null;
+    if (empile) {
+        var cumul = jeu.cats.map(function () { return 0; });
+        trace = [];
+        bas = [];
+        jeu.val.forEach(function (vs) {
+            bas.push(cumul.slice());
+            cumul = cumul.map(function (c, k) { return c + (typeof vs[k] === 'number' ? vs[k] : 0); });
+            trace.push(cumul.slice());
+        });
+    }
+    var totaux = null;
+    if (empile && t.serie && estListe(infoColonne(t.table, t.serie)) && jeu.lignes) {
+        var accU = 0;
+        totaux = jeu.cats.map(function (c, k) {
+            var vu = mesurer(t.table, unionLignes(jeu.lignes.map(function (ls) { return ls[k] || []; })), t.mesure || { agg: 'count' });
+            if (t.cumul) {
+                accU += vu || 0;
+                return accU;
+            }
+            return vu;
+        });
+    }
+    var totalDe = function (k) { return totaux ? totaux[k] : trace[nS - 1][k]; };
     var vals = [];
-    jeu.val.forEach(function (vs) { vs.forEach(function (v) { if (typeof v === 'number') {
+    trace.forEach(function (vs) { vs.forEach(function (v) { if (typeof v === 'number') {
         vals.push(v);
     } }); });
     if (t._echelle) {
         vals.push(t._echelle.min, t._echelle.max);
     }
-    var libre = t.axeZero === false && vals.length;
+    var libre = t.axeZero === false && vals.length && !typeAire;
     var ticks = libre ? graduations(Math.min.apply(null, vals), Math.max.apply(null, vals), 4, fmt.entier) : graduations(Math.min(0, Math.min.apply(null, vals.concat([0]))), Math.max.apply(null, vals.concat([0])), 4, fmt.entier);
     var dMin = ticks[0], dMax = ticks[ticks.length - 1];
     var lg = t.legende === 'masquee' || lat.fait ? null : legende(jeu.series, 'ligne');
@@ -5607,11 +5680,11 @@ function dessinerLignes(zone, jeu, t, largeur, surClic) {
     var mG = Math.ceil(Math.max.apply(null, ticks.map(function (v) { return largeurTexte(fmt.court(v), 11); }))) + 10;
     var derniers = jeu.series.map(function (se, i) { var vs = jeu.val[i]; for (var k = vs.length - 1; k >= 0; k--) {
         if (typeof vs[k] === 'number') {
-            return { k: k, v: vs[k] };
+            return { k: k, v: vs[k], h: trace[i][k], lab: empile ? (i === nS - 1 ? totalDe(k) : null) : vs[k] };
         }
     } return null; });
-    var etiquettesFin = nS <= 4 && !t.sansValeurs;
-    var mD = etiquettesFin ? Math.min(90, Math.max.apply(null, derniers.map(function (d) { return d ? largeurTexte(fmt.court(d.v), 11.5, true) : 0; }).concat([0])) + 14) : 10;
+    var etiquettesFin = (nS <= 4 || empile) && !t.sansValeurs;
+    var mD = etiquettesFin ? Math.min(90, Math.max.apply(null, derniers.map(function (d) { return d && typeof d.lab === 'number' ? largeurTexte(fmt.court(d.lab), 11.5, true) : 0; }).concat([0])) + 14) : 10;
     var mH = 12, mB = 24;
     var pw = Math.max(40, largeur - mG - mD), ph = H;
     var s = svg('svg', { viewBox: '0 0 ' + largeur + ' ' + (ph + mH + mB), width: largeur, height: ph + mH + mB });
@@ -5648,19 +5721,33 @@ function dessinerLignes(zone, jeu, t, largeur, surClic) {
         droiteLib = gauche + lw;
         s.appendChild(texteSvg(x(k), mH + ph + 16, lib, 'gb-axe', { 'text-anchor': anchor }));
     }
+    if (empile) {
+        jeu.series.forEach(function (se, i) {
+            var haut = '', retour = '';
+            for (var k1 = 0; k1 < nC; k1++) {
+                haut += (k1 ? 'L' : 'M') + x(k1) + ',' + y(trace[i][k1]);
+                retour = 'L' + x(k1) + ',' + y(bas[i][k1]) + retour;
+            }
+            s.appendChild(svg('path', { d: haut + retour + 'Z', fill: se.couleur, 'class': 'gb-aire gb-aire--pleine' }));
+            s.appendChild(svg('path', { d: haut, stroke: se.couleur, 'class': 'gb-ligne' }));
+        });
+    }
     jeu.series.forEach(function (se, i) {
+        if (empile) {
+            return;
+        }
         var vs = jeu.val[i];
         var d = '', dA = '', ouvert = false, debutA = null;
         vs.forEach(function (v, k2) {
             if (typeof v !== 'number') {
-                if (ouvert && t.aire) {
+                if (ouvert && aire) {
                     dA += 'L' + x(k2 - 1) + ',' + y(Math.max(dMin, 0)) + 'L' + debutA + ',' + y(Math.max(dMin, 0)) + 'Z';
                 }
                 ouvert = false;
                 return;
             }
             d += (ouvert ? 'L' : 'M') + x(k2) + ',' + y(v);
-            if (t.aire) {
+            if (aire) {
                 if (!ouvert) {
                     debutA = x(k2);
                     dA += 'M' + x(k2) + ',' + y(Math.max(dMin, 0)) + 'L' + x(k2) + ',' + y(v);
@@ -5671,20 +5758,20 @@ function dessinerLignes(zone, jeu, t, largeur, surClic) {
             }
             ouvert = true;
         });
-        if (ouvert && t.aire) {
+        if (ouvert && aire) {
             var kd = vs.length - 1;
             while (kd > 0 && typeof vs[kd] !== 'number') {
                 kd--;
             }
             dA += 'L' + x(kd) + ',' + y(Math.max(dMin, 0)) + 'L' + debutA + ',' + y(Math.max(dMin, 0)) + 'Z';
         }
-        if (t.aire && dA && nS <= 3) {
-            s.appendChild(svg('path', { d: dA, fill: se.couleur, 'class': 'gb-aire' }));
+        if (aire && dA && (nS <= 3 || typeAire)) {
+            s.appendChild(svg('path', { d: dA, fill: se.couleur, 'class': 'gb-aire' + (typeAire ? ' gb-aire--type' : '') }));
         }
         if (d) {
             s.appendChild(svg('path', { d: d, stroke: se.couleur, 'class': 'gb-ligne' + (se.n1 ? ' gb-ligne--n1' : '') }));
         }
-        var nbPoints = vs.filter(function (v) { return typeof v === 'number'; }).length;
+        var nbPoints = empile ? 0 : vs.filter(function (v) { return typeof v === 'number'; }).length;
         if (nbPoints === 1 || nC <= 12) {
             vs.forEach(function (v, k3) { if (typeof v === 'number' && (nbPoints === 1 || nC <= 12)) {
                 s.appendChild(svg('circle', { cx: x(k3), cy: y(v), r: nC <= 12 && nbPoints > 1 ? 2.5 : 4, fill: se.couleur, stroke: COULEUR_SURFACE, 'stroke-width': nC <= 12 && nbPoints > 1 ? 1 : 2 }));
@@ -5696,23 +5783,23 @@ function dessinerLignes(zone, jeu, t, largeur, surClic) {
         if (!dn) {
             return;
         }
-        s.appendChild(svg('circle', { cx: x(dn.k), cy: y(dn.v), r: 4, fill: jeu.series[i].couleur, stroke: COULEUR_SURFACE, 'stroke-width': 2 }));
-        if (!etiquettesFin) {
+        s.appendChild(svg('circle', { cx: x(dn.k), cy: y(dn.h), r: 4, fill: jeu.series[i].couleur, stroke: COULEUR_SURFACE, 'stroke-width': 2 }));
+        if (!etiquettesFin || typeof dn.lab !== 'number') {
             return;
         }
-        var yy = y(dn.v) + 4;
+        var yy = y(empile ? dn.lab : dn.h) + 4;
         if (finY.some(function (z) { return Math.abs(z - yy) < 13; })) {
             return;
         }
         finY.push(yy);
-        s.appendChild(texteSvg(x(dn.k) + 8, yy, fmt.court(dn.v), 'gb-val'));
+        s.appendChild(texteSvg(x(dn.k) + 8, yy, fmt.court(dn.lab), 'gb-val'));
     });
     var curseur = svg('line', { x1: 0, x2: 0, y1: mH, y2: mH + ph, 'class': 'gb-curseur', visibility: 'hidden' });
     var points = svg('g', { 'pointer-events': 'none' });
     s.appendChild(curseur);
     s.appendChild(points);
     var zoneI = svg('rect', { x: mG - 8, y: mH, width: pw + 16, height: ph, fill: 'transparent', 'class': 'gb-zone', tabindex: '0', role: 'group',
-        'aria-label': 'Courbe : ' + (t.titre || '') + ', ' + nombreSur(nC, 'période') + '. Flèches gauche et droite pour lire chaque période, Entrée pour ' + actionClic(t) + '.' });
+        'aria-label': (typeAire ? 'Aire : ' : 'Courbe : ') + (t.titre || '') + ', ' + nombreSur(nC, 'période') + '. Flèches gauche et droite pour lire chaque période, Entrée pour ' + actionClic(t) + '.' });
     var courant = -1;
     var montrer = function (k4, ev) {
         if (k4 < 0 || k4 >= nC) {
@@ -5724,9 +5811,12 @@ function dessinerLignes(zone, jeu, t, largeur, surClic) {
         curseur.setAttribute('visibility', 'visible');
         vider(points);
         jeu.series.forEach(function (se, i) { var v = jeu.val[i][k4]; if (typeof v === 'number') {
-            points.appendChild(svg('circle', { cx: x(k4), cy: y(v), r: 4.5, fill: se.couleur, stroke: COULEUR_SURFACE, 'stroke-width': 2 }));
+            points.appendChild(svg('circle', { cx: x(k4), cy: y(trace[i][k4]), r: 4.5, fill: se.couleur, stroke: COULEUR_SURFACE, 'stroke-width': 2 }));
         } });
         var lignes = jeu.series.map(function (se, i) { return { couleur: nS > 1 ? se.couleur : null, val: jeu.val[i][k4] === null || jeu.val[i][k4] === undefined ? 'Aucune donnée' : fmt.plein(jeu.val[i][k4]), lib: nS > 1 ? se.lib : '' }; });
+        if (empile) {
+            lignes.push({ couleur: null, val: fmt.plein(totalDe(k4)), lib: 'Total' });
+        }
         var ancre = { getBoundingClientRect: function () { var r = s.getBoundingClientRect(); var sc = r.width / largeur; return { left: r.left + x(k4) * sc, top: r.top + mH * sc, width: 0 }; } };
         montrerBulle(ancre, ev, jeu.cats[k4].lib, lignes, 'Cliquez pour ' + actionClic(t));
         if (ev && ev.type === 'keydown') {
@@ -5839,6 +5929,315 @@ function dessinerDonut(zone, jeu, t, largeur, surClic, tid) {
     });
     box.appendChild(ul);
     zone.appendChild(box);
+}
+function texteSurFond(c) {
+    var x = String(c || '').trim(), r, g, b, m;
+    if ((m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(x))) {
+        r = parseInt(m[1].slice(0, 2), 16);
+        g = parseInt(m[1].slice(2, 4), 16);
+        b = parseInt(m[1].slice(4, 6), 16);
+        if (m[2]) {
+            var al = parseInt(m[2], 16) / 255;
+            var fd = /^#([0-9a-f]{6})$/i.exec(String(COULEUR_SURFACE).trim());
+            var fr = fd ? parseInt(fd[1].slice(0, 2), 16) : 255, fg = fd ? parseInt(fd[1].slice(2, 4), 16) : 255, fb = fd ? parseInt(fd[1].slice(4, 6), 16) : 255;
+            r = r * al + fr * (1 - al);
+            g = g * al + fg * (1 - al);
+            b = b * al + fb * (1 - al);
+        }
+    }
+    else if ((m = /^#([0-9a-f]{3})$/i.exec(x))) {
+        r = parseInt(m[1].charAt(0) + m[1].charAt(0), 16);
+        g = parseInt(m[1].charAt(1) + m[1].charAt(1), 16);
+        b = parseInt(m[1].charAt(2) + m[1].charAt(2), 16);
+    }
+    else if ((m = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i.exec(x))) {
+        r = +m[1];
+        g = +m[2];
+        b = +m[3];
+    }
+    else {
+        return COULEUR_TEXTE_SOMBRE;
+    }
+    var lin = function (v) { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); };
+    return .2126 * lin(r) + .7152 * lin(g) + .0722 * lin(b) > .179 ? COULEUR_TEXTE_SOMBRE : COULEUR_TEXTE_CLAIR;
+}
+function casesMosaique(items, x, y, w, h) {
+    var res = [], restant = items.slice();
+    while (restant.length && w > .5 && h > .5) {
+        var court = Math.min(w, h), rangee = [], somme = 0, pire = Infinity;
+        while (restant.length) {
+            var a = restant[0].a, s2 = somme + a;
+            var mx = Math.max.apply(null, rangee.map(function (q) { return q.a; }).concat([a]));
+            var mn = Math.min.apply(null, rangee.map(function (q) { return q.a; }).concat([a]));
+            var ratio = Math.max(court * court * mx / (s2 * s2), s2 * s2 / (court * court * mn));
+            if (rangee.length && ratio > pire) {
+                break;
+            }
+            rangee.push(restant.shift());
+            somme = s2;
+            pire = ratio;
+        }
+        var ep = somme / court, pos = 0;
+        rangee.forEach(function (q) {
+            var l = q.a / ep;
+            res.push(w >= h ? { k: q.k, x: x, y: y + pos, w: ep, h: l } : { k: q.k, x: x + pos, y: y, w: l, h: ep });
+            pos += l;
+        });
+        if (w >= h) {
+            x += ep;
+            w -= ep;
+        }
+        else {
+            y += ep;
+            h -= ep;
+        }
+    }
+    return res;
+}
+function dessinerMosaique(zone, jeu, t, largeur, surClic) {
+    var fmt = jeu.fmt;
+    var additive = mesureAdditive(t.mesure);
+    var items = [], absentes = 0;
+    jeu.cats.forEach(function (c, j) { var v = jeu.val[0][j]; if (typeof v === 'number' && v > 0) {
+        items.push({ k: j, v: v });
+    }
+    else {
+        absentes++;
+    } });
+    if (!items.length) {
+        zone.appendChild(etatVide('Rien à montrer', 'Une mosaïque ne montre que des valeurs plus grandes que zéro.'));
+        return;
+    }
+    var total = items.reduce(function (a, b) { return a + b.v; }, 0);
+    var H = t.taille === 'XL' || t.taille === 'L' ? 260 : 220;
+    items.sort(function (a, b) { return b.v - a.v; });
+    items.forEach(function (it) { it.a = it.v / total * largeur * H; });
+    var couleurs = jeu.cats.map(function (c, j) { return couleurValeur(t, j, c.cle, c.autre, t.groupe); });
+    var s = svg('svg', { viewBox: '0 0 ' + largeur + ' ' + H, width: largeur, height: H, role: 'group', 'aria-label': (t.titre || 'Mosaïque') + ', ' + nombreSur(items.length, 'case') });
+    casesMosaique(items, 0, 0, largeur, H).forEach(function (cs) {
+        var j = cs.k, c = jeu.cats[j], v = jeu.val[0][j];
+        var pct = additive ? pourcent(v / total) : '';
+        var lignes = [{ val: fmt.plein(v), lib: pct }];
+        var g = svg('g', { 'class': 'gb-mosaique__case', tabindex: '0', role: 'button', 'aria-label': c.lib + ' : ' + fmt.plein(v) + (pct ? ', ' + pct : '') + '. Entrée pour ' + actionClic(t) + '.' });
+        g.appendChild(svg('rect', { x: cs.x, y: cs.y, width: Math.max(0, cs.w), height: Math.max(0, cs.h), fill: couleurs[j], stroke: COULEUR_SURFACE, 'stroke-width': 2, 'class': 'gb-forme' }));
+        var encre = texteSurFond(couleurs[j]);
+        if (cs.w > 40 && cs.h > 22 && !t.sansValeurs) {
+            g.appendChild(texteSvg(cs.x + 6, cs.y + 16, tronquer(c.lib, cs.w - 14, 12, true), 'gb-mosaique__lib', { fill: encre }));
+            var chiffre = t.etiquettes === 'pct' && pct ? pct : fmt.court(v) + (pct ? ' · ' + pct : '');
+            if (cs.h > 40 && largeurTexte(chiffre, 12) <= cs.w - 12) {
+                g.appendChild(texteSvg(cs.x + 6, cs.y + 32, chiffre, 'gb-mosaique__val', { fill: encre }));
+            }
+        }
+        g.addEventListener('pointermove', function (e) { montrerBulle(g, e, c.lib, lignes, 'Cliquez pour ' + actionClic(t)); });
+        g.addEventListener('pointerleave', cacherBulle);
+        g.addEventListener('focus', function () { montrerBulle(g, { type: 'focus' }, c.lib, lignes, 'Entrée pour ' + actionClic(t)); });
+        g.addEventListener('blur', cacherBulle);
+        g.addEventListener('click', function () { cacherBulle(); surClic(j, null); });
+        g.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                cacherBulle();
+                surClic(j, null);
+            }
+        });
+        s.appendChild(g);
+    });
+    zone.appendChild(s);
+    if (absentes) {
+        zone.appendChild(creer('p', { classe: 'w-mention fr-mt-1v fr-mb-0', texte: nombreSur(absentes, 'catégorie') + (absentes > 1 ? ' à zéro, vides ou en négatif ne sont pas montrées.' : ' à zéro, vide ou en négatif n\'est pas montrée.') }));
+    }
+}
+var MAX_POINTS_NUAGE = 5000;
+function colonneTitreNuage(t) { return t.colTitre && infoColonne(t.table, t.colTitre) ? t.colTitre : colonneTitre(t.table); }
+function jeuNuage(t) {
+    var tid = t.table;
+    var idx = selection(tid, t.filtres);
+    var lx = lecteur(tid, t.colX), ly = lecteur(tid, t.colY);
+    var series = [{ cle: '', lib: '', couleur: couleurValeur(t, 0, '', false, null) }], serieDe = null;
+    if (t.serie && infoColonne(tid, t.serie)) {
+        var gs = grouperLignes(tid, idx, t.serie);
+        gs.colId = t.serie;
+        var cs = categoriesTriees(tid, gs, { agg: 'count' }, 'naturel', 8);
+        series = cs.map(function (x, k) { return { cle: x.cle, lib: x.lib, autre: !!x.autre, couleur: couleurValeur(t, k, x.cle, x.autre, t.serie) }; });
+        serieDe = {};
+        cs.forEach(function (x, k) { x.lignes.forEach(function (i) { if (serieDe[i] === undefined) {
+            serieDe[i] = k;
+        } }); });
+    }
+    var pts = [];
+    idx.forEach(function (i) {
+        var vx = lx(i), vy = ly(i);
+        if (typeof vx !== 'number' || typeof vy !== 'number' || !isFinite(vx) || !isFinite(vy)) {
+            return;
+        }
+        var k = serieDe ? serieDe[i] : 0;
+        if (k === undefined) {
+            return;
+        }
+        pts.push({ i: i, x: vx, y: vy, s: k });
+    });
+    var sans = idx.length - pts.length;
+    var tronque = pts.length > MAX_POINTS_NUAGE;
+    return { pts: pts, series: series, n: idx.length, sans: sans, tronque: tronque,
+        fmtX: formateurMesure(tid, { agg: 'max', col: t.colX }), fmtY: formateurMesure(tid, { agg: 'max', col: t.colY }) };
+}
+function rendreNuage(t, corps) {
+    var tid = t.table;
+    var jeu = jeuNuage(t);
+    if (!jeu.pts.length) {
+        corps.appendChild(etatVide(nbLignes(tid) ? 'Aucune donnée ne correspond' : 'Pas encore de données', nbLignes(tid) ? 'Aucune ligne n\'a un nombre dans les deux colonnes choisies.' : 'La table de données ' + libelleTable(tid) + ' n\'a pas encore de ligne.'));
+        return;
+    }
+    var boite = creer('div', { classe: 'gb-graphe' });
+    corps.appendChild(boite);
+    var notes = [];
+    if (jeu.sans) {
+        notes.push(nombreSur(jeu.sans, 'ligne') + ' sans nombre dans l\'une des deux colonnes : ' + (jeu.sans > 1 ? 'elles ne sont pas montrées.' : 'elle n\'est pas montrée.'));
+    }
+    if (jeu.tronque) {
+        notes.push('Les ' + nombreCompte(MAX_POINTS_NUAGE) + ' premières lignes sont montrées.');
+    }
+    var colT = colonneTitreNuage(t);
+    observerTaille(boite, function (w) {
+        vider(boite);
+        dessinerNuage(boite, jeu, t, w, function (p) {
+            ouvrirLignes(t, colT ? texteCellule(tid, colT, p.i) || 'Ligne' : 'Ligne', [p.i]);
+        });
+    });
+    notes.forEach(function (n) { corps.appendChild(creer('p', { classe: 'w-mention fr-mt-1v fr-mb-0', texte: n })); });
+}
+function dessinerNuage(zone, jeu, t, largeur, surClic) {
+    var tid = t.table;
+    var lat = legendeLaterale(zone, jeu.series.length > 1 ? jeu.series : [], t, largeur, 'barre');
+    zone = lat.zone;
+    largeur = lat.largeur;
+    var lg = t.legende === 'masquee' || lat.fait ? null : legende(jeu.series, 'barre');
+    var lgBas = t.legende === 'bas' ? lg : null;
+    if (lgBas) {
+        lg = null;
+    }
+    if (lg) {
+        zone.appendChild(lg);
+    }
+    var fx = jeu.fmtX, fy = jeu.fmtY, pts = jeu.tronque ? jeu.pts.slice(0, MAX_POINTS_NUAGE) : jeu.pts;
+    var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    pts.forEach(function (p) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y); });
+    var tx = graduations(minX, maxX, 5, fx.entier), ty = graduations(minY, maxY, 4, fy.entier);
+    var x0 = tx[0], x1 = tx[tx.length - 1], y0 = ty[0], y1 = ty[ty.length - 1];
+    var H = t.taille === 'XL' || t.taille === 'L' ? 220 : 190;
+    var mG = Math.ceil(Math.max.apply(null, ty.map(function (v) { return largeurTexte(fy.court(v), 11); }))) + 10;
+    var mH = 18, mB = 40, mD = 12;
+    var pw = Math.max(40, largeur - mG - mD), ph = H;
+    var s = svg('svg', { viewBox: '0 0 ' + largeur + ' ' + (ph + mH + mB), width: largeur, height: ph + mH + mB });
+    var x = function (v) { return mG + (x1 === x0 ? pw / 2 : (v - x0) / (x1 - x0) * pw); };
+    var y = function (v) { return mH + ph - (y1 === y0 ? ph / 2 : (v - y0) / (y1 - y0) * ph); };
+    ty.forEach(function (v) {
+        s.appendChild(svg('line', { x1: mG, x2: mG + pw, y1: Math.round(y(v)) + .5, y2: Math.round(y(v)) + .5, 'class': v === 0 ? 'gb-base' : 'gb-grid' }));
+        s.appendChild(texteSvg(mG - 6, y(v) + 4, fy.court(v), 'gb-axe', { 'text-anchor': 'end' }));
+    });
+    var droite = -1e9;
+    tx.forEach(function (v, k) {
+        s.appendChild(svg('line', { x1: Math.round(x(v)) + .5, x2: Math.round(x(v)) + .5, y1: mH, y2: mH + ph, 'class': v === 0 ? 'gb-base' : 'gb-grid' }));
+        var lib = fx.court(v), lw = largeurTexte(lib, 11);
+        var anchor = k === 0 ? 'start' : (k === tx.length - 1 ? 'end' : 'middle');
+        var gauche = anchor === 'start' ? x(v) : (anchor === 'end' ? x(v) - lw : x(v) - lw / 2);
+        if (gauche < droite + 8) {
+            return;
+        }
+        droite = gauche + lw;
+        s.appendChild(texteSvg(x(v), mH + ph + 16, lib, 'gb-axe', { 'text-anchor': anchor }));
+    });
+    s.appendChild(texteSvg(mG + pw, mH + ph + 34, tronquer(libCol(tid, t.colX), pw, 11), 'gb-axe gb-axe--titre', { 'text-anchor': 'end' }));
+    s.appendChild(texteSvg(mG, 12, tronquer(libCol(tid, t.colY), largeur - mG, 11), 'gb-axe gb-axe--titre', { 'text-anchor': 'start' }));
+    var r = pts.length > 500 ? 2.5 : 3.5;
+    var nuage = svg('g', { 'aria-hidden': 'true' });
+    pts.forEach(function (p) {
+        nuage.appendChild(svg('circle', { cx: x(p.x), cy: y(p.y), r: r, fill: jeu.series[p.s].couleur, stroke: COULEUR_SURFACE, 'stroke-width': .75, 'class': 'gb-point' }));
+    });
+    s.appendChild(nuage);
+    var repere = svg('g', { 'pointer-events': 'none' });
+    s.appendChild(repere);
+    var ordre = pts.map(function (p, k) { return k; }).sort(function (a, b) { return pts[a].x - pts[b].x || pts[a].y - pts[b].y; });
+    var colT = colonneTitreNuage(t);
+    var nomDe = function (p) { return (colT ? texteCellule(tid, colT, p.i) : '') || 'Ligne'; };
+    var zoneI = svg('rect', { x: mG - 8, y: mH - 8, width: pw + 16, height: ph + 16, fill: 'transparent', 'class': 'gb-zone', tabindex: '0', role: 'group',
+        'aria-label': 'Nuage de points : ' + (t.titre || '') + ', ' + nombreSur(pts.length, 'point') + '. Flèches gauche et droite pour lire chaque point, Entrée pour voir sa ligne.' });
+    var courant = -1;
+    var montrer = function (k, ev) {
+        if (k < 0 || k >= ordre.length) {
+            return;
+        }
+        courant = k;
+        var p = pts[ordre[k]];
+        vider(repere);
+        repere.appendChild(svg('circle', { cx: x(p.x), cy: y(p.y), r: r + 3, fill: jeu.series[p.s].couleur, stroke: COULEUR_SURFACE, 'stroke-width': 2 }));
+        var lignes = [{ val: fx.plein(p.x), lib: libCol(tid, t.colX) }, { val: fy.plein(p.y), lib: libCol(tid, t.colY) }];
+        if (jeu.series.length > 1) {
+            lignes.push({ couleur: jeu.series[p.s].couleur, val: jeu.series[p.s].lib, lib: '' });
+        }
+        var ancre = { getBoundingClientRect: function () { var b = s.getBoundingClientRect(); var sc = b.width / largeur; return { left: b.left + x(p.x) * sc, top: b.top + y(p.y) * sc, width: 0 }; } };
+        montrerBulle(ancre, ev, nomDe(p), lignes, 'Cliquez pour voir sa ligne');
+        if (ev && ev.type === 'keydown') {
+            annoncer(nomDe(p) + ' : ' + lignes.map(function (l) { return (l.lib ? l.lib + ' ' : '') + l.val; }).join(', '));
+        }
+    };
+    var cacher = function () { vider(repere); cacherBulle(); };
+    var plusProche = function (ev) {
+        var b = s.getBoundingClientRect();
+        var sc = largeur / b.width;
+        var px = (ev.clientX - b.left) * sc, py = (ev.clientY - b.top) * sc;
+        var meilleur = -1, dmin = 14 * 14;
+        ordre.forEach(function (q, k) {
+            var dx = x(pts[q].x) - px, dy = y(pts[q].y) - py, d = dx * dx + dy * dy;
+            if (d <= dmin) {
+                dmin = d;
+                meilleur = k;
+            }
+        });
+        return meilleur;
+    };
+    zoneI.addEventListener('pointermove', function (ev) { var k = plusProche(ev); if (k < 0) {
+        cacher();
+    }
+    else {
+        montrer(k, ev);
+    } });
+    zoneI.addEventListener('pointerleave', cacher);
+    zoneI.addEventListener('blur', cacher);
+    zoneI.addEventListener('focus', function () { montrer(courant < 0 ? 0 : courant, { type: 'focus' }); });
+    zoneI.addEventListener('click', function (ev) { var k = plusProche(ev); if (k >= 0) {
+        cacher();
+        surClic(pts[ordre[k]]);
+    } });
+    zoneI.addEventListener('keydown', function (ev) {
+        var k = courant < 0 ? 0 : courant;
+        if (ev.key === 'ArrowRight') {
+            ev.preventDefault();
+            montrer(Math.min(ordre.length - 1, k + 1), ev);
+        }
+        else if (ev.key === 'ArrowLeft') {
+            ev.preventDefault();
+            montrer(Math.max(0, k - 1), ev);
+        }
+        else if (ev.key === 'Home') {
+            ev.preventDefault();
+            montrer(0, ev);
+        }
+        else if (ev.key === 'End') {
+            ev.preventDefault();
+            montrer(ordre.length - 1, ev);
+        }
+        else if (ev.key === 'Enter' || ev.key === ' ') {
+            ev.preventDefault();
+            cacher();
+            surClic(pts[ordre[k]]);
+        }
+    });
+    s.appendChild(zoneI);
+    zone.appendChild(s);
+    if (lgBas) {
+        zone.appendChild(lgBas);
+    }
 }
 function pourcent(r) {
     if (typeof r !== 'number' || !isFinite(r)) {
@@ -5994,7 +6393,7 @@ function sousTitreAuto(t) {
         return t.sousTitre;
     }
     var morceaux = [];
-    if (t.type === 'line') {
+    if (t.type === 'line' || t.type === 'area') {
         var p = PAS_TEMPS.filter(function (x) { return x.code === t.pas; })[0];
         if (p) {
             morceaux.push('Par ' + p.nom.toLowerCase() + (t.derniers ? ', ' + t.derniers + ' dernières périodes' : '') + (t.cumul ? ', en cumul' : ''));
@@ -6062,10 +6461,10 @@ function problemeTuile(t) {
         return 'Sa table de données n\'a pas pu être lue : votre accès est peut-être restreint.';
     }
     var manque = function (c) { return c && !infoColonne(t.table, c); };
-    if (['kpi', 'kpigrid', 'bar', 'line', 'donut', 'progress', 'radar', 'gauge', 'funnel', 'heatmap'].indexOf(t.type) !== -1 && t.mesure && !mesureValide(t.table, t.mesure) && !(t.type === 'radar' && t.radarMode === 'colonnes')) {
+    if (['kpi', 'kpigrid', 'bar', 'line', 'area', 'donut', 'treemap', 'progress', 'radar', 'gauge', 'funnel', 'heatmap'].indexOf(t.type) !== -1 && t.mesure && !mesureValide(t.table, t.mesure) && !(t.type === 'radar' && t.radarMode === 'colonnes')) {
         return 'Une colonne utilisée par le calcul n\'existe plus.';
     }
-    if (['kpigrid', 'bar', 'donut', 'progress', 'funnel'].indexOf(t.type) !== -1 && (!t.groupe || manque(t.groupe))) {
+    if (['kpigrid', 'bar', 'donut', 'treemap', 'progress', 'funnel'].indexOf(t.type) !== -1 && (!t.groupe || manque(t.groupe))) {
         return 'Choisissez la colonne de regroupement.';
     }
     if (t.type === 'radar' && t.radarMode !== 'colonnes' && (!t.groupe || manque(t.groupe))) {
@@ -6074,7 +6473,7 @@ function problemeTuile(t) {
     if (t.type === 'radar' && t.radarMode === 'colonnes' && (t.colonnes || []).filter(function (c) { return !!infoColonne(t.table, c); }).length < 3) {
         return 'Choisissez au moins 3 colonnes numériques pour les axes.';
     }
-    if ((t.type === 'line' || t.type === 'latest') && (!t.colDate || manque(t.colDate))) {
+    if ((t.type === 'line' || t.type === 'area' || t.type === 'latest') && (!t.colDate || manque(t.colDate))) {
         return 'Choisissez la colonne de date.';
     }
     if (t.type === 'gantt' && (!t.colDebut || manque(t.colDebut) || !estDate(infoColonne(t.table, t.colDebut)) || manque(t.colTitre) || manque(t.colFin) || manque(t.colCouleur) || manque(t.colGroupe))) {
@@ -6082,6 +6481,9 @@ function problemeTuile(t) {
     }
     if (t.type === 'gauge' && !(t.cible && t.cible.mode)) {
         return 'Choisissez l\'objectif : la jauge montre la valeur par rapport à lui.';
+    }
+    if (t.type === 'scatter' && [t.colX, t.colY].some(function (c) { return !c || manque(c) || !estNum(infoColonne(t.table, c)); })) {
+        return 'Choisissez les deux colonnes de nombres : une pour chaque axe.';
     }
     if (t.type === 'histogram' && (!t.colValeur || manque(t.colValeur) || !estNum(infoColonne(t.table, t.colValeur)))) {
         return 'Choisissez la colonne de nombres à répartir en tranches.';
@@ -6109,7 +6511,7 @@ function rendreTuile(t, o) {
     }
     var tete = creer('div', { classe: 'gb-tuile__tete' });
     var titres = creer('div', { classe: 'gb-tuile__titres' }, [creer('h3', { classe: 'gb-tuile__titre' + (o.exportPage ? ' fr-sr-only' : ''), id: 'tt-' + (o.prefixe || '') + t.id, texte: t.titre || (t.type === 'text' ? '' : 'Tuile sans titre') })]);
-    var nivT = t.type === 'line' && t.descente !== false && peutCroiser() ? niveauxDescente(t, o) : [];
+    var nivT = (t.type === 'line' || t.type === 'area') && t.descente !== false && peutCroiser() ? niveauxDescente(t, o) : [];
     var st = t.type === 'text' ? '' : sousTitreAuto(nivT.length ? Object.assign({}, t, { pas: nivT[nivT.length - 1].pas, derniers: 0 }) : t);
     if (st) {
         titres.appendChild(creer('p', { classe: 'gb-tuile__sous', texte: st }));
@@ -6533,8 +6935,12 @@ function rendreCorps(t, corps, o) {
         rendreProgression(t, corps);
         return;
     }
+    if (t.type === 'scatter') {
+        rendreNuage(t, corps);
+        return;
+    }
     var tSource = t;
-    var avecDescente = t.type === 'line' && t.descente !== false && !t._valeur && peutCroiser();
+    var avecDescente = (t.type === 'line' || t.type === 'area') && t.descente !== false && !t._valeur && peutCroiser();
     var niv = avecDescente ? niveauxDescente(t, o) : [];
     if (niv.length) {
         var dn = niv[niv.length - 1];
@@ -6565,7 +6971,7 @@ function rendreCorps(t, corps, o) {
         }
         if (peutCroiser() && !(t.type === 'radar' && t.radarMode === 'colonnes')) {
             var toutes = unionLignes(jeu.lignes.filter(function (ls, k) { return !jeu.series[k].n1; }).map(function (ls) { return ls[j] || []; }));
-            if (t.type === 'line') {
+            if (t.type === 'line' || t.type === 'area') {
                 croiser(tSource, [{ periode: true, col: t.colDate, de: cat.t, a: decalerPas(cat.t, jeu.pas, 1) }], libCol(t.table, t.colDate) + ' : ' + cat.lib, toutes);
                 return;
             }
@@ -6590,17 +6996,23 @@ function rendreCorps(t, corps, o) {
         else if (t.type === 'bar') {
             dessinerBarres(boite, jeu, t, w, clic);
         }
-        else if (t.type === 'line') {
+        else if (t.type === 'line' || t.type === 'area') {
             dessinerLignes(boite, jeu, t, w, clic);
         }
         else if (t.type === 'donut') {
             dessinerDonut(boite, jeu, t, w, clic, t.table);
+        }
+        else if (t.type === 'treemap') {
+            dessinerMosaique(boite, jeu, t, w, clic);
         }
         else if (t.type === 'radar') {
             dessinerRadar(boite, jeu, t, w, jeu.lignes ? clic : null);
         }
     };
     observerTaille(boite, dessiner);
+    if (jeu.hors) {
+        corps.appendChild(creer('p', { classe: 'w-mention fr-mt-1v fr-mb-0', texte: 'Les dates vont du ' + formaterDate(jeu.hors.de) + ' au ' + formaterDate(jeu.hors.a) + ' : seules les 1 000 dernières périodes sont montrées. Vérifiez ces dates ou choisissez un point par période plus longue.' }));
+    }
 }
 var PAS_DESCENTE = { year: 'quarter', quarter: 'month', month: 'day' };
 function nomPas(pas) { return minuscule((PAS_TEMPS.filter(function (p) { return p.code === pas; })[0] || { nom: pas }).nom); }
@@ -7362,6 +7774,66 @@ var PALETTES = [
     { code: 'nuances', nom: 'Nuances de bleu', couleurs: ['#000091', '#313178', '#6a6af4', '#2323ff', '#8585f6', '#1212ff', '#4b4bd5', '#9a9aff'] }
 ];
 function paletteDe(t) { return (PALETTES.filter(function (x) { return x.code === (t && t.palette); })[0] || PALETTES[0]).couleurs; }
+function rangCouleur(t, colId, cle) {
+    if (!t || !t.table || !colId || !etat.calc || cle === undefined || cle === null) {
+        return -1;
+    }
+    var col = infoColonne(t.table, colId);
+    if (!col) {
+        return -1;
+    }
+    if (!etat.donnees[t.table]) {
+        return -1;
+    }
+    etat.calc.rangs = etat.calc.rangs || {};
+    var n = nbLignes(t.table);
+    var k = t.table + '|' + colId + '|' + n;
+    var r = etat.calc.rangs[k];
+    if (!r) {
+        var tout = [];
+        for (var i = 0; i < n; i++) {
+            tout.push(i);
+        }
+        var cles = choixDe(col).slice();
+        grouperLignes(t.table, tout, colId).cles.forEach(function (c) { if (cles.indexOf(c) === -1) {
+            cles.push(c);
+        } });
+        cles.sort(comparateurNaturel(t.table, colId));
+        r = { nb: cles.length, pos: {} };
+        cles.forEach(function (c, p) { r.pos[String(c)] = p; });
+        etat.calc.rangs[k] = r;
+    }
+    if (r.nb > paletteDe(t).length) {
+        return -1;
+    }
+    return r.pos[String(cle)] === undefined ? -1 : r.pos[String(cle)];
+}
+function valeursDessinees(b, colId) {
+    var tout = valeursGroupe(b, colId);
+    try {
+        if (problemeTuile(b)) {
+            return tout;
+        }
+        var l = null;
+        if (b.type === 'donut' || b.type === 'treemap' || (b.type === 'bar' && !b.serie)) {
+            l = jeuCategories(b).cats;
+        }
+        else if (b.type === 'bar') {
+            l = jeuCategories(b).series;
+        }
+        else if (b.type === 'line' || b.type === 'area') {
+            l = jeuTemps(b).series.filter(function (x) { return !x.n1; });
+        }
+        else if (b.type === 'scatter') {
+            l = jeuNuage(b).series;
+        }
+        return l ? l.filter(function (x) { return !x.autre; }).map(function (x) { return { cle: x.cle, lib: x.lib }; }) : tout;
+    }
+    catch (e) {
+        logSecurite('INFO', 'Valeurs du graphique non calculées pour les couleurs', e);
+        return tout;
+    }
+}
 function couleurValeur(t, i, cle, autre, colId) {
     if (autre) {
         return COULEUR_AUTRE;
@@ -7376,8 +7848,9 @@ function couleurValeur(t, i, cle, autre, colId) {
             return st.fond;
         }
     }
+    var rg = colId ? rangCouleur(t, colId, cle) : -1;
     var pal = paletteDe(t);
-    return pal[i % pal.length];
+    return pal[(rg >= 0 ? rg : i) % pal.length];
 }
 function couleursCategories(t, jeu) {
     if (!t.couleurParValeur || jeu.series.length !== 1) {
@@ -7418,8 +7891,8 @@ function editeurPresentation(b, redessiner, maj, o) {
     o = o || {};
     var bloc = [];
     if (o.valeurs !== false) {
-        bloc.push(groupe('Écrire sur le graphique', champListe('eeVals', [{ valeur: 'valeurs', libelle: 'Les valeurs' }, { valeur: 'pct', libelle: 'Les pourcentages' }, { valeur: 'aucune', libelle: 'Rien' }],
-            b.sansValeurs ? 'aucune' : (b.etiquettes === 'pct' ? 'pct' : 'valeurs'), function (v) { b.sansValeurs = v === 'aucune'; b.etiquettes = v === 'pct' ? 'pct' : null; maj(); })));
+        bloc.push(groupe('Écrire sur le graphique', champListe('eeVals', [{ valeur: 'valeurs', libelle: 'Les valeurs' }].concat(o.pct === false ? [] : [{ valeur: 'pct', libelle: 'Les pourcentages' }]).concat([{ valeur: 'aucune', libelle: 'Rien' }]),
+            b.sansValeurs ? 'aucune' : (b.etiquettes === 'pct' && o.pct !== false ? 'pct' : 'valeurs'), function (v) { b.sansValeurs = v === 'aucune'; b.etiquettes = v === 'pct' ? 'pct' : null; maj(); })));
     }
     if (o.legende !== false) {
         bloc.push(groupe('Légende', champListe('eeLeg', [{ valeur: 'haut', libelle: 'Au-dessus du graphique' }, { valeur: 'bas', libelle: 'Sous le graphique' }, { valeur: 'gauche', libelle: 'À gauche du graphique' }, { valeur: 'droite', libelle: 'À droite du graphique' }, { valeur: 'masquee', libelle: 'Masquée' }], b.legende || 'haut', function (v) { b.legende = v === 'haut' ? null : v; maj(); }), 'Elle n\'apparaît qu\'avec plusieurs séries.'));
@@ -7624,7 +8097,7 @@ function jeuDeTuile(t) {
     if (t.type === 'histogram') {
         return jeuHistogramme(t);
     }
-    if (t.type === 'line') {
+    if (t.type === 'line' || t.type === 'area') {
         return jeuTemps(t);
     }
     if (t.type === 'radar' && t.radarMode === 'colonnes') {
@@ -8574,6 +9047,15 @@ function donneesTabulaires(t) {
         return { entetes: cols.map(function (c) { return libCol(tid, c); }), lignes: ids.map(function (i) { return cols.map(function (c) { return texteCellule(tid, c, i); }); }),
             brut: ids.map(function (i) { return cols.map(function (c) { var v = lecteur(tid, c)(i); var col = infoColonne(tid, c); return estDate(col) ? texteCellule(tid, c, i) : (Array.isArray(v) ? v.join(', ') : v); }); }) };
     }
+    if (t.type === 'scatter') {
+        var jn = jeuNuage(t);
+        var colTn = colonneTitreNuage(t);
+        var avecS = !!(t.serie && infoColonne(tid, t.serie));
+        var tete = function (p) { return [colTn ? texteCellule(tid, colTn, p.i) : ''].concat(avecS ? [jn.series[p.s].lib] : []); };
+        return { entetes: [colTn ? libCol(tid, colTn) : 'Ligne'].concat(avecS ? [libCol(tid, t.serie)] : []).concat([libCol(tid, t.colX), libCol(tid, t.colY)]), colsTexte: avecS ? 2 : 1,
+            lignes: jn.pts.map(function (p) { return tete(p).concat([jn.fmtX.plein(p.x), jn.fmtY.plein(p.y)]); }),
+            brut: jn.pts.map(function (p) { return tete(p).concat([p.x, p.y]); }) };
+    }
     if (t.type === 'funnel') {
         var je = jeuEntonnoir(t);
         var partsE = function (e, k) { var pr = k ? je.etapes[k - 1].v : null, d0 = je.etapes[0].v; return [k && pr ? (e.v || 0) / pr : null, k && d0 ? (e.v || 0) / d0 : null]; };
@@ -8584,15 +9066,17 @@ function donneesTabulaires(t) {
     var jeu = jeuDeTuile(t);
     var multi = jeu.series.length > 1;
     var avecN1 = jeu.series.some(function (x) { return x.n1; });
-    var ent = [t.type === 'line' ? 'Période' : t.type === 'histogram' ? 'Tranche de ' + minuscule(libCol(tid, t.colValeur)) : (t.type === 'radar' && t.radarMode === 'colonnes' ? 'Axe' : libCol(tid, t.groupe))].concat(jeu.series.map(function (s) { return multi ? s.lib : libelleMesure(tid, t.mesure || { agg: 'count' }); }));
+    var ent = [t.type === 'line' || t.type === 'area' ? 'Période' : t.type === 'histogram' ? 'Tranche de ' + minuscule(libCol(tid, t.colValeur)) : (t.type === 'radar' && t.radarMode === 'colonnes' ? 'Axe' : libCol(tid, t.groupe))].concat(jeu.series.map(function (s) { return multi ? s.lib : libelleMesure(tid, t.mesure || { agg: 'count' }); }));
     var additive = mesureAdditive(t.mesure);
     if (multi && additive && t.type !== 'radar' && !avecN1) {
         ent.push('Total');
     }
-    if (t.type === 'donut' && additive) {
+    if ((t.type === 'donut' || t.type === 'treemap') && additive) {
         ent.push('Part');
     }
-    var totalD = jeu.val[0] ? jeu.val[0].reduce(function (a, b) { return a + (b || 0); }, 0) : 0;
+    var parts = t.type === 'donut' || t.type === 'treemap';
+    var totalD = jeu.val[0] ? jeu.val[0].reduce(function (a, b) { return a + (parts ? Math.max(0, b || 0) : (b || 0)); }, 0) : 0;
+    var listeS = !!(t.serie && estListe(infoColonne(tid, t.serie))), accTot = 0;
     var lignesT = [], brut = [];
     jeu.cats.forEach(function (c, j) {
         var vs = jeu.series.map(function (s, i) { return jeu.val[i][j]; });
@@ -8600,12 +9084,19 @@ function donneesTabulaires(t) {
         var lb = [c.lib].concat(vs);
         if (multi && additive && t.type !== 'radar' && !avecN1) {
             var s = vs.reduce(function (a, b) { return a + (b || 0); }, 0);
+            if (listeS) {
+                s = mesurer(tid, unionLignes(jeu.lignes.map(function (ls) { return ls[j] || []; })), t.mesure || { agg: 'count' });
+                if (t.cumul && (t.type === 'line' || t.type === 'area')) {
+                    accTot += s || 0;
+                    s = accTot;
+                }
+            }
             l.push(jeu.fmt.plein(s));
             lb.push(s);
         }
-        if (t.type === 'donut' && additive) {
-            l.push(totalD ? pourcent((vs[0] || 0) / totalD) : '');
-            lb.push(totalD ? (vs[0] || 0) / totalD : null);
+        if ((t.type === 'donut' || t.type === 'treemap') && additive) {
+            l.push(totalD ? pourcent(Math.max(0, vs[0] || 0) / totalD) : '');
+            lb.push(totalD ? Math.max(0, vs[0] || 0) / totalD : null);
         }
         lignesT.push(l);
         brut.push(lb);
@@ -10462,6 +10953,28 @@ function nouvelleTuile(type, tid) {
         t.pas = date ? pasConseille(tid, date) : 'month';
         t.titre = nomTable(tid) + ' au fil du temps';
     }
+    if (type === 'area') {
+        var couche = meilleureCategorie(tid, 2, 6);
+        t.colDate = date;
+        t.pas = date ? pasConseille(tid, date) : 'month';
+        t.serie = couche || null;
+        t.titre = nomTable(tid) + ' au fil du temps' + (couche ? ', par ' + minuscule(libCol(tid, couche)) : '');
+    }
+    if (type === 'treemap') {
+        t.groupe = cat;
+        t.tri = 'valeur';
+        t.max = 8;
+        t.titre = nomTable(tid) + ' par ' + minuscule(libCol(tid, cat));
+    }
+    if (type === 'scatter') {
+        var nums = cols.filter(estNum).map(function (c) { return c.colId; });
+        t.colX = nums[0] || null;
+        t.colY = nums[1] || null;
+        t.colTitre = colonneTitre(tid);
+        t.serie = meilleureCategorie(tid, 2, 8) || null;
+        t.mesure = null;
+        t.titre = t.colX && t.colY ? libCol(tid, t.colY) + ' selon ' + minuscule(libCol(tid, t.colX)) : nomTable(tid) + ' : deux mesures';
+    }
     if (type === 'table') {
         t.tableMode = 'top';
         t.colonnes = cols.slice(0, 4).map(function (c) { return c.colId; });
@@ -10528,7 +11041,7 @@ function nouvelleTuile(type, tid) {
         t.taille = 'XL';
         t.mesure = null;
     }
-    if (num && ['bar', 'kpigrid', 'progress', 'donut'].indexOf(type) !== -1 && estMontant(infoColonne(tid, num))) {
+    if (num && ['bar', 'kpigrid', 'progress', 'donut', 'treemap'].indexOf(type) !== -1 && estMontant(infoColonne(tid, num))) {
         t.mesure = { agg: 'sum', col: num };
     }
     return t;
@@ -10867,7 +11380,7 @@ function construireFormulaire(form, b, redessiner, majApercu, o) {
             var tmp = creer('div', {});
             ({ kpi: formulaireKPI, kpigrid: formulaireGrille, bar: formulaireBarres, line: formulaireLigne, donut: formulaireDonut, radar: formulaireRadar,
                 table: formulaireTable, progress: formulaireProgression, latest: formulaireDernieres, gauge: formulaireJauge, histogram: formulaireHistogramme,
-                funnel: formulaireEntonnoir, heatmap: formulaireCroise, gantt: formulaireGantt }[b.type] || function () { })(tmp, b, redessiner, maj);
+                funnel: formulaireEntonnoir, heatmap: formulaireCroise, gantt: formulaireGantt, area: formulaireAire, treemap: formulaireMosaique, scatter: formulaireNuage }[b.type] || function () { })(tmp, b, redessiner, maj);
             Array.prototype.slice.call(tmp.childNodes).forEach(function (n) {
                 var h = n.classList && n.classList.contains('gb-section') ? n.querySelector('.gb-section__titre') : null;
                 var cle = (h && SECTION_VERS_GROUPE[h.textContent]) || 'decoupage';
@@ -11180,7 +11693,7 @@ function formulaireBarres(form, b, redessiner, maj) {
         split.push(groupe('Barres découpées', champListe('eEmpile', [{ valeur: 'empile', libelle: 'Empilées' }, { valeur: 'groupe', libelle: 'Côte à côte' }], b.empile ? 'empile' : 'groupe', function (v) { b.empile = v === 'empile'; maj(); })));
     }
     form.appendChild(section('Deuxième colonne', split));
-    form.appendChild(section('Couleurs', editeurCouleurs(b, redessiner, maj, { choix: true, parValeur: !b.serie, colId: b.serie || b.groupe, toujours: !!b.serie, valeurs: function () { return valeursGroupe(b, b.serie || b.groupe); } })));
+    form.appendChild(section('Couleurs', editeurCouleurs(b, redessiner, maj, { choix: true, parValeur: !b.serie, colId: b.serie || b.groupe, toujours: !!b.serie, valeurs: function () { return valeursDessinees(b, b.serie || b.groupe); } })));
     form.appendChild(section('Valeurs et légende', editeurPresentation(b, redessiner, maj)));
     var colG = b.groupe ? infoColonne(b.table, b.groupe) : null;
     if (colG && genreCol(colG) === 'choice') {
@@ -11203,12 +11716,40 @@ function formulaireLigne(form, b, redessiner, maj) {
         caseOption('eDescente', 'Détail au clic', b.descente !== false, function (on) { b.descente = on; maj(); }, 'Un clic sur une année montre ses trimestres, puis ses mois, puis ses jours.')
     ])));
     form.appendChild(section('Plusieurs courbes', [choixGroupe('eSerie', 'Une courbe par', b, 'serie', redessiner, maj, 'Jusqu\'à 6 courbes.', true)]));
-    form.appendChild(section('Couleurs', editeurCouleurs(b, redessiner, maj, { choix: !!b.serie, colId: b.serie, toujours: true, valeurs: function () { return b.serie ? valeursGroupe(b, b.serie) : [{ cle: '', lib: 'Courbe' }]; } })));
-    form.appendChild(section('Valeurs et légende', editeurPresentation(b, redessiner, maj)));
+    form.appendChild(section('Couleurs', editeurCouleurs(b, redessiner, maj, { choix: !!b.serie, colId: b.serie, toujours: true, valeurs: function () { return b.serie ? valeursDessinees(b, b.serie) : [{ cle: '', lib: 'Courbe' }]; } })));
+    form.appendChild(section('Valeurs et légende', editeurPresentation(b, redessiner, maj, { pct: false })));
     form.appendChild(sectionCopies(b, redessiner, maj));
 }
+function formulaireAire(form, b, redessiner, maj) {
+    var dates = optionsColonnes(b.table, estDate);
+    form.appendChild(section('Temps', [rangee([groupe('Colonne de date', dates.length ? champListe('eDate', dates, b.colDate, function (v) { b.colDate = v; maj(); }) : creer('p', { classe: 'w-mention', id: 'eDate', texte: 'Cette table de données n\'a pas de colonne de date.' })),
+            groupe('Un point par', champListe('ePas', PAS_TEMPS.map(function (p) { return { valeur: p.code, libelle: p.nom }; }), b.pas || 'month', function (v) { b.pas = v; maj(); }))]),
+        choixNombre('eDerniers', 'Afficher seulement les dernières', b, 'derniers', 0, 0, 400, maj, 'périodes, jusqu\'à la période en cours (0 = toutes)')]));
+    form.appendChild(section('Valeurs', editeurMesure(b, redessiner, maj).concat([
+        caseOption('eCumul', 'Cumulé (total progressif)', !!b.cumul, function (on) { b.cumul = on; maj(); }, 'Pour les nombres de lignes et les sommes.'),
+        caseOption('eDescente', 'Détail au clic', b.descente !== false, function (on) { b.descente = on; maj(); }, 'Un clic sur une année montre ses trimestres, puis ses mois, puis ses jours.')
+    ])));
+    form.appendChild(section('Plusieurs couches', [choixGroupe('eSerie', 'Une couche par', b, 'serie', redessiner, maj, 'Jusqu\'à 6 couches. Les nombres de lignes et les sommes s\'empilent quand aucune valeur n\'est négative.', true)]));
+    form.appendChild(section('Couleurs', editeurCouleurs(b, redessiner, maj, { choix: !!b.serie, colId: b.serie, toujours: true, valeurs: function () { return b.serie ? valeursDessinees(b, b.serie) : [{ cle: '', lib: 'Aire' }]; } })));
+    form.appendChild(section('Valeurs et légende', editeurPresentation(b, redessiner, maj, { pct: false })));
+}
+function formulaireMosaique(form, b, redessiner, maj) {
+    form.appendChild(section('Parts', [choixGroupe('eGroupe', 'Une case par', b, 'groupe', redessiner, maj)].concat(editeurMesure(b, redessiner, maj, { codes: ['count', 'sum', 'sumProduct', 'distinct'] }))
+        .concat([choixNombre('eMax', 'Au plus', b, 'max', 8, 2, 16, maj, 'cases, puis « Autres ».')])));
+    form.appendChild(section('Couleurs', editeurCouleurs(b, redessiner, maj, { choix: true, colId: b.groupe, toujours: true, valeurs: function () { return valeursDessinees(b, b.groupe); } })));
+    form.appendChild(section('Affichage', editeurPresentation(b, redessiner, maj, { legende: false })));
+}
+function formulaireNuage(form, b, redessiner, maj) {
+    var nums = optionsColonnes(b.table, estNum);
+    var choixNum = function (id, cle) { return nums.length ? champListe(id, nums, b[cle], function (v) { b[cle] = v; maj(); }) : creer('p', { classe: 'w-mention', id: id, texte: 'Cette table de données n\'a pas de colonne de nombres.' }); };
+    form.appendChild(section('Valeurs', [rangee([groupe('Axe horizontal', choixNum('eNuageX', 'colX')), groupe('Axe vertical', choixNum('eNuageY', 'colY'))]),
+        groupe('Nom de chaque point', champListe('eNuageNom', optionsColonnes(b.table), colonneTitreNuage(b), function (v) { b.colTitre = v; maj(); }))]));
+    form.appendChild(section('Plusieurs couleurs', [choixGroupe('eSerie', 'Une couleur par', b, 'serie', redessiner, maj, 'Jusqu\'à 8 couleurs.', true)]));
+    form.appendChild(section('Couleurs', editeurCouleurs(b, redessiner, maj, { choix: !!b.serie, colId: b.serie, toujours: true, valeurs: function () { return b.serie ? valeursDessinees(b, b.serie) : [{ cle: '', lib: 'Points' }]; } })));
+    form.appendChild(section('Valeurs et légende', editeurPresentation(b, redessiner, maj, { valeurs: false })));
+}
 function formulaireJauge(form, b, redessiner, maj) {
-    form.appendChild(section('Ce qui est compté', editeurMesure(b, redessiner, maj, { codes: ['count', 'sum', 'avg', 'min', 'max', 'distinct', 'sumProduct'] })));
+    form.appendChild(section('Ce qui est compté', editeurMesure(b, redessiner, maj, { codes: ['count', 'sum', 'avg', 'median', 'min', 'max', 'distinct', 'sumProduct'] })));
     form.appendChild(section('Objectif', editeurCible(b, ['fixe', 'somme'], redessiner, maj).concat([
         caseOption('eBas', 'Plus bas, c\'est mieux', !!b.plusBas, function (on) { b.plusBas = on; redessiner('eBas'); }, 'Par exemple les coûts ou les retards.')])));
     form.appendChild(section('Couleur', editeurSeuils(b, redessiner, maj)));
@@ -11230,7 +11771,7 @@ function formulaireDonut(form, b, redessiner, maj) {
     form.appendChild(section('Parts', [choixGroupe('eGroupe', 'Une part par', b, 'groupe', redessiner, maj)].concat(editeurMesure(b, redessiner, maj, { codes: ['count', 'sum', 'sumProduct', 'distinct'] }))
         .concat([choixNombre('eMax', 'Au plus', b, 'max', 6, 2, 8, maj, 'parts, puis « Autres ». Un anneau se lit mieux avec 6 parts ou moins.'),
             groupe('Forme', champListe('eForme', [{ valeur: 'anneau', libelle: 'Anneau' }, { valeur: 'plein', libelle: 'Camembert' }], b.plein ? 'plein' : 'anneau', function (v) { b.plein = v === 'plein'; maj(); }))])));
-    form.appendChild(section('Couleurs', editeurCouleurs(b, redessiner, maj, { choix: true, colId: b.groupe, toujours: true, valeurs: function () { return valeursGroupe(b, b.groupe); } })));
+    form.appendChild(section('Couleurs', editeurCouleurs(b, redessiner, maj, { choix: true, colId: b.groupe, toujours: true, valeurs: function () { return valeursDessinees(b, b.groupe); } })));
     form.appendChild(sectionCopies(b, redessiner, maj));
 }
 function formulaireRadar(form, b, redessiner, maj) {
@@ -11251,7 +11792,7 @@ function formulaireRadar(form, b, redessiner, maj) {
             groupe('Calcul', champListe('eRAgg', [{ valeur: 'avg', libelle: 'Moyenne' }, { valeur: 'sum', libelle: 'Somme' }, { valeur: 'max', libelle: 'Plus grande valeur' }, { valeur: 'min', libelle: 'Plus petite valeur' }], (b.mesure && b.mesure.agg) || 'avg', function (v) { b.mesure = { agg: v }; maj(); }), 'Tous les axes ont la même échelle : choisissez des colonnes mesurées de la même façon (notes, évaluations).')]));
     }
     else {
-        form.appendChild(section('Valeurs', [choixGroupe('eGroupe', 'Colonne des axes', b, 'groupe', redessiner, maj, 'De 3 à 12 valeurs, c\'est l\'idéal.')].concat(editeurMesure(b, redessiner, maj, { codes: ['count', 'sum', 'avg', 'sumProduct', 'distinct', 'min', 'max'] }))));
+        form.appendChild(section('Valeurs', [choixGroupe('eGroupe', 'Colonne des axes', b, 'groupe', redessiner, maj, 'De 3 à 12 valeurs, c\'est l\'idéal.')].concat(editeurMesure(b, redessiner, maj, { codes: ['count', 'sum', 'avg', 'median', 'sumProduct', 'distinct', 'min', 'max'] }))));
     }
     form.appendChild(section('Profils à comparer', [choixGroupe('eSerie', 'Une forme par', b, 'serie', redessiner, maj, 'Jusqu\'à 3 formes (les 3 valeurs qui ont le plus de lignes).', true)]));
 }
@@ -12052,6 +12593,7 @@ var MODELES = [
                                 colonnes: ['OBJET', 'DEMANDEUR', 'STATUT', 'RECUE_LE'], triCol: 'RECUE_LE', triSens: 'asc', max: 5 }] },
                     { type: 'bar', titre: 'Demandes par statut', table: D, taille: 'L', groupe: 'STATUT', serie: 'NATURE', empile: true, mesure: { agg: 'count' }, tri: 'naturel', filtres: [] },
                     { type: 'line', titre: 'Demandes reçues par mois', table: D, taille: 'L', colDate: 'RECUE_LE', pas: 'month', derniers: 12, mesure: { agg: 'count' }, aire: true, filtres: [] },
+                    { type: 'area', titre: 'Demandes reçues par mois et par nature', table: D, taille: 'L', colDate: 'RECUE_LE', pas: 'month', derniers: 12, serie: 'NATURE', mesure: { agg: 'count' }, filtres: [] },
                     { type: 'donut', titre: 'Demandes par canal', table: D, taille: 'L', groupe: 'CANAL', mesure: { agg: 'count' }, tri: 'valeur', max: 6, filtres: [] },
                     { type: 'table', titre: 'Demandes en cours les plus anciennes', table: D, taille: 'L', tableMode: 'top', colonnes: ['OBJET', 'DEMANDEUR', 'STATUT', 'RECUE_LE'], triCol: 'RECUE_LE', triSens: 'asc', max: 5, filtres: [{ col: 'STATUT', op: 'is', val: enCours }] }
                 ] };
@@ -12149,6 +12691,7 @@ var MODELES = [
                     { type: 'donut', titre: 'Projets par météo', table: P, taille: 'M', groupe: 'METEO', tri: 'naturel', mesure: { agg: 'count' }, max: 6, filtres: [] },
                     { type: 'progress', titre: 'Budget consommé par direction', table: P, taille: 'M', groupe: 'DIRECTION', mesure: { agg: 'sum', col: 'CONSOMME' }, cible: { mode: 'colonne', col: 'BUDGET' }, depassement: 'mauvais', tri: 'valeur', filtres: [] },
                     { type: 'bar', titre: 'Projets par statut', table: P, taille: 'M', groupe: 'STATUT', serie: 'METEO', empile: true, tri: 'naturel', mesure: { agg: 'count' }, filtres: [] },
+                    { type: 'scatter', titre: 'Budget et consommé de chaque projet', table: P, taille: 'L', colX: 'BUDGET', colY: 'CONSOMME', colTitre: 'PROJET', serie: 'METEO', palette: 'choix', mesure: null, filtres: [] },
                     { type: 'table', titre: 'Projets en retard', table: P, taille: 'XL', tableMode: 'top', colonnes: ['PROJET', 'DIRECTION', 'METEO', 'STATUT', 'ECHEANCE', 'CONSOMME'], triCol: 'ECHEANCE', triSens: 'asc', max: 10,
                         filtres: [{ col: 'ECHEANCE', op: 'past' }, { col: 'STATUT', op: 'not', val: ['Terminé'] }] }
                 ] };
@@ -12265,6 +12808,7 @@ var MODELES = [
                     { type: 'progress', titre: 'Dépensé et budget par nature', table: E, taille: 'L', groupe: 'NATURE', mesure: { agg: 'sum', col: 'MONTANT' }, cible: { mode: 'table', table: B, cle: 'NATURE', col: 'BUDGET_ANNUEL' }, depassement: 'mauvais', tri: 'naturel', filtres: [] },
                     { type: 'line', titre: 'Dépenses par mois', table: E, taille: 'L', colDate: 'DATE_DEPENSE', pas: 'month', mesure: { agg: 'sum', col: 'MONTANT' }, aire: true, filtres: [] },
                     { type: 'bar', titre: 'Dépenses par service', table: E, taille: 'L', groupe: 'SERVICE', serie: 'NATURE', empile: true, tri: 'valeur', mesure: { agg: 'sum', col: 'MONTANT' }, filtres: [] },
+                    { type: 'treemap', titre: 'Dépenses par nature', table: E, taille: 'L', groupe: 'NATURE', tri: 'valeur', max: 8, mesure: { agg: 'sum', col: 'MONTANT' }, filtres: [] },
                     { type: 'latest', titre: 'Dernières dépenses', table: E, taille: 'L', colDate: 'DATE_DEPENSE', colonnes: ['LIBELLE', 'NATURE', 'MONTANT', 'VALIDEE'], max: 6, filtres: [] }
                 ] };
         } },
@@ -12840,7 +13384,7 @@ function raisonNom(b) {
     return doublon ? 'Un autre tableau de bord de ce document porte déjà ce nom.' : null;
 }
 var RANGS_DEPART = [{ cle: 'kpi', glyphe: 'kpi', titre: 'Un chiffre', types: ['kpi', 'gauge', 'kpigrid', 'progress'], max: 4 },
-    { cle: 'bar', glyphe: 'bar', titre: 'Un graphique', types: ['bar', 'line', 'donut', 'funnel', 'histogram', 'radar'], max: 4 },
+    { cle: 'bar', glyphe: 'bar', titre: 'Un graphique', types: ['bar', 'line', 'area', 'donut', 'treemap', 'scatter', 'radar', 'histogram', 'funnel'], max: 4 },
     { cle: 'croise', glyphe: 'croise', titre: 'Un tableau', types: ['croise', 'table', 'latest', 'heatmap'], max: 3 },
     { cle: 'gantt', glyphe: 'gantt', titre: 'Un planning', types: ['gantt'], max: 2 },
     { cle: 'alertes', glyphe: 'alertes', titre: 'Des points d\'attention', types: ['alertes'], max: 2 }];
@@ -12960,9 +13504,9 @@ function listeMesVz(objets, ouvrir) {
 }
 function encartFichierVz() {
     return creer('div', { classe: 'w-acc__encart' }, [
-        creer('p', { texte: 'Ce widget ne lit pas les fichiers (Excel, CSV…). Importez d\'abord votre fichier dans ce document avec l\'import de Grist : il crée une table avec vos données.' }),
-        creer('p', {}, [creer('a', { classe: 'fr-link', id: 'dLienImport', texte: 'Comment importer un fichier dans Grist', attrs: { href: 'https://support.getgrist.com/fr/imports/', target: '_blank', rel: 'noopener', title: 'Comment importer un fichier dans Grist - nouvelle fenêtre' } })]),
-        creer('p', { texte: 'Revenez ensuite ici et choisissez « Mes données sont dans ce document » : votre nouvelle table y apparaît.' })]);
+        creer('p', { texte: 'Ce widget ne lit pas les fichiers (Excel, CSV…). Importez d\'abord votre fichier dans ce document : l\'import crée une table de données avec vos lignes.' }),
+        creer('p', {}, [creer('a', { classe: 'fr-link', id: 'dLienImport', texte: 'Comment importer un fichier dans un document', attrs: { href: 'https://support.getgrist.com/fr/imports/', target: '_blank', rel: 'noopener', title: 'Comment importer un fichier dans un document - nouvelle fenêtre' } })]),
+        creer('p', { texte: 'Revenez ensuite ici : votre nouvelle table de données apparaît dans les suggestions de chaque rubrique de « Créer ».' })]);
 }
 function carteZero(id, titre, texte, action, desactive, reserve) {
     if (reserve && reserve.bloque) {
@@ -13790,6 +14334,9 @@ var GLYPHES = {
         ['rect', { x: 3, y: 9, width: 10, height: 6 }], ['rect', { x: 24, y: 9, width: 12, height: 6 }], ['rect', { x: 45, y: 9, width: 8, height: 6 }]],
     bar: [['rect', { x: 2, y: 16, width: 8, height: 12 }], ['rect', { x: 14, y: 6, width: 8, height: 22 }], ['rect', { x: 26, y: 18, width: 8, height: 10 }], ['rect', { x: 38, y: 2, width: 8, height: 26 }], ['rect', { x: 50, y: 11, width: 8, height: 17 }]],
     line: [['polyline', { points: '0,24 12,17 24,20 36,9 48,13 60,3', fill: 'none', 'stroke-width': 2.5 }], ['line', { x1: 0, y1: 28.5, x2: 60, y2: 28.5, 'stroke-width': 1, o: .35 }]],
+    area: [['path', { d: 'M0,30 L0,18 L12,13 L24,16 L36,7 L48,10 L60,4 L60,30 Z', o: .35 }], ['path', { d: 'M0,30 L0,24 L12,21 L24,23 L36,17 L48,19 L60,15 L60,30 Z' }]],
+    treemap: [['rect', { x: 0, y: 1, width: 30, height: 28 }], ['rect', { x: 32, y: 1, width: 28, height: 15, o: .65 }], ['rect', { x: 32, y: 18, width: 13, height: 11, o: .45 }], ['rect', { x: 47, y: 18, width: 13, height: 11, o: .3 }]],
+    scatter: [['circle', { cx: 6, cy: 24, r: 2.5 }], ['circle', { cx: 14, cy: 20, r: 2.5 }], ['circle', { cx: 21, cy: 22, r: 2.5, o: .6 }], ['circle', { cx: 29, cy: 14, r: 2.5 }], ['circle', { cx: 37, cy: 16, r: 2.5, o: .6 }], ['circle', { cx: 45, cy: 8, r: 2.5 }], ['circle', { cx: 54, cy: 6, r: 2.5 }], ['line', { x1: 0, y1: 28.5, x2: 60, y2: 28.5, 'stroke-width': 1, o: .35 }]],
     donut: [['circle', { cx: 30, cy: 15, r: 11, fill: 'none', 'stroke-width': 7, o: .25 }], ['circle', { cx: 30, cy: 15, r: 11, fill: 'none', 'stroke-width': 7, 'stroke-dasharray': '38 100', transform: 'rotate(-90 30 15)' }]],
     radar: [['polygon', { points: '30,2 53,13 44,28 16,28 7,13', o: .18 }], ['polygon', { points: '30,8 46,14 39,24 21,23 14,14', o: .75 }]],
     table: [['rect', { x: 0, y: 2, width: 60, height: 5 }], ['rect', { x: 0, y: 10, width: 36, height: 3, o: .4 }], ['rect', { x: 44, y: 10, width: 16, height: 3, o: .4 }],
@@ -14137,6 +14684,7 @@ var AIDE = {
         'Tenir plusieurs tableaux de bord dans le même document, chacun dans son onglet.',
         'Filtrer toutes les tuiles à la fois depuis le volet de gauche : période et filtres de choix.',
         'Cliquer sur une barre, une part ou un point pour voir les lignes concernées.',
+        'Calculer un nombre de lignes, une somme, une moyenne, une médiane (la valeur du milieu, que quelques valeurs très grandes ne faussent pas), un minimum, un maximum ou une durée.',
         'Suivre des points d\'attention : des règles sur une ou plusieurs tables de données, avec un compteur vert, orange ou rouge et les lignes qui demandent une action.',
         'Ouvrir « Voir les données » d\'une tuile, ou l\'exporter en CSV.',
         'Ajouter, modifier, redimensionner et réordonner les tuiles avec « Modifier le tableau de bord ».',
@@ -14152,11 +14700,11 @@ var AIDE = {
         'Point de départ': { titre: 'l\'accueil : vos éléments, les suggestions et les modèles.', points: [
                 'À gauche, « Créer » : un graphique, des points d\'attention, un chiffre, un tableau croisé, un planning ou un tableau de bord. Chaque rubrique montre vos éléments, des suggestions tirées de vos tables de données et des modèles.',
                 '« Utiliser cette suggestion » ou « Utiliser ce modèle » crée l\'élément et ouvre aussitôt son paramétrage, l\'aperçu au centre et les étapes à droite. Un modèle crée ses tables de données, vides, après votre confirmation.',
-                '« Les tableaux de bord » liste tout ce que vous avez créé, avec son état ; « Modifier » l\'ouvre. Vos données sont dans un fichier ? Importez-le d\'abord dans le document avec l\'import de Grist.'
+                '« Les tableaux de bord » liste tout ce que vous avez créé, avec son état ; « Modifier » l\'ouvre. Vos données sont dans un fichier ? Importez-le d\'abord dans le document : il devient une table de données.'
             ] },
         'Les tuiles': { titre: 'les indicateurs, les graphiques et les points d\'attention.', points: [
                 '« Ajouter une tuile » : chiffre, jauge, grille d\'indicateurs, graphique, tableau, tableau croisé, carte de chaleur, progression, planning, dernières lignes, points d\'attention ou texte.',
-                'Un graphique a son étape « Format du graphique » : barres, courbe, anneau, radar, histogramme ou entonnoir. Pour une autre sorte de tuile, « Changer », sous les étapes.',
+                'Un graphique a son étape « Format du graphique » : barres, courbe, aire, anneau, mosaïque, nuage de points, radar, histogramme ou entonnoir. Pour une autre sorte de tuile, « Changer », sous les étapes.',
                 'Points d\'attention : étape « Les règles ». Chaque règle a son nom, sa table de données, ses filtres, ses seuils orange et rouge et les colonnes montrées. Une tuile peut suivre plusieurs tables de données.',
                 'Chaque tuile se modifie, se duplique, change de taille ou de place (glisser la poignée, ou Placer avant / Placer après).',
                 'Les tuiles sont dessinées avec vos données : ce que vous voyez est ce que verront les utilisateurs.',
@@ -14186,7 +14734,7 @@ var AIDE = {
     questions: [
         { q: 'Comment inviter les utilisateurs ?', r: 'Bouton « Partager », en haut à droite du document, puis « Gérer les utilisateurs » : un courriel et un rôle par personne, puis « Confirmer ». L\'accès public doit rester désactivé. Le détail est dans l\'étape « Les droits » des paramétrages.' },
         { q: 'Quels droits donner ?', r: 'Propriétaire pour les administrateurs, Éditeur pour les personnes qui saisissent, Lecteur pour celles qui consultent. Un rôle seul ne suffit pas : posez ensuite les règles d\'accès décrites dans l\'étape « Les droits » des paramétrages, cliquez sur « Enregistrer », puis vérifiez avec « Voir en tant que ».' },
-        { q: 'Qui est « Admin » ?', r: 'Toute personne qui a le droit de créer des pages, des tables, des colonnes et des lignes : les propriétaires du document, mais aussi les éditeurs qui ont ces droits. Sur la page où le widget est installé, l\'étiquette « Admin » s\'affiche en haut et donne accès au paramétrage. Seule différence : inviter une nouvelle personne dans la fenêtre « Partager » de Grist reste réservé aux propriétaires.' },
+        { q: 'Qui est « Admin » ?', r: 'Toute personne qui a le droit de créer des pages, des tables, des colonnes et des lignes : les propriétaires du document, mais aussi les éditeurs qui ont ces droits. Sur la page où le widget est installé, l\'étiquette « Admin » s\'affiche en haut et donne accès au paramétrage. Seule différence : inviter une nouvelle personne dans la fenêtre « Partager » du document reste réservé aux propriétaires.' },
         { q: 'Qui peut paramétrer un tableau de bord ?', r: 'Toute personne qui peut modifier le document, tant que les règles d\'accès ne le réservent pas aux propriétaires. La marche à suivre est dans l\'étape « Les droits » des paramétrages.' },
         { q: 'Un tableau de bord modifie-t-il mes tables de données ?', r: 'Non. Il lit vos lignes et calcule chaque chiffre lui-même. Seuls ses réglages sont enregistrés, dans une table de données technique du document.' },
         { q: 'Pourquoi une tuile indique-t-elle qu\'elle n\'est pas filtrée ?', r: 'Sa table de données n\'a pas la colonne du filtre. Les filtres du volet ne s\'appliquent qu\'aux tuiles dont la table de données a une colonne de même identifiant.' },
