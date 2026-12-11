@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitBureaux
-  Version : 1.0.13 - 03/12/2026
+  Version : 1.0.14 - 11/12/2026
   Description : réservation de postes de travail par demi-journée, présence et prêt des postes attitrés.
 -->
 <head>
@@ -353,6 +353,7 @@
     .s-depart__titre { margin: 0; font-size: 1rem; }
     .s-depart__points { margin: 0; padding-left: 1.25rem; }
     .s-depart__bouton { margin-top: .5rem; font-size: 1rem; padding: .75rem 1.5rem; }
+    .w-reserve { display: flex; align-items: flex-start; gap: .25rem; margin: .25rem 0 0; font-size: .75rem; color: var(--text-default-warning); }
     .s-depart__carte > .fr-btn { align-self: flex-end; }
     .wb-disposition { gap: 0; align-items: stretch; }
     .w-contenu:has(.wb-disposition) { padding: 0; overflow: hidden; display: flex; }
@@ -723,7 +724,7 @@ async function nettoyerEmailsDocument(tablesEnPlus) {
         etat.nettoyageEmailsEnCours = false;
     }
 }
-var VERSION_WIDGET = '1.0.13';
+var VERSION_WIDGET = '1.0.14';
 var HOMOLOGUE = false;
 var NOM_WIDGET = 'WuitBureaux';
 var ID_CENTRALE = 'BIBLIOTHEQUE_CENTRALE';
@@ -2020,6 +2021,70 @@ function estRefusDroits(e) {
     var m = String((e && (e.message || e)) || '');
     return /blocked by|access rules|acl_deny|permission|not allowed|insufficient|read.?only|viewer|refus|droits/i.test(m);
 }
+function estRefusGeneral(e) {
+    var m = String((e && (e.message || e)) || '');
+    return /no write access|read.?only|viewer|cannot edit|non accord/i.test(m);
+}
+var ACTIONS_STRUCTURE = ['AddTable', 'AddEmptyTable', 'RemoveTable', 'RenameTable', 'AddColumn', 'AddVisibleColumn', 'ModifyColumn', 'RemoveColumn', 'RenameColumn', 'CreateViewSection', 'SetDisplayFormula'];
+function estActionStructure(a) {
+    return Array.isArray(a) && (ACTIONS_STRUCTURE.indexOf(a[0]) !== -1 || (typeof a[1] === 'string' && a[1].indexOf('_grist_') === 0));
+}
+function estRefusStructure(e, actions) {
+    if (!estRefusDroits(e) || estRefusGeneral(e) || !Array.isArray(actions) || !actions.some(estActionStructure)) {
+        return false;
+    }
+    return actions.every(estActionStructure) || /structure|schema/i.test(String((e && (e.message || e)) || ''));
+}
+function texteRefus(e, texteDroits, texteAutre, structure) {
+    if (!estRefusDroits(e) && !estRefusGeneral(e)) {
+        return texteAutre;
+    }
+    return structure && e && e.refusStructure && !estRefusGeneral(e) ? texteDroits + ' Demandez à un propriétaire du document.' : texteDroits;
+}
+function reserveProprio(texte) {
+    return { texte: 'Réservé aux propriétaires : ' + texte, bloque: !!etat.refusStructure };
+}
+function mentionReserve(id, reserve, balise) {
+    return creer(balise || 'p', { classe: 'w-reserve', id: id }, [creer('span', { classe: 'fr-icon-lock-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), creer('span', { texte: reserve.texte })]);
+}
+function appliquerReserve(b, reserve, id) {
+    if (!reserve) {
+        return b;
+    }
+    if (id) {
+        b.setAttribute('aria-describedby', id);
+    }
+    if (reserve.bloque) {
+        b.disabled = true;
+    }
+    return b;
+}
+var _actionEnCours = false;
+function verrouiller(fn, args) {
+    if (_actionEnCours) {
+        return Promise.resolve();
+    }
+    _actionEnCours = true;
+    return Promise.resolve().then(function () { return fn.apply(null, args); }).finally(function () { _actionEnCours = false; });
+}
+function griserReserves() {
+    var actif = document.activeElement;
+    var refuge = null;
+    document.querySelectorAll('.w-reserve').forEach(function (n) {
+        if (n.id) {
+            document.querySelectorAll('[aria-describedby="' + n.id + '"]').forEach(function (b) {
+                if (b === actif) {
+                    refuge = n;
+                }
+                b.disabled = true;
+            });
+        }
+    });
+    if (refuge) {
+        refuge.setAttribute('tabindex', '-1');
+        refuge.focus();
+    }
+}
 async function chargerMeta() {
     etat.metaLueA = Date.now();
     if (!_docInfoLu) {
@@ -2637,8 +2702,13 @@ async function agir(actions) {
         return await gristAvecTimeout(grist.docApi.applyUserActions(actions), DELAI_API_MS);
     }
     catch (e) {
-        if (estRefusDroits(e)) {
+        if (estRefusDroits(e) || estRefusGeneral(e)) {
             logSecurite('INFO', 'Écriture refusée par les règles d\'accès du document', e);
+        }
+        if (e && typeof e === 'object' && estRefusStructure(e, actions)) {
+            e.refusStructure = true;
+            etat.refusStructure = true;
+            griserReserves();
         }
         throw e;
     }
@@ -3019,7 +3089,7 @@ async function executer(actions, message, succes) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits sur ce document ne permettent pas cet enregistrement.' : 'L\'enregistrement n\'a pas abouti. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits sur ce document ne permettent pas cet enregistrement.', 'L\'enregistrement n\'a pas abouti. Réessayez.', false), e);
         try {
             await lireDonnees();
         }
@@ -4756,7 +4826,7 @@ async function enregistrerRegles(c) {
     catch (e) {
         etat.cfg = avant;
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de changer les règles.' : 'Les règles n\'ont pas été enregistrées. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de changer les règles.', 'Les règles n\'ont pas été enregistrées. Réessayez.', false), e);
     }
     dessiner('gEnregistrer');
 }
@@ -4852,22 +4922,28 @@ async function remplirPublier(zone) {
         var lst = creer('ul', { classe: 'w-pages-liste' });
         info.utilisateurs.forEach(function (x, k) {
             lst.appendChild(creer('li', { classe: 'w-pages-liste__item' }, [
-                creer('div', { classe: 'w-pages-liste__texte' }, [creer('span', { classe: 'w-pages-liste__nom', texte: x.nom || 'Page sans nom' }), creer('span', { classe: 'w-mention', texte: 'Pour les personnes : réserver un poste de travail' })]),
-                boutonIcone('Supprimer « ' + (x.nom || 'la page') + ' »', 'delete-line', function () { return supprimerPageUtilisateurs(x, zone); }, { variante: 'discret', id: 'aPageSuppr' + k, classe: 'w-infobulle--dessus', desactive: !accesComplet() })
+                creer('div', { classe: 'w-pages-liste__texte' }, [creer('span', { classe: 'w-pages-liste__nom', texte: x.nom || 'Page sans nom' }), creer('span', { classe: 'w-mention', texte: 'Pour les personnes : réserver un poste de travail' })].concat(accesComplet() ? [mentionReserve('aPageSuppr' + k + 'Reserve', reserveProprio('supprimer la page modifie la structure du document.'), 'span')] : [])),
+                appliquerReserve(boutonIcone('Supprimer « ' + (x.nom || 'la page') + ' »', 'delete-line', function () { return supprimerPageUtilisateurs(x, zone, 'aPageSuppr' + k); }, { variante: 'discret', id: 'aPageSuppr' + k, classe: 'w-infobulle--dessus', desactive: !accesComplet() }), accesComplet() ? reserveProprio('supprimer la page modifie la structure du document.') : null, 'aPageSuppr' + k + 'Reserve')
             ]));
         });
         zone.appendChild(lst);
     }
     else if (accesComplet()) {
-        zone.appendChild(bouton('Publier la page « ' + NOM_PAGE_UTILISATEURS + ' »', null, 'send-plane-line', function () { return publierPageUtilisateurs(zone); }, { petit: true, id: 'aPageAgents' }));
+        zone.appendChild(mentionReserve('aPageAgentsReserve', reserveProprio('publier crée une page dans le document.')));
+        zone.appendChild(appliquerReserve(bouton('Publier la page « ' + NOM_PAGE_UTILISATEURS + ' »', null, 'send-plane-line', function () { return publierPageUtilisateurs(zone); }, { petit: true, id: 'aPageAgents' }), reserveProprio('publier crée une page dans le document.'), 'aPageAgentsReserve'));
     }
     zone.appendChild(creer('p', { classe: 'w-mention fr-mt-2w', texte: 'Qui voit chaque page se règle dans les droits du document.' }));
 }
-async function supprimerPageUtilisateurs(x, zone) {
+function supprimerPageUtilisateurs(x, zone, idBouton) {
+    return verrouiller(supprimerPageUtilisateursCorps, [x, zone, idBouton]);
+}
+async function supprimerPageUtilisateursCorps(x, zone, idBouton) {
     var ok = await confirmerAction('Supprimer la page « ' + (x.nom || 'la page') + ' » ?', 'La page disparaît du document. Les postes de travail, les personnes et les réservations ne sont pas touchés : vous pourrez la publier de nouveau.', 'Supprimer la page', { danger: true });
     if (!ok) {
         return;
     }
+    idBouton = idBouton || '';
+    var retour = /^aPageSuppr\d+$/.test(idBouton) ? 'aSecConsult' : null;
     try {
         afficherLoader('Suppression de la page…');
         await agir([['RemoveRecord', '_grist_Views', x.vue]]);
@@ -4876,11 +4952,24 @@ async function supprimerPageUtilisateurs(x, zone) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de supprimer cette page.' : 'La page n\'a pas été supprimée. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de supprimer cette page.', 'La page n\'a pas été supprimée. Réessayez.', true), e);
+        if (retour) {
+            retour = e && e.refusStructure ? idBouton + 'Reserve' : idBouton;
+        }
     }
     await remplirPublier(zone);
+    var cible = retour ? document.getElementById(retour) : null;
+    if (cible) {
+        if (cible.tagName !== 'BUTTON') {
+            cible.setAttribute('tabindex', '-1');
+        }
+        cible.focus();
+    }
 }
-async function publierPageUtilisateurs(zone) {
+function publierPageUtilisateurs(zone) {
+    return verrouiller(publierPageUtilisateursCorps, [zone]);
+}
+async function publierPageUtilisateursCorps(zone) {
     afficherLoader('Création de la page…');
     var vue = null;
     try {
@@ -4906,7 +4995,7 @@ async function publierPageUtilisateurs(zone) {
         if (vue) {
             await agir([['RemoveRecord', '_grist_Views', vue]]).catch(function (eA) { logSecurite('AVERTISSEMENT', 'Création de page non annulée', eA); });
         }
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de créer une page dans ce document.' : 'La page n\'a pas été créée. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de créer une page dans ce document.', 'La page n\'a pas été créée. Réessayez.', true), e);
     }
     await remplirPublier(zone);
     var t = document.getElementById('aSecConsult');
@@ -4918,9 +5007,10 @@ async function publierPageUtilisateurs(zone) {
 function vueDroits(main) {
     var cachee = etat.pageProtegee === true;
     main.appendChild(creer('section', { classe: 'w-section', id: 'gPageAdmin', attrs: { 'aria-labelledby': 'aSecAdmin' } }, [
-        creer('div', { classe: 'w-champ-aide w-opt' }, [creer('h3', { classe: 'w-c3__titre', id: 'aSecAdmin', texte: 'Cette page de paramétrage' })]),
+        creer('div', { classe: 'w-champ-aide w-opt' }, [creer('h3', { classe: 'w-c3__titre', id: 'aSecAdmin', texte: 'Cette page de paramétrage', attrs: { tabindex: '-1' } })]),
         creer('p', { classe: 'w-texte', texte: cachee ? 'Elle est cachée : seules les personnes qui peuvent lire la table ' + titreOwner() + ' la voient.' : 'Elle est visible par tous les membres du document.' }),
-        cachee || !accesComplet() ? null : bouton('Cacher cette page', 'secondaire', 'eye-off-line', cacherPageGestion, { petit: true, id: 'aReserverPage' })
+        cachee || !accesComplet() ? null : mentionReserve('aReserverPageReserve', reserveProprio('cacher la page modifie la structure du document.')),
+        cachee || !accesComplet() ? null : appliquerReserve(bouton('Cacher cette page', 'secondaire', 'eye-off-line', cacherPageGestion, { petit: true, id: 'aReserverPage' }), reserveProprio('cacher la page modifie la structure du document.'), 'aReserverPageReserve')
     ]));
     main.appendChild(etapeDroits());
 }
@@ -4944,7 +5034,10 @@ async function referenceWidget() {
     }
     return { mode: 'url', url: ici, widgetDef: null, pluginId: '', sectionId: '', renderAfterReady: false };
 }
-async function cacherPageGestion() {
+function cacherPageGestion() {
+    return verrouiller(cacherPageGestionCorps, []);
+}
+async function cacherPageGestionCorps() {
     var ok = await confirmerAction('Cacher cette page ?', 'Seules les personnes qui peuvent lire la table ' + TITRE_OWNER + ' la verront. La règle d\'accès à poser sur cette table est décrite plus bas, dans « Poser les règles d\'accès ».', 'Cacher la page');
     if (!ok) {
         return;
@@ -4963,7 +5056,7 @@ async function cacherPageGestion() {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de cacher cette page.' : 'La page n\'a pas pu être cachée. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de cacher cette page.', 'La page n\'a pas pu être cachée. Réessayez.', true), e);
     }
     dessiner('aSecAdmin');
 }
@@ -4975,14 +5068,18 @@ function vueInstallation(racine) {
         creer('ul', { classe: 's-depart__points' }, ['Les règles communes : créneaux, présence, limite de jours par semaine', 'Vos postes de travail, étage par étage', 'Une page « ' + NOM_PAGE_UTILISATEURS + ' » pour les personnes'].map(function (x) { return creer('li', { texte: x }); }))
     ]);
     if (accesComplet()) {
-        carteD.appendChild(bouton('Commencer : créer mes postes de travail', null, 'arrow-right-line', installer, { id: 'iInstaller', iconeDroite: true, classe: 's-depart__bouton' }));
+        carteD.appendChild(mentionReserve('iInstallerReserve', reserveProprio('l\'installation crée des listes dans le document.')));
+        carteD.appendChild(appliquerReserve(bouton('Commencer : créer mes postes de travail', null, 'arrow-right-line', installer, { id: 'iInstaller', iconeDroite: true, classe: 's-depart__bouton' }), reserveProprio('l\'installation crée des listes dans le document.'), 'iInstallerReserve'));
     }
     else {
         carteD.appendChild(alerte('warning', null, 'Le widget n\'a pas l\'accès complet au document : donnez-le-lui dans le panneau de droite, puis rechargez la page.', { role: 'status' }));
     }
     racine.appendChild(creer('div', { classe: 'w-assistant s-depart' }, [carteD]));
 }
-async function installer() {
+function installer() {
+    return verrouiller(installerCorps, []);
+}
+async function installerCorps() {
     afficherLoader('Installation de WuitBureaux…');
     try {
         await creerListes();
@@ -5012,7 +5109,7 @@ async function installer() {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas d\'installer WuitBureaux dans ce document.' : 'L\'installation n\'a pas abouti. Réessayez.', e);
+        afficherErreur(texteRefus(e, 'Vos droits ne permettent pas d\'installer WuitBureaux dans ce document.', 'L\'installation n\'a pas abouti. Réessayez.', true), e);
     }
 }
 
@@ -5506,7 +5603,8 @@ function etapeDroits() {
         statutAdmin: function () {
             return creer('p', { classe: 's-droits__ligne s-dg__statut' }, [
                 creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon ' + (etat.pageProtegee ? 'fr-badge--success' : 'fr-badge--warning'), texte: etat.pageProtegee ? 'Page Admin prête' : 'Page Admin pas encore cachée' }),
-                etat.pageProtegee || !accesComplet() ? null : bouton('Cacher cette page', 'secondaire', 'eye-off-line', cacherPageGestion, { petit: true, id: 'aReserverPage2' })]);
+                etat.pageProtegee || !accesComplet() ? null : mentionReserve('aReserverPage2Reserve', reserveProprio('cacher la page modifie la structure du document.'), 'span'),
+                etat.pageProtegee || !accesComplet() ? null : appliquerReserve(bouton('Cacher cette page', 'secondaire', 'eye-off-line', cacherPageGestion, { petit: true, id: 'aReserverPage2' }), reserveProprio('cacher la page modifie la structure du document.'), 'aReserverPage2Reserve')]);
         },
         roles: [['Propriétaire', 'Les gestionnaires des postes de travail', 'Tout : régler, gérer les postes de travail et les personnes, voir l\'occupation et les statistiques, gérer les droits.'],
             ['Éditeur', 'Les personnes qui réservent', 'Réserver, confirmer leur présence, prêter leur poste de travail attitré, une fois les règles posées.'],
