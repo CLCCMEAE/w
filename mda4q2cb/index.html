@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitCalendrier
-  Version : 1.1.12 - 24/11/2026
+  Version : 1.1.13 - 12/12/2026
   Description : calendriers et plannings tirés d'une table, avec pages pour les utilisateurs.
 -->
 <head>
@@ -324,7 +324,7 @@
     .w-sorties .w-infobulle::after { left: 0; right: auto; }
     /* !important : surcharge nécessaire d'une règle DSFR ou d'un style posé en ligne, plus spécifique */
     .w-infobulle { position: relative; overflow: visible !important; }
-    .w-infobulle::after { content: attr(data-infobulle); position: absolute; z-index: 40; top: calc(100% + .375rem); right: 0; white-space: nowrap; pointer-events: none; padding: .25rem .5rem; font-family: Marianne, arial, sans-serif; font-size: .75rem; font-weight: 400; font-style: normal; line-height: 1.4; color: var(--text-default-grey); background: var(--background-default-grey); border: 1px solid var(--border-plain-grey); opacity: 0; visibility: hidden; }
+    .w-infobulle::after { content: attr(data-infobulle); position: absolute; z-index: 40; bottom: calc(100% + .375rem); right: 0; white-space: nowrap; pointer-events: none; padding: .25rem .5rem; font-family: Marianne, arial, sans-serif; font-size: .75rem; font-weight: 400; font-style: normal; line-height: 1.4; color: var(--text-default-grey); background: var(--background-default-grey); border: 1px solid var(--border-plain-grey); opacity: 0; visibility: hidden; }
     .w-infobulle:hover::after, .w-infobulle:focus-visible::after { opacity: 1; visibility: visible; }
     .w-infobulle[data-infobulle]::after { -webkit-mask-image: none; mask-image: none; }
     /* !important : surcharge nécessaire d'une règle DSFR ou d'un style posé en ligne, plus spécifique */
@@ -699,7 +699,7 @@
     /* boutons-droite : les boutons d'action des blocs sont alignés à droite */
     :is(.w-section) > .fr-btn { display: flex; width: fit-content; margin-left: auto; }
     :is(.w-section) > div:not([class]):has(> .fr-btn):not(:has(> :not(.fr-btn))) { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
-  .w-choix-grist { border: 1px solid rgba(0, 0, 0, .08); }
+  .w-choix-grist { border: 1px solid var(--border-default-grey); }
   .w-choix-liste { display: inline-flex; flex-wrap: wrap; gap: .25rem; }
 /* cadre Wuit (repris de WuitWorkflow) */
     .w-atelier { flex: 0 0 min(40rem, 58vw); min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--border-default-grey); background: var(--background-default-grey); color: inherit; }
@@ -890,7 +890,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.1.12';
+var VERSION_WIDGET = '1.1.13';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -2781,7 +2781,7 @@ function nombreLocale(n, decimales) {
     }
 }
 function formaterDateCol(sec, col) {
-    if (typeof sec !== 'number' || !sec) {
+    if (dateValide(sec) === null) {
         return '';
     }
     if (col && String(col.type).indexOf('DateTime') === 0) {
@@ -2790,7 +2790,7 @@ function formaterDateCol(sec, col) {
     return formaterDate(sec);
 }
 function formaterDate(sec) {
-    if (sec === null || sec === undefined || sec === '' || typeof sec !== 'number' || sec === 0) {
+    if (dateValide(sec) === null) {
         return '';
     }
     var d = new Date(sec * 1000);
@@ -2831,12 +2831,15 @@ function fuseauDe(col) {
 }
 function partiesDansFuseau(sec, fuseau) {
     var parts = {};
+    if (typeof sec !== 'number' || !isFinite(sec) || sec <= -62135596800 || sec >= 253402300800) {
+        sec = 0;
+    }
     new Intl.DateTimeFormat('en-GB', { timeZone: fuseau, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
         .formatToParts(new Date(sec * 1000)).forEach(function (x) { parts[x.type] = x.value; });
     return { a: parseInt(parts.year, 10), m: parseInt(parts.month, 10), j: parseInt(parts.day, 10), h: parseInt(parts.hour, 10) % 24, mi: parseInt(parts.minute, 10) };
 }
 function formaterDateHeure(sec, fuseau) {
-    if (typeof sec !== 'number' || !sec) {
+    if (dateValide(sec) === null) {
         return '';
     }
     var p = partiesDansFuseau(sec, fuseau);
@@ -2902,6 +2905,9 @@ function formaterNombreCol(v, col) {
     }
 }
 function estValeurInvalide(genre, v) {
+    if ((genre === 'date' || genre === 'dateheure') && typeof v === 'number' && v !== 0 && dateValide(v) === null) {
+        return true;
+    }
     return typeof v === 'string' && v !== '' && ['date', 'dateheure', 'nombre', 'reference', 'oui_non'].indexOf(genre) !== -1;
 }
 function lienDepuisTexte(t) {
@@ -2916,7 +2922,7 @@ function raisonLectureSeule(col, genre) {
         return 'Vos droits sur ce document permettent seulement la consultation';
     }
     if (!col) {
-        return 'Champ introuvable';
+        return 'Colonne introuvable';
     }
     if (IDS_META.indexOf(col.colId) !== -1) {
         return 'Rempli automatiquement';
@@ -2927,7 +2933,7 @@ function raisonLectureSeule(col, genre) {
     if (estEcrasee(col)) {
         return 'Mis à jour automatiquement à chaque modification de la ligne';
     }
-    return 'Ce type de champ ne peut pas être modifié ici';
+    return 'Ce type de colonne ne peut pas être modifié ici';
 }
 function formaterNombre(v) {
     if (typeof v !== 'number' || !isFinite(v)) {
@@ -3747,6 +3753,29 @@ function ouvrirModale(o) {
         f.focus();
     }
 }
+function focusPossible(r) {
+    return !!(r && document.body.contains(r) && typeof r.focus === 'function' && !r.disabled && r.getClientRects().length && !(r.closest && r.closest('[hidden]')));
+}
+function boutonEvenement(id) {
+    if (!id || !etat.tl || !etat.tl.racine) {
+        return null;
+    }
+    var b = etat.tl.racine.querySelector('button[data-id="' + cssEchapper(String(id)) + '"]');
+    if (b) {
+        Array.prototype.forEach.call(etat.tl.racine.querySelectorAll('[data-id][tabindex="0"]'), function (x) { x.setAttribute('tabindex', '-1'); });
+        b.setAttribute('tabindex', '0');
+    }
+    return b;
+}
+function rendreFocusEvenement(id) {
+    var b = boutonEvenement(id);
+    if (!focusPossible(b)) {
+        b = document.querySelector('tr[data-id="' + cssEchapper(String(id)) + '"] .gp-ouvrir');
+    }
+    if (focusPossible(b)) {
+        b.focus({ preventScroll: true });
+    }
+}
 function fermerModale() {
     var ov = document.getElementById('wModale');
     if (!ov.classList.contains('actif')) {
@@ -3766,14 +3795,10 @@ function fermerModale() {
     }
     var r = _modale.retour;
     _modale.retour = null;
-    if ((!r || !document.body.contains(r)) && idOuvert && etat.tl && etat.tl.racine) {
-        r = etat.tl.racine.querySelector('button[data-id="' + cssEchapper(String(idOuvert)) + '"]');
-        if (r) {
-            Array.prototype.forEach.call(etat.tl.racine.querySelectorAll('[data-id][tabindex="0"]'), function (x) { x.setAttribute('tabindex', '-1'); });
-            r.setAttribute('tabindex', '0');
-        }
+    if (!focusPossible(r) && idOuvert) {
+        r = boutonEvenement(idOuvert);
     }
-    if (r && document.body.contains(r) && typeof r.focus === 'function') {
+    if (focusPossible(r)) {
         r.focus();
     }
     if (etat.lectureSeuleARendre) {
@@ -3837,7 +3862,11 @@ function terminerConfirmation(oui) {
     }
     var r = _confirm.retour;
     _confirm.retour = null;
-    if (r && document.body.contains(r) && typeof r.focus === 'function') {
+    if (!focusPossible(r) && _carte.idItem) {
+        r = boutonEvenement(_carte.idItem);
+    }
+    _carte.idItem = null;
+    if (focusPossible(r)) {
         r.focus();
     }
     var res = _confirm.resolution;
@@ -4007,7 +4036,7 @@ function majCompteurs(textes) {
 function segmentIcones(id, options, actif, surChange, libelleGroupe) {
     var seg = creer('div', { classe: 'w-segment', id: id, attrs: { role: 'group', 'aria-label': libelleGroupe || 'Affichage' } });
     options.forEach(function (o) {
-        var b = creer('button', { id: id + '_' + o.id, classe: o.icone ? 'w-infobulle w-infobulle--dessous' : null,
+        var b = creer('button', { id: id + '_' + o.id, classe: o.icone ? 'w-infobulle' : null,
             attrs: { type: 'button', 'aria-pressed': o.id === actif ? 'true' : 'false', 'data-infobulle': o.icone ? o.libelle : null } }, o.icone ? [creer('span', { classe: 'fr-icon-' + o.icone, attrs: { 'aria-hidden': 'true' } }), creer('span', { classe: 'fr-sr-only', texte: o.libelle })] : [o.libelle]);
         b.addEventListener('click', function () { surChange(o.id); });
         seg.appendChild(b);
@@ -4515,7 +4544,7 @@ var AIDE = {
             ] },
         'La fiche': { titre: 'ce que montre la fiche d\'un événement.', points: [
                 'Le titre, les dates, la ressource, la couleur et le statut y figurent toujours.',
-                '« Autres champs de la fiche » : cochez les informations à montrer en plus.',
+                '« Autres colonnes de la fiche » : cochez les informations à montrer en plus.',
                 '« Pièces jointes » : les images s\'ouvrent dans une visionneuse.'
             ] },
         'Affichage et filtres': { titre: 'ce que l\'on voit à l\'ouverture.', points: [
@@ -4541,7 +4570,7 @@ var AIDE = {
     questions: [
         { q: 'Comment inviter les utilisateurs ?', r: 'Bouton « Partager », en haut à droite du document, puis « Gérer les utilisateurs » : un courriel et un rôle par personne, puis « Confirmer ». L\'accès public doit rester désactivé. Le détail est dans l\'étape « Les droits » des paramétrages.' },
         { q: 'Quels droits donner ?', r: 'Propriétaire pour les administrateurs, Éditeur pour les personnes qui saisissent, Lecteur pour celles qui consultent. Un rôle seul ne suffit pas : posez ensuite les règles d\'accès décrites dans l\'étape « Les droits » des paramétrages, cliquez sur « Enregistrer », puis vérifiez avec « Voir en tant que ».' },
-        { q: 'Qui est « Admin » ?', r: 'Toute personne qui a le droit de créer des pages, des tables, des colonnes et des lignes : les propriétaires du document, mais aussi les éditeurs qui ont ces droits. Sur la page où le widget est installé, l\'étiquette « Admin » s\'affiche en haut et donne accès au paramétrage. Seule différence : inviter une nouvelle personne dans la fenêtre « Partager » de Grist reste réservé aux propriétaires.' },
+        { q: 'Qui est « Admin » ?', r: 'Toute personne qui a le droit de créer des pages, des tables, des colonnes et des lignes : les propriétaires du document, mais aussi les éditeurs qui ont ces droits. Sur la page où le widget est installé, l\'étiquette « Admin » s\'affiche en haut et donne accès au paramétrage. Seule différence : inviter une nouvelle personne dans la fenêtre « Partager » reste réservé aux propriétaires.' },
         { q: 'Qui peut paramétrer un calendrier ?', r: 'Toute personne qui peut modifier le document, tant que les règles d\'accès ne le réservent pas aux propriétaires. La marche à suivre est dans l\'étape « Les droits » des paramétrages.' },
         { q: 'Une ligne de ma table n\'apparaît pas : pourquoi ?', r: 'Elle n\'a pas encore de date, ou elle est en dehors de la période affichée ou des filtres. Les lignes sans date sont dans « À planifier » ; « Effacer les filtres » montre de nouveau tout.' },
         { q: 'Pourquoi un événement ne se déplace-t-il pas ?', r: 'Sa date vient d\'une colonne calculée par une formule, ou vous consultez le document sans pouvoir le modifier. Une date calculée se change dans la table, pas depuis le calendrier.' },
@@ -4594,7 +4623,7 @@ function ficheApercu(cfg) {
         ajouter(colPJ.label, Array.isArray(pj) && pj.length > 1 ? pluriel(pj.length - 1, 'pièce jointe', 'pièces jointes') : '');
     }
     if (!dl.childNodes.length) {
-        return creer('p', { classe: 'w-mention', texte: 'Aucun autre champ coché : la fiche montre le titre, les dates, la ressource, la couleur et le statut.' });
+        return creer('p', { classe: 'w-mention', texte: 'Aucune autre colonne cochée : la fiche montre le titre, les dates, la ressource, la couleur et le statut.' });
     }
     return creer('div', { classe: 'w-apercu__fiche' }, [creer('p', { classe: 'w-apercu__sous-titre', texte: 'Fiche de « ' + it.titre + ' »' }), dl]);
 }
@@ -5167,12 +5196,31 @@ function decalageTz(sec, tz) {
         }
     }
     var p = {};
-    f.formatToParts(new Date(Math.floor(sec) * 1000)).forEach(function (x) { p[x.type] = x.value; });
+    try {
+        f.formatToParts(new Date(Math.floor(sec) * 1000)).forEach(function (x) { p[x.type] = x.value; });
+    }
+    catch (e) {
+        return 0;
+    }
     var mur = Date.UTC(+p.year, +p.month - 1, +p.day, (+p.hour) % 24, +p.minute, +p.second) / 1000;
     return mur - Math.floor(sec);
 }
+function messageHeureInexistante(h) {
+    return 'L\'heure ' + h + ' n\'existe pas ce jour-là, à cause du passage à l\'heure d\'été. Choisissez une autre heure.';
+}
+function heureExiste(mur, col) {
+    return !estDateTime(col) || murDe(valeurDeMur(mur, col), col) === mur;
+}
+function ecartReel(s, e, dt) {
+    if (!dt || s === null || e === null) {
+        return e - s;
+    }
+    var tz = fuseauPlan(etat.config);
+    var reel = function (w) { var d = new Date(w * 1000); return epochDansFuseau(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), tz); };
+    return reel(e) - reel(s);
+}
 function estDateTime(col) { return !!col && String(col.type).indexOf('DateTime') === 0; }
-function dateValide(v) { v = valeurCellule(v); return typeof v === 'number' && isFinite(v) && v !== 0 ? v : null; }
+function dateValide(v) { v = valeurCellule(v); return typeof v === 'number' && isFinite(v) && v !== 0 && v > -62135596800 && v < 253402300800 ? v : null; }
 function murDe(v, col) {
     var s = dateValide(v);
     if (s === null) {
@@ -5245,7 +5293,7 @@ function texteDuree(s, e, dt) {
     }
     var j = (e - s) / JOUR;
     if (dt && j < 1) {
-        var h = Math.round((e - s) / 60) / 60;
+        var h = Math.round(ecartReel(s, e, dt) / 60) / 60;
         return nombreLocale(h, 2) + ' heure' + (h >= 2 ? 's' : '');
     }
     var r = Math.round(j * 10) / 10;
@@ -5352,6 +5400,7 @@ function construireItems() {
         if (s === null && e !== null) {
             s = e - (colE && !estDateTime(colE) ? JOUR : 0);
             it.jalon = true;
+            it.finSeule = true;
         }
         if (c.dateMode === 'milestone' || e === null) {
             it.jalon = true;
@@ -5359,6 +5408,10 @@ function construireItems() {
         if (s !== null && e !== null && e < s) {
             it.inverse = true;
             it.jalon = true;
+        }
+        if (dt && s !== null && e !== null && e === s) {
+            it.jalon = true;
+            it.ponctuel = true;
         }
         if (s !== null) {
             if (it.jalon) {
@@ -5773,6 +5826,9 @@ function estToutLeJour(it, dt) {
     if (!dt) {
         return true;
     }
+    if (it.ponctuel) {
+        return false;
+    }
     if (it.jalon) {
         return it.s % JOUR === 0;
     }
@@ -5832,7 +5888,8 @@ function styleEvenement(ev) {
     return styleItem(ev.it, etat.couleurs);
 }
 function texteDureeCourte(s, e) {
-    var min = Math.round((e - s) / 60);
+    var dtc = etat.config ? planDateHeure(etat.config) : false;
+    var min = Math.round((Math.abs(e - s) < JOUR ? ecartReel(s, e, dtc) : e - s) / 60);
     if (min <= 0) {
         return '';
     }
@@ -6426,6 +6483,7 @@ var _carte = { retour: null, fermeeA: 0 };
 function rectPoint(x, y) { return { left: x, right: x, top: y, bottom: y }; }
 function ouvrirCarte(o, enfants, focusId, titreId) {
     fermerCarte(false);
+    _carte.idItem = null;
     if (_loupe.minuterie) {
         clearTimeout(_loupe.minuterie);
         _loupe.minuterie = null;
@@ -6578,6 +6636,7 @@ function ouvrirApercu(ev, o) {
     ouvrirCarte(o, [teteCarte(it.titre, styleEvenement(ev).bord, 'cApTitre'),
         creer('div', { classe: 'c-carte__corps' }, [creer('ul', { classe: 'c-carte__lignes' }, lignes)]),
         creer('div', { classe: 'c-carte__pied' }, pied)], 'cApModifier', 'cApTitre');
+    _carte.idItem = it.id;
 }
 function ouvrirCreationRapide(o, jourMur, heureMur, cleCouloir) {
     if (etat.page && !etat.peutModifier && etat.peutAjouterPage) {
@@ -6593,6 +6652,10 @@ function ouvrirCreationRapide(o, jourMur, heureMur, cleCouloir) {
         return;
     }
     var v = valeursNouvelItem(jourMur, cleCouloir, heureMur);
+    if (v.dt && (!heureExiste(v.debut, infoColonne(c.table, c.colStart)) || (c.dateMode === 'range' && !heureExiste(v.fin, infoColonne(c.table, c.colEnd))))) {
+        toast('Cette heure n\'existe pas ce jour-là, à cause du passage à l\'heure d\'été. Choisissez une autre heure.', { type: 'avertissement' });
+        return;
+    }
     var champs = {};
     Object.keys(v.pre).forEach(function (k) { var col = infoColonne(c.table, k); if (col && estModifiable(col, genreDe(col, null))) {
         champs[k] = v.pre[k];
@@ -7408,6 +7471,11 @@ function plierIcs(ligne) {
     res.push(cour);
     return res.join('\r\n');
 }
+function dateIcsUtc(w) {
+    var d = new Date(w * 1000);
+    var u = new Date(epochDansFuseau(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), fuseauPlan(etat.config)) * 1000);
+    return u.getUTCFullYear() + deux(u.getUTCMonth() + 1) + deux(u.getUTCDate()) + 'T' + deux(u.getUTCHours()) + deux(u.getUTCMinutes()) + '00Z';
+}
 function dateIcs(w, avecHeure) {
     var p = partiesJour(w);
     var d = p.a + deux(p.m + 1) + deux(p.j);
@@ -7437,15 +7505,12 @@ function exporterIcs() {
             l.push('DTEND;VALUE=DATE:' + dateIcs(dernierJour(ev) + JOUR, false));
         }
         else {
-            l.push('DTSTART:' + dateIcs(ev.s, true));
-            l.push('DTEND:' + dateIcs(Math.max(ev.e, ev.s + 15 * 60), true));
+            l.push('DTSTART:' + dateIcsUtc(ev.s));
+            l.push('DTEND:' + dateIcsUtc(Math.max(ev.e, ev.s + 15 * 60)));
         }
         l.push('SUMMARY:' + echapperIcs(ev.titre + (ev.libelleDate ? ' (' + ev.libelleDate + ')' : '')));
         if (infos.length) {
             l.push('DESCRIPTION:' + echapperIcs(infos.join('\n')));
-        }
-        if (c.colLane && ev.it && ev.it.couloirs[0] !== CLE_SANS) {
-            l.push('LOCATION:' + echapperIcs(ev.it.couloirs.map(function (k) { return libelleCle(k, colCouloir()); }).join(', ')));
         }
         l.push('END:VEVENT');
     });
@@ -8073,6 +8138,18 @@ function creerViergeCl(heures, categories) {
     return creerModeleCl(m, n);
 }
 async function creerDepuisTableCl(tid, cfgPropose) {
+    if (etat.creationEnCours) {
+        return;
+    }
+    etat.creationEnCours = true;
+    try {
+        await creerDepuisTableCl0(tid, cfgPropose);
+    }
+    finally {
+        etat.creationEnCours = false;
+    }
+}
+async function creerDepuisTableCl0(tid, cfgPropose) {
     if (!etat.peutParametrer) {
         return;
     }
@@ -8165,8 +8242,8 @@ function listeMesCl(objets, ouvrir) {
 }
 function encartFichierCl() {
     return creer('div', { classe: 'w-acc__encart' }, [
-        creer('p', { texte: 'Ce widget ne lit pas les fichiers (Excel, CSV…). Importez d\'abord votre fichier dans ce document avec l\'import de Grist : il crée une table avec vos données.' }),
-        creer('p', {}, [creer('a', { classe: 'fr-link', id: 'cLienImport', texte: 'Comment importer un fichier dans Grist', attrs: { href: 'https://support.getgrist.com/fr/imports/', target: '_blank', rel: 'noopener', title: 'Comment importer un fichier dans Grist - nouvelle fenêtre' } })]),
+        creer('p', { texte: 'Ce widget ne lit pas les fichiers (Excel, CSV…). Importez d\'abord votre fichier dans ce document avec l\'import de fichiers : il crée une table de données.' }),
+        creer('p', {}, [creer('a', { classe: 'fr-link', id: 'cLienImport', texte: 'Comment importer un fichier', attrs: { href: 'https://support.getgrist.com/fr/imports/', target: '_blank', rel: 'noopener', title: 'Comment importer un fichier - nouvelle fenêtre' } })]),
         creer('p', { texte: 'Revenez ensuite ici et choisissez « Mes données sont dans ce document » : votre nouvelle table y apparaît.' })]);
 }
 function rendreAccueilCl(zone) {
@@ -8348,11 +8425,12 @@ function envelopperOnglets(zone) {
             actif = 'pOnglet' + i;
         } });
     }
-    var panneauP = creer('div', { id: 'pPanneau', attrs: { role: 'tabpanel', 'aria-labelledby': actif } });
+    var avecOnglets = !etat.page || etat.plans.length > 1;
+    var panneauP = creer('div', { id: 'pPanneau', attrs: avecOnglets ? { role: 'tabpanel', 'aria-labelledby': actif } : {} });
     while (zone.firstChild) {
         panneauP.appendChild(zone.firstChild);
     }
-    if (!etat.page || etat.plans.length > 1) {
+    if (avecOnglets) {
         zone.appendChild(ongletsPlans());
     }
     zone.appendChild(panneauP);
@@ -8819,10 +8897,17 @@ function rendreListe(items) {
                 if (it.s === null) {
                     return creer('td', { classe: 'gp-sansdate', texte: 'Sans dates' });
                 }
+                if (it.finSeule) {
+                    return creer('td', { classe: 'gp-sansdate', texte: 'Début non renseigné' });
+                }
                 var vs = dateValide(valeurLigne(it.i, c.colStart));
                 return creer('td', { texte: vs !== null ? formaterDateCol(vs, infoColonne(c.table, c.colStart)) : texteMur(it.s, dt) });
             }
             if (col.id === 'fin') {
+                if (it.finSeule || it.ponctuel) {
+                    var vf = dateValide(valeurLigne(it.i, c.colEnd));
+                    return creer('td', { texte: vf !== null ? formaterDateCol(vf, infoColonne(c.table, c.colEnd)) : '' });
+                }
                 if (it.s === null || it.jalon) {
                     return creer('td', { texte: '' });
                 }
@@ -8885,9 +8970,9 @@ function exporterCSV() {
         if (c.colLane) {
             l.push(it.couloirs.map(function (k) { return libelleCle(k, colCouloir()); }).join(', '));
         }
-        l.push(it.s === null ? '' : isoMur(it.s, dt));
+        l.push(it.s === null || it.finSeule ? '' : isoMur(it.s, dt));
         if (c.dateMode !== 'milestone') {
-            l.push(it.s === null || it.jalon ? '' : isoMur(dt ? it.e : it.e - JOUR, dt));
+            l.push(it.finSeule ? isoMur(it.s, dt) : (it.s === null || it.jalon ? '' : isoMur(dt ? it.e : it.e - JOUR, dt)));
             l.push(it.s === null || it.jalon ? '' : nombreLocale(Math.round((it.e - it.s) / JOUR * 100) / 100, 2));
         }
         if (c.colorMode === 'choice' && c.colColor && c.colColor !== c.colLane) {
@@ -8970,12 +9055,12 @@ function rendreAucun(zone) {
 }
 function rendreEchec(zone) {
     zone.appendChild(creer('div', { classe: 'w-centre' }, [titreVue('Le chargement n\'a pas abouti'),
-        creer('p', { classe: 'w-texte', texte: 'Le calendrier n\'a pas pu être affiché. Vérifiez votre connexion, puis réessayez.' }),
+        creer('p', { classe: 'w-texte', texte: 'Le calendrier n\'a pas pu être affiché. Réessayez dans un instant ; si le problème continue, signalez-le à la personne qui gère ce document.' }),
         bouton('Réessayer', null, 'refresh-line', initialiser)]));
 }
 function rendreAcces(zone) {
     zone.appendChild(creer('div', { classe: 'w-centre' }, [titreVue('WuitCalendrier a besoin d\'un accès complet au document'),
-        creer('p', { classe: 'w-texte', texte: 'Dans le panneau de droite de ce widget, sous « Accès », choisissez « Accès complet au document ». WuitCalendrier lit vos tables pour proposer des calendriers, et n\'écrit que les dates et les champs que vous modifiez.' })]));
+        creer('p', { classe: 'w-texte', texte: 'Dans le panneau de droite de ce widget, sous « Accès », choisissez « Accès complet au document ». WuitCalendrier lit vos tables pour proposer des calendriers, et n\'écrit que les dates et les colonnes que vous modifiez.' })]));
 }
 function editeurColonne(colId, v, idx, nouveau, libelleForce) {
     var c = etat.config;
@@ -9013,6 +9098,9 @@ function editeurColonne(colId, v, idx, nouveau, libelleForce) {
                 if (k) {
                     return k;
                 }
+                if (d.validity && d.validity.badInput) {
+                    return { ok: false, id: id, message: 'La date « ' + lib + ' » est incomplète.' };
+                }
                 if (!d.value) {
                     return { ok: true, v: null };
                 }
@@ -9041,6 +9129,12 @@ function editeurColonne(colId, v, idx, nouveau, libelleForce) {
                 if (k) {
                     return k;
                 }
+                if (dd.validity && dd.validity.badInput) {
+                    return { ok: false, id: id, message: 'La date de « ' + lib + ' » est incomplète.' };
+                }
+                if (hh.validity && hh.validity.badInput) {
+                    return { ok: false, id: id + '_h', message: 'L\'heure de « ' + lib + ' » est incomplète.' };
+                }
                 if (!dd.value && !hh.value) {
                     return { ok: true, v: null };
                 }
@@ -9052,7 +9146,12 @@ function editeurColonne(colId, v, idx, nouveau, libelleForce) {
                 if (!mh) {
                     return { ok: false, id: id + '_h', message: 'L\'heure de « ' + lib + ' » n\'est pas valide.' };
                 }
-                return { ok: true, v: epochDansFuseau(+md[1], +md[2], +md[3], +mh[1], +mh[2], fuseau) };
+                var vh = epochDansFuseau(+md[1], +md[2], +md[3], +mh[1], +mh[2], fuseau);
+                var ph = partiesDansFuseau(vh, fuseau);
+                if (ph.h !== +mh[1] || ph.mi !== +mh[2]) {
+                    return { ok: false, id: id + '_h', message: messageHeureInexistante(mh[1] + ':' + mh[2]) };
+                }
+                return { ok: true, v: vh };
             } };
     }
     if (g === 'nombre') {
@@ -9526,16 +9625,25 @@ function editeurQuandCompact(it, editeurs) {
         }
         var md = /^(\d{2}):(\d{2})/.exec(hDeb.value);
         if (!md) {
-            return { ok: false, id: 'fdHDeb', message: 'Saisissez l\'heure de début.' };
+            return { ok: false, id: 'fdHDeb', message: hDeb.validity && hDeb.validity.badInput ? 'L\'heure de début est incomplète.' : 'Saisissez l\'heure de début.' };
         }
         var s = d + (+md[1]) * HEURE + (+md[2]) * 60;
+        if (!heureExiste(s, colS)) {
+            return { ok: false, id: 'fdHDeb', message: messageHeureInexistante(md[1] + ':' + md[2]) };
+        }
         var e = null;
         if (hFin) {
+            if (hFin.validity && hFin.validity.badInput) {
+                return { ok: false, id: 'fdHFin', message: 'L\'heure de fin est incomplète.' };
+            }
             var mf = /^(\d{2}):(\d{2})/.exec(hFin.value);
             if (mf) {
                 e = d + (+mf[1]) * HEURE + (+mf[2]) * 60;
                 if (e <= s) {
                     e += JOUR;
+                }
+                if (!heureExiste(e, colE)) {
+                    return { ok: false, id: 'fdHFin', message: messageHeureInexistante(mf[1] + ':' + mf[2]) };
                 }
             }
         }
@@ -9684,11 +9792,12 @@ function ouvrirItem(it, focusId) {
     corps.push(creer('p', { classe: 'w-mention', texte: 'Ligne ' + it.id + ' de la table ' + libelleTable(c.table) + (meta.length ? '. ' + meta.join(', ') : '') + '.' }));
     var base = editeurs.map(function (x) { var r0 = x.e.lire(); return r0.ok ? JSON.stringify(r0.v) : null; });
     var lire = function () {
-        var champs = {};
+        var champs = {}, erreurs = [];
         for (var i = 0; i < editeurs.length; i++) {
             var r = editeurs[i].e.lire();
             if (!r.ok) {
-                return r;
+                erreurs.push(r);
+                continue;
             }
             if (JSON.stringify(r.v) === base[i]) {
                 continue;
@@ -9699,13 +9808,14 @@ function ouvrirItem(it, focusId) {
             }
         }
         if (champs[c.colTitle] !== undefined && infoColonne(c.table, c.colTitle).type === 'Text' && !String(champs[c.colTitle] || '').trim()) {
-            return { ok: false, id: 'fi_0', message: 'Donnez un titre à l\'événement.' };
+            delete champs[c.colTitle];
+            erreurs.push({ ok: false, id: 'fi_0', message: 'Donnez un titre à l\'événement.' });
         }
-        return { ok: true, champs: champs };
+        return { ok: true, champs: champs, erreurs: erreurs };
     };
     var statut = creer('p', { classe: 'w-mention w-fiche__statut', id: 'wFicheStatut', texte: etat.peutModifier ? 'Enregistrement automatique' : 'Consultation seule', attrs: { role: 'status' } });
     var minuterie = null, enCours = false, encore = false;
-    var sauver = async function () {
+    var sauver = async function (fermeture) {
         if (minuterie) {
             clearTimeout(minuterie);
             minuterie = null;
@@ -9715,10 +9825,16 @@ function ouvrirItem(it, focusId) {
             return;
         }
         var r = lire();
-        if (!r.ok) {
-            marquerInvalide(r.id, r.message, true);
-            statut.textContent = 'Modification non enregistrée : ' + r.message;
-            return;
+        var vusMsg = {};
+        r.erreurs = r.erreurs.filter(function (x) { if (vusMsg[x.message]) {
+            return false;
+        } vusMsg[x.message] = true; return true; });
+        r.erreurs.forEach(function (x) { marquerInvalide(x.id, x.message, true); });
+        if (r.erreurs.length) {
+            statut.textContent = 'Modification non enregistrée : ' + r.erreurs[0].message;
+            if (fermeture) {
+                toast((Object.keys(r.champs).length ? 'Les autres modifications sont enregistrées, sauf celle-ci : ' : 'Modification non enregistrée : ') + r.erreurs.map(function (x) { return x.message; }).join(' ') + ' L\'ancienne valeur est gardée.', { type: 'avertissement' });
+            }
         }
         if (!Object.keys(r.champs).length) {
             return;
@@ -9734,12 +9850,15 @@ function ouvrirItem(it, focusId) {
                 base[i] = JSON.stringify(r.champs[x.col]);
             } });
             var d = new Date();
-            statut.textContent = 'Enregistré à ' + heureLocale(d.getHours(), d.getMinutes());
+            statut.textContent = r.erreurs.length ? 'Enregistré en partie à ' + heureLocale(d.getHours(), d.getMinutes()) + ' : ' + r.erreurs[0].message : 'Enregistré à ' + heureLocale(d.getHours(), d.getMinutes());
             annoncer('Enregistré.');
             construireItems();
             etat.couleurs = couleursPlan();
             if (etat.vue === 'plan') {
                 majPrincipal();
+            }
+            if (!etat.modaleOuverte && (!document.activeElement || document.activeElement === document.body)) {
+                rendreFocusEvenement(it.id);
             }
             var nv = etat.parId[it.id];
             if (nv) {
@@ -9782,7 +9901,7 @@ function ouvrirItem(it, focusId) {
     });
     fiche.addEventListener('focusout', function (e) {
         if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName) && e.target.type !== 'search' && minuterie) {
-            relayer(sauver(), 'Enregistrement à la sortie du champ');
+            relayer(sauver(), 'Enregistrement à la sortie de la saisie');
         }
     });
     var supprimer = async function () {
@@ -9806,7 +9925,7 @@ function ouvrirItem(it, focusId) {
     }
     ouvrirModale({ titre: it.titre, sousTitre: sous.join(' · '), laterale: true, corps: corps, focus: focusId || null, fermerDehors: true,
         surFermeture: function () {
-            relayer(sauver(), 'Enregistrement à la fermeture');
+            relayer(sauver(true), 'Enregistrement à la fermeture');
             etat.itemOuvert = null;
         },
         pied: [etat.peutModifier ? bouton('Supprimer l\'événement', 'discret', 'delete-line', supprimer, { id: 'fdSupprimer', classe: 'c-supprimer' }) : null, creer('span', { classe: 'w-pousse' }), statut] });
@@ -9862,7 +9981,31 @@ function ouvrirNouvelItem(jourMur, cleCouloir, heureMur, titreInitial) {
         }
         fiche.appendChild(e.noeud);
     });
+    var ajoutEnCours = false;
     var ajouter = async function () {
+        if (ajoutEnCours) {
+            return;
+        }
+        ajoutEnCours = true;
+        var bA = document.getElementById('fdAjouter');
+        if (bA) {
+            bA.disabled = true;
+        }
+        try {
+            await ajouter0();
+        }
+        finally {
+            ajoutEnCours = false;
+            bA = document.getElementById('fdAjouter');
+            if (bA) {
+                bA.disabled = false;
+                if (etat.modaleOuverte && (!document.activeElement || document.activeElement === document.body)) {
+                    bA.focus();
+                }
+            }
+        }
+    };
+    var ajouter0 = async function () {
         masquerErreur();
         var champs = {};
         for (var i = 0; i < editeurs.length; i++) {
@@ -9946,6 +10089,14 @@ function majDates(it, ns, ne) {
 }
 async function ecrireDates(it, ns, ne, verbe) {
     var c = etat.config;
+    if (planDateHeure(c)) {
+        var cS = infoColonne(c.table, c.colStart), cE = c.dateMode === 'range' ? infoColonne(c.table, c.colEnd) : null;
+        if (!heureExiste(ns, cS) || (cE && estDateTime(cE) && ne !== null && !it.jalon && !heureExiste(ne, cE))) {
+            toast('Cette heure n\'existe pas ce jour-là, à cause du passage à l\'heure d\'été. Choisissez une autre heure.', { type: 'avertissement' });
+            redessinerTimeline(true);
+            return;
+        }
+    }
     var maj = majDates(it, ns, ne);
     if (!Object.keys(maj).length) {
         redessinerTimeline(true);
@@ -11035,7 +11186,7 @@ function etapeBarres() {
                     if (n) {
                         n.checked = false;
                     }
-                    signalerSaisie('3 champs au plus dans la loupe : décochez-en d\'abord un.');
+                    signalerSaisie('3 colonnes au plus dans la loupe : décochez-en d\'abord une.');
                     return;
                 }
                 c.labels.push(x.colId);
@@ -11131,9 +11282,9 @@ function etapeLiens() {
         bloc.appendChild(choixColonne('aPJ', 'Pièces jointes', 'Affichées dans la fiche ; les images s\'ouvrent dans une visionneuse.', pj, c.colAttach, true, function (v) { c.colAttach = v; }));
     }
     var cand = candidatsFiche(c);
-    var aideF = aide('aFicheAide', 'autres champs de la fiche', 'Le titre, les dates, la ressource, la couleur et le statut y figurent toujours. Les éditeurs modifient les valeurs ; les colonnes calculées restent en lecture seule. Une colonne ajoutée plus tard à la table apparaît d\'office dans la fiche.');
+    var aideF = aide('aFicheAide', 'autres colonnes de la fiche', 'Le titre, les dates, la ressource, la couleur et le statut y figurent toujours. Les éditeurs modifient les valeurs ; les colonnes calculées restent en lecture seule. Une colonne ajoutée plus tard à la table apparaît d\'office dans la fiche.');
     aideF.panneau.classList.add('w-aide__texte--flux');
-    var fs = creer('fieldset', { classe: 'fr-fieldset' }, [creer('legend', { classe: 'fr-fieldset__legend w-champ-aide' }, ['Autres champs de la fiche', aideF.bouton]), aideF.panneau]);
+    var fs = creer('fieldset', { classe: 'fr-fieldset' }, [creer('legend', { classe: 'fr-fieldset__legend w-champ-aide' }, ['Autres colonnes de la fiche', aideF.bouton]), aideF.panneau]);
     var g = creer('div', { classe: 'gp-cases' });
     cand.forEach(function (x, i) {
         g.appendChild(caseCochee('aDet' + i, x.label, (c.details || []).indexOf(x.colId) !== -1, function (coche) {
@@ -11291,6 +11442,18 @@ async function assurerColonneSerie(cfg) {
     cfg.colSerie = 'SERIE';
 }
 async function creerPlan() {
+    if (etat.planEnCours) {
+        return;
+    }
+    etat.planEnCours = true;
+    try {
+        await creerPlan0();
+    }
+    finally {
+        etat.planEnCours = false;
+    }
+}
+async function creerPlan0() {
     var k = premiereEtapeInvalide();
     if (k) {
         allerEtape(rangEtape(k));
@@ -11758,6 +11921,19 @@ document.addEventListener('keydown', function (e) {
     if (document.getElementById('wConfirmOverlay').classList.contains('actif')) {
         terminerConfirmation(false);
         return;
+    }
+    var lp = document.getElementById('cLoupe');
+    if (lp && !lp.hidden && !etat.modaleOuverte) {
+        var anc = _loupe.ancre;
+        var dedans = lp.contains(document.activeElement) || document.activeElement === anc;
+        fermerLoupe(true);
+        if (dedans) {
+            e.preventDefault();
+            if (focusPossible(anc)) {
+                anc.focus();
+            }
+            return;
+        }
     }
     if (document.getElementById('wVisionneuse').classList.contains('actif')) {
         fermerVisionneuse();
