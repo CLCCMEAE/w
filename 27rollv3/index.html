@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitSlides
-  Version : 1.1.12 - 10/12/2026
+  Version : 1.1.13 - 12/12/2026
   Description : présentations au gabarit du ministère, avec projection et télécommande.
 -->
 <head>
@@ -133,7 +133,7 @@ main[hidden], div[hidden], section[hidden], p[hidden], button[hidden], .fr-btn[h
 .w-barre-vue__commandes { display: flex; align-items: center; justify-content: flex-end; gap: .5rem; flex-wrap: wrap; margin-left: auto; }
 /* !important : surcharge nécessaire d'une règle DSFR ou d'un style posé en ligne, plus spécifique */
 .w-infobulle { position: relative; overflow: visible !important; }
-.w-infobulle::after { content: attr(data-infobulle); position: absolute; z-index: 40; top: calc(100% + .375rem); right: 0; white-space: nowrap; pointer-events: none;
+.w-infobulle::after { content: attr(data-infobulle); position: absolute; z-index: 40; bottom: calc(100% + .375rem); right: 0; white-space: nowrap; pointer-events: none;
       padding: .25rem .5rem; font-family: Marianne, arial, sans-serif; font-size: .75rem; font-weight: 400; font-style: normal; line-height: 1.4;
       color: var(--text-default-grey); background: var(--background-default-grey); border: 1px solid var(--border-plain-grey); opacity: 0; visibility: hidden; }
 .w-infobulle:hover::after, .w-infobulle:focus-visible::after { opacity: 1; visibility: visible; }
@@ -910,7 +910,8 @@ body.sd-en-presentation .w-bandeau, body.sd-en-presentation .w-corps, body.sd-en
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.1.12';
+var VERSION_WIDGET = '1.1.13';
+var MAX_FORMES = 60;
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -2687,9 +2688,14 @@ function couleurValide(c, defaut) {
     }
     return defaut;
 }
+function dateReelle(iso) {
+    var a = +iso.slice(0, 4), m = +iso.slice(5, 7), j = +iso.slice(8, 10);
+    var t = new Date(Date.UTC(a, m - 1, j));
+    return a >= 1900 && a <= 2200 && t.getUTCFullYear() === a && t.getUTCMonth() === m - 1 && t.getUTCDate() === j;
+}
 function configValide(o) {
     o = o && typeof o === 'object' ? o : {};
-    var d = typeof o.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.date) ? o.date : '';
+    var d = typeof o.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.date) && dateReelle(o.date) ? o.date : '';
     var ancien = o.accent && ACCENTS.some(function (a) { return a.cle === o.accent; }) ? (o.accent === 'blue-france' ? '#000091' : 'dsfr:' + o.accent) : null;
     var taille = Number(o.logoTaille);
     return { nom: typeof o.nom === 'string' ? o.nom : '', gabarit: o.gabarit === 'libre' ? 'libre' : 'officiel',
@@ -2762,7 +2768,7 @@ function contenuValide(o) {
     if (lg) {
         res.logo = lg;
     }
-    var formes = (Array.isArray(o.formes) ? o.formes : []).map(formeValide).filter(Boolean).slice(0, 60);
+    var formes = (Array.isArray(o.formes) ? o.formes : []).map(formeValide).filter(Boolean);
     if (formes.length) {
         res.formes = formes;
     }
@@ -3267,6 +3273,12 @@ function noeudForme(f, d, o) {
             t.setAttribute('data-diapo', String(d.id));
             t.classList.toggle('sd-texte--vide', !texteBrut(f.html) && !/<li/i.test(f.html || ''));
             brancherTexteForme(t, d, f);
+        }
+        else {
+            Array.prototype.forEach.call(t.querySelectorAll('a'), function (a) {
+                a.setAttribute('target', '_blank');
+                a.setAttribute('rel', 'noopener noreferrer');
+            });
         }
         el.appendChild(t);
     }
@@ -4414,6 +4426,13 @@ async function creerDirectSl(dep, cle) {
         if (!etat.creationSignalee) {
             afficherErreur('La présentation n\'a pas été créée : réessayez dans un instant.');
         }
+        var tv = document.getElementById('titreVue');
+        if (tv) {
+            if (!tv.hasAttribute('tabindex')) {
+                tv.setAttribute('tabindex', '-1');
+            }
+            tv.focus();
+        }
     }
 }
 function carteAccueilSl(vig, etiquette, nom, desc, libelle, action, id, reserve) {
@@ -5263,10 +5282,10 @@ function majBarreOutils() {
     var m = document.getElementById('sMasquer');
     if (m) {
         m.setAttribute('aria-pressed', d && d.masquee ? 'true' : 'false');
-        m.setAttribute('data-infobulle', d && d.masquee ? 'Montrer la diapositive' : 'Masquer la diapositive');
+        m.setAttribute('data-infobulle', d && d.masquee ? 'Diapositive masquée : cliquer pour la montrer' : 'Masquer la diapositive');
         var sr = m.querySelector('.fr-sr-only');
         if (sr) {
-            sr.textContent = d && d.masquee ? 'Montrer la diapositive' : 'Masquer la diapositive';
+            sr.textContent = 'Masquer la diapositive';
         }
     }
     var i = d ? indexDiapo(d.id) : -1;
@@ -5338,9 +5357,8 @@ function majBarreOutils() {
         if (bh && d) {
             var sans = !!d.contenu.sansHabillage;
             bh.setAttribute('aria-pressed', sans ? 'true' : 'false');
-            var lh = sans ? 'Remettre l\'habillage sur cette diapositive' : 'Masquer l\'habillage sur cette diapositive';
-            bh.setAttribute('data-infobulle', lh);
-            bh.querySelector('.fr-sr-only').textContent = lh;
+            bh.setAttribute('data-infobulle', sans ? 'Habillage masqué : cliquer pour le remettre' : 'Masquer l\'habillage sur cette diapositive');
+            bh.querySelector('.fr-sr-only').textContent = 'Masquer l\'habillage sur cette diapositive';
         }
     }
     dis('sAnnuler', !etat.historique.passe.length);
@@ -5370,6 +5388,9 @@ function memoriserInstantanes() {
     etat.toutesDiapos.forEach(function (d) { etat.instantanes[d.id] = instantane(d); });
 }
 function empiler(h) {
+    if (h.type !== 'suppression' && document.getElementById('sToastAnnuler')) {
+        fermerToast();
+    }
     etat.historique.passe.push(h);
     if (etat.historique.passe.length > MAX_HISTORIQUE) {
         etat.historique.passe.shift();
@@ -5422,6 +5443,87 @@ async function viderTout() {
         await enregistrerEnAttente(ids[i]);
     }
 }
+async function relireDiapo(id) {
+    try {
+        var t = await lireTable(etat.tableDiapos);
+        var i = (t.id || []).indexOf(id);
+        return i === -1 ? { absente: true } : instantane(diapoDepuisLigne(t, i));
+    }
+    catch (e) {
+        logSecurite('INFO', 'Diapositive non relue avant enregistrement', e);
+        return null;
+    }
+}
+function fusionnerInstantanes(base, mien, distant) {
+    var res = {};
+    CHAMPS_DIAPO.forEach(function (k) {
+        if (k === 'CONTENU') {
+            return;
+        }
+        res[k] = JSON.stringify(mien[k]) !== JSON.stringify(base[k]) ? mien[k] : distant[k];
+    });
+    var cb = lireJson(base.CONTENU, {}), cm = lireJson(mien.CONTENU, {}), cd = lireJson(distant.CONTENU, {});
+    var choisir = function (a, b, c) { return JSON.stringify(b) !== JSON.stringify(a) ? b : c; };
+    var c = {};
+    ['sousPartie', 'logo', 'sansHabillage'].forEach(function (k) {
+        var v = choisir(cb[k], cm[k], cd[k]);
+        if (v !== undefined) {
+            c[k] = v;
+        }
+    });
+    ['zones', 'geos'].forEach(function (g) {
+        var ob = cb[g] || {}, om = cm[g] || {}, od = cd[g] || {}, r = {};
+        Object.keys(Object.assign({}, ob, om, od)).forEach(function (k) {
+            var v = choisir(ob[k], om[k], od[k]);
+            if (v !== undefined) {
+                r[k] = v;
+            }
+        });
+        c[g] = r;
+    });
+    var parId = function (l) { var m = {}; (Array.isArray(l) ? l : []).forEach(function (f) { if (f && f.id) {
+        m[f.id] = f;
+    } }); return m; };
+    var fb = parId(cb.formes), fm = parId(cm.formes), fd = parId(cd.formes), formes = [];
+    (Array.isArray(cd.formes) ? cd.formes : []).forEach(function (f) {
+        if (!f || !f.id || (fb[f.id] && !fm[f.id])) {
+            return;
+        }
+        formes.push(fm[f.id] && JSON.stringify(fm[f.id]) !== JSON.stringify(fb[f.id]) ? fm[f.id] : f);
+    });
+    (Array.isArray(cm.formes) ? cm.formes : []).forEach(function (f) {
+        if (f && f.id && !fb[f.id] && !fd[f.id]) {
+            formes.push(f);
+        }
+    });
+    c.formes = formes;
+    res.CONTENU = JSON.stringify(contenuValide(c));
+    return res;
+}
+function focusEdition() {
+    var a = document.activeElement;
+    if (!a || !a.getAttribute) {
+        return null;
+    }
+    return { zone: a.getAttribute('data-zone'), forme: a.getAttribute('data-forme'), notes: a.id === 'sNotes' };
+}
+function rendreFocusEdition(f) {
+    if (!f) {
+        return;
+    }
+    var n = f.notes ? document.getElementById('sNotes') : (f.zone ? document.querySelector('#sScene .sd-texte[data-zone="' + f.zone + '"]') : (f.forme ? document.querySelector('#sScene .sd-forme[data-forme="' + f.forme + '"] .sd-texte') : null));
+    if (n) {
+        n.focus();
+        if (n.isContentEditable) {
+            var r = document.createRange();
+            r.selectNodeContents(n);
+            r.collapse(false);
+            var sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(r);
+        }
+    }
+}
 async function ecrireModif(d, apresEcriture) {
     var avant = (etat.instantanes || {})[d.id] || instantane(d);
     var apres = instantane(d);
@@ -5430,15 +5532,48 @@ async function ecrireModif(d, apresEcriture) {
         return false;
     }
     try {
-        await agir([['UpdateRecord', etat.tableDiapos, d.id, diff]]);
-        etat.instantanes[d.id] = apres;
-        empiler({ type: 'maj', id: d.id, avant: avant, apres: apres });
+        var distant = await relireDiapo(d.id);
+        if (distant && distant.absente) {
+            delete etat.enAttente[d.id];
+            toast('Cette diapositive a été supprimée par une autre personne : la modification n\'a pas été enregistrée.', { type: 'avertissement' });
+            planifierRafraichissement();
+            return false;
+        }
+        var ecrit = apres, fusion = false;
+        if (distant && Object.keys(differences(avant, distant)).length) {
+            ecrit = fusionnerInstantanes(avant, apres, distant);
+            diff = differences(distant, ecrit);
+            fusion = true;
+        }
+        if (Object.keys(diff).length) {
+            await agir([['UpdateRecord', etat.tableDiapos, d.id, diff]]);
+        }
+        if (etat.erreurEnregistrement) {
+            etat.erreurEnregistrement = false;
+            masquerErreur();
+        }
+        etat.instantanes[d.id] = ecrit;
+        empiler({ type: 'maj', id: d.id, avant: fusion ? distant : avant, apres: ecrit });
+        if (fusion && JSON.stringify(ecrit) !== JSON.stringify(apres)) {
+            var f = focusEdition();
+            appliquerInstantane(d, ecrit);
+            rendreScene();
+            majVignette(d.id);
+            rendreFocusEdition(f);
+            toast('Une autre personne modifiait cette diapositive en même temps : ses changements et les vôtres sont gardés.', { type: 'info' });
+        }
         if (apresEcriture) {
             apresEcriture();
         }
         return true;
     }
     catch (e) {
+        if (!estRefusDroits(e)) {
+            marquerModifie(d.id);
+            etat.erreurEnregistrement = true;
+            afficherErreur('La modification n\'est pas encore enregistrée : nouvel essai dans quelques secondes. Votre texte reste affiché.', e);
+            return false;
+        }
         appliquerInstantane(d, avant);
         var r = noterRefus(e);
         afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier cette diapositive.' : 'La modification n\'a pas été enregistrée.', e);
@@ -5594,7 +5729,14 @@ async function supprimerDiapo(id) {
         if (f) {
             f.focus();
         }
-        toast('Diapositive « ' + libelleDiapo(d) + ' » supprimée.', { type: 'succes', action: { libelle: 'Annuler la suppression', fn: annulerModif, id: 'sToastAnnuler' } });
+        var hSuppr = etat.historique.passe[etat.historique.passe.length - 1];
+        toast('Diapositive « ' + libelleDiapo(d) + ' » supprimée.', { type: 'succes', action: { libelle: 'Annuler la suppression', id: 'sToastAnnuler', fn: function () {
+            if (etat.historique.passe[etat.historique.passe.length - 1] !== hSuppr) {
+                toast('La suppression ne peut plus être annulée d\'ici : d\'autres modifications ont suivi. Utilisez « Annuler » dans la barre d\'outils.', { type: 'info' });
+                return;
+            }
+            return annulerModif();
+        } } });
     }
     catch (e) {
         noterRefus(e);
@@ -6515,7 +6657,7 @@ function clavierPresentation(e) {
     if (!p) {
         return false;
     }
-    if (e.target && e.target.closest && e.target.closest('button') && (e.key === 'Enter' || e.key === ' ')) {
+    if (e.target && e.target.closest && e.target.closest('button, a[href]') && (e.key === 'Enter' || e.key === ' ')) {
         return false;
     }
     var t = { ArrowRight: 1, ArrowDown: 1, PageDown: 1, ' ': 1, Enter: 1, ArrowLeft: -1, ArrowUp: -1, PageUp: -1, Backspace: -1 }[e.key];
@@ -6806,7 +6948,7 @@ var AIDE = {
     questions: [
         { q: 'Comment inviter les utilisateurs ?', r: 'Bouton « Partager », en haut à droite du document, puis « Gérer les utilisateurs » : un courriel et un rôle par personne, puis « Confirmer ». L\'accès public doit rester désactivé. Le détail est dans l\'étape « Les droits » des paramétrages.' },
         { q: 'Quels droits donner ?', r: 'Propriétaire pour les administrateurs, Éditeur pour les personnes qui saisissent, Lecteur pour celles qui consultent. Un rôle seul ne suffit pas : posez ensuite les règles d\'accès décrites dans l\'étape « Les droits » des paramétrages, cliquez sur « Enregistrer », puis vérifiez avec « Voir en tant que ».' },
-        { q: 'Qui est « Admin » ?', r: 'Toute personne qui a le droit de créer des pages, des tables, des colonnes et des lignes : les propriétaires du document, mais aussi les éditeurs qui ont ces droits. Sur la page où le widget est installé, l\'étiquette « Admin » s\'affiche en haut et donne accès au paramétrage. Seule différence : inviter une nouvelle personne dans la fenêtre « Partager » de Grist reste réservé aux propriétaires.' },
+        { q: 'Qui est « Admin » ?', r: 'Toute personne qui a le droit de créer des pages, des tables, des colonnes et des lignes : les propriétaires du document, mais aussi les éditeurs qui ont ces droits. Sur la page où le widget est installé, l\'étiquette « Admin » s\'affiche en haut et donne accès au paramétrage. Seule différence : inviter une nouvelle personne dans la fenêtre « Partager » reste réservé aux propriétaires.' },
         { q: 'Comment ajouter du texte ?', r: 'Cliquez dans une zone en pointillés de la diapositive (« Titre », « Texte »…) et tapez. Pour un texte ailleurs, « Ajouter », puis « Cadre de texte » : il se place où vous voulez.' },
         { q: 'Comment me servir de mon téléphone comme télécommande ?', r: '1. Une fois pour toutes : « Paramétrage », étape « Publier », bouton « Publier les pages ». Deux pages apparaissent dans le document : « Projection » et « Télécommande ». 2. Le jour J, sur l\'ordinateur relié au grand écran, ouvrez la page « Projection » et cliquez sur « Projeter en plein écran ». C\'est cette page, et elle seule, que le public doit voir : en salle, l\'ordinateur est relié au vidéoprojecteur ; en visioconférence (Teams, Webex, Tixeo…), partagez l\'écran de l\'ordinateur, ou la fenêtre du navigateur qui montre la page « Projection ». 3. Sur votre téléphone, ouvrez le navigateur (Safari, Chrome…), allez à l\'adresse de votre Grist, connectez-vous avec votre compte, ouvrez le document puis la page « Télécommande » dans la liste des pages. Plus rapide : « Copier le lien de la Télécommande », dans « Pages à partager », puis envoyez-vous ce lien par courriel ou messagerie ; sur le téléphone, touchez le lien. Pour la retrouver d\'un geste, ajoutez-la à l\'écran d\'accueil : sur iPhone, Safari, bouton Partager, « Sur l\'écran d\'accueil » ; sur Android, Chrome, menu ⋮, « Ajouter à l\'écran d\'accueil ». 4. Le point vert « Grand écran relié » confirme la liaison. Avancez avec « Suivante » et « Précédente », ou en faisant glisser le doigt : le grand écran suit en une seconde environ, et vos notes restent sur le téléphone. L\'écran du téléphone reste allumé tant que la page est ouverte. La page « Télécommande » est réservée aux administrateurs du document : c\'est avec ce compte qu\'il faut se connecter sur le téléphone. Sans les pages, le bouton « Télécommande » de l\'éditeur fait la même chose avec « Présenter ».' },
         { q: 'Comment mettre le bloc-marque de mon ambassade ou de mon consulat ?', r: '« Paramétrage », étape « Apparence », rubrique « Bloc-marque et logo partenaire » : choisissez « Poste à l\'étranger », puis le poste (ambassade, consulat général, consulat), la liaison (en, au, aux, à, auprès de) et le pays ou la ville. Le widget propose le découpage en lignes, en capitales, sur 6 lignes au plus ; vous pouvez déplacer un retour à la ligne. Le bloc garde la Marianne et la devise, comme le veut la charte de l\'État. L\'intitulé ne se traduit pas : écrivez-le exactement comme l\'intitulé officiel du poste.' },
@@ -7303,6 +7445,11 @@ function brancherTexteForme(t, d, f) {
     });
     t.addEventListener('drop', function (e) { e.preventDefault(); });
     t.addEventListener('keydown', function (e) {
+        if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
+            e.preventDefault();
+            ouvrirLien();
+            return;
+        }
         if (e.key === 'Tab' && ancetre(selectionNoeud(), 'LI', t)) {
             e.preventDefault();
             changerNiveau(!e.shiftKey);
@@ -7328,6 +7475,10 @@ async function ajouterForme(type, extra) {
         return;
     }
     var n = (d.contenu.formes || []).length;
+    if (n >= MAX_FORMES) {
+        toast('Une diapositive peut contenir ' + MAX_FORMES + ' objets au plus : supprimez-en un pour en ajouter un autre.', { type: 'avertissement' });
+        return;
+    }
     var cfg = cfgCourante();
     var f = { id: nouvelId(), type: type, x: Math.round((LARGEUR_DIAPO - def.l) / 2) + n * 20, y: Math.round((HAUTEUR_DIAPO - def.h) / 2) + n * 20, l: def.l, h: def.h,
         couleur: type === 'texte' ? cfg.couleur1 : cfg.couleur2 };
@@ -7353,11 +7504,29 @@ async function supprimerForme(id) {
     if (!d) {
         return;
     }
+    var f0 = formeDe(d, id);
+    var def = f0 ? FORMES.filter(function (x) { return x.cle === f0.type; })[0] : null;
+    var nom = def ? def.libelle.toLowerCase() : 'objet';
+    if (!(await confirmerAction('Supprimer cet objet (' + nom + ') ?', 'Vous pourrez annuler la suppression avec « Annuler » dans la barre d\'outils.', 'Supprimer', { danger: true }))) {
+        var g = document.querySelector('#sScene .sd-forme[data-forme="' + id + '"]');
+        if (g) {
+            g.focus();
+        }
+        return;
+    }
+    d = diapoParId(etat.courante);
+    if (!d) {
+        return;
+    }
     var ok = await modifierDiapo(d.id, function (x) { x.contenu.formes = (x.contenu.formes || []).filter(function (f) { return f.id !== id; }); });
     if (ok) {
         etat.objetActif = null;
         majBarreOutils();
-        annoncer('Forme supprimée.');
+        annoncer('Objet supprimé.');
+        var suite = document.querySelector('#sScene .sd-forme') || document.getElementById('sAjouter') || document.getElementById('sScene');
+        if (suite) {
+            suite.focus();
+        }
     }
 }
 async function colorerForme(couleur) {
@@ -8438,7 +8607,8 @@ document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') {
         fermerAides(null);
     }
-    if (etat.vue !== 'editeur' || etat.modaleOuverte || etat.presentation || etat.telecommande || !peutEcrire()) {
+    var ovc = document.getElementById('wConfirmOverlay');
+    if (etat.vue !== 'editeur' || etat.modaleOuverte || etat.presentation || etat.telecommande || !peutEcrire() || (ovc && ovc.classList.contains('actif'))) {
         return;
     }
     var a = e.target;
@@ -8455,7 +8625,21 @@ document.addEventListener('keydown', function (e) {
         relayer(retablirModif(), 'Rétablir au clavier');
     }
 });
-document.addEventListener('fullscreenchange', function () { setTimeout(surChangementTaille, 60); majBoutonPleinEcran(); });
+document.addEventListener('fullscreenchange', function () {
+    var p = etat.presentation;
+    var ov = document.getElementById('sdPres');
+    if (p && !p.projection && ov) {
+        if (document.fullscreenElement === ov) {
+            p.etaitPleinEcran = true;
+        }
+        else if (!document.fullscreenElement && p.etaitPleinEcran) {
+            p.etaitPleinEcran = false;
+            quitterPresentation();
+        }
+    }
+    setTimeout(surChangementTaille, 60);
+    majBoutonPleinEcran();
+});
 window.addEventListener('pagehide', function () { relayer(viderTout(), 'Enregistrement avant départ'); });
 document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'hidden') {
