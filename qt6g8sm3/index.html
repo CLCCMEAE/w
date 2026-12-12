@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitFusion
-  Version : 1.7.3 - 12/12/2026
+  Version : 1.8.0 - 12/12/2026
   Description : documents à imprimer (courriers, notes, fiches) fusionnés avec une table.
 -->
 <head>
@@ -1058,6 +1058,10 @@
     .w-ec-outils .fr-btn--secondary { margin-left: 0; }
     .w-redac-doc .w-ec-cadre { padding: .375rem .5rem .75rem; }
     .w-ec-outils--donnees { display: flex; justify-content: space-between; align-items: center; min-height: 2.5rem; }
+    @media (max-width: 100em) {
+      .w-ec-outils .w-sep { display: none; }
+      .w-ec-ligne + .w-ec-ligne .fr-btn--sm { padding-left: .375rem; padding-right: .375rem; font-size: .8125rem; }
+    }
     .w-logo-item .w-logo-zone__img { width: 5rem; height: 2.5rem; flex: 0 0 auto; }
     .w-logo-item { flex-wrap: nowrap; }
     .w-logo-item__nom { flex: 1 1 0; font-size: .8125rem; min-width: 0; overflow-wrap: break-word; }
@@ -1344,7 +1348,7 @@
   </div>
   <div id="pPrint" aria-hidden="true"></div>
 <script>'use strict';
-var VERSION_WIDGET = '1.7.3';
+var VERSION_WIDGET = '1.8.0';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -5718,7 +5722,7 @@ var AIDE = {
             ] },
         'Le texte du document': { titre: 'écrivez sur la page, comme dans un traitement de texte.', points: [
                 'Cette étape s\'ouvre en pleine largeur ; « Retour au paramétrage », en haut, ramène au panneau.',
-                'Les colonnes de la liste sont des pastilles, remplacées par les valeurs de chaque ligne : tapez « { », « Insérer une colonne de la liste » dans le bandeau, ou cliquez une colonne à gauche.',
+                'Les colonnes de la liste sont des pastilles, remplacées par les valeurs de chaque ligne : tapez « { » ou « # », « Insérer une colonne de la liste » dans le bandeau, ou cliquez une colonne à gauche.',
                 'Un clic sur un élément de la page le choisit : ses réglages s\'ouvrent à gauche, et une barre au-dessus de lui le monte, le descend, le duplique ou le supprime.',
                 '« Insérer » ajoute un tableau, une image, un encadré, des colonnes… à l\'endroit du curseur.',
                 'Ctrl+B, Ctrl+I, Ctrl+U pour la mise en forme ; Ctrl+Z et Ctrl+Y pour annuler et rétablir ; Alt+F10 pour la barre d\'outils.',
@@ -11137,7 +11141,14 @@ async function proposerReprise(b) {
         return;
     }
     var g = o.b;
-    if (b.mode === 'edition' && g.initial !== b.initial) {
+    var gInitial = g.initial;
+    try {
+        gInitial = JSON.stringify(JSON.parse(g.initial), sansCondVide);
+    }
+    catch (e) {
+        gInitial = g.initial;
+    }
+    if (b.mode === 'edition' && gInitial !== b.initial) {
         logSecurite('INFO', 'Brouillon garde ignore : le document a ete modifie depuis');
         effacerBrouillonGarde(b);
         return;
@@ -11241,12 +11252,12 @@ function reconstruireBrouillon(b) {
         b.champsWordManquants = rw.manquants;
         b.tableauxWord = rw.tableaux;
     }
-    b.blocsGeneres = JSON.stringify(b.blocks);
+    b.blocsGeneres = JSON.stringify(b.blocks, sansCondVide);
     b.filtre = filtreParDefaut(b.layout, b.roles);
     b.filtres = filtresDepuisAncien(b.filtre, b.table);
     b.touche = false;
 }
-function blocsModifies(b) { return !!b && !!b.table && JSON.stringify(b.blocks || []) !== b.blocsGeneres; }
+function blocsModifies(b) { return !!b && !!b.table && JSON.stringify(b.blocks || [], sansCondVide) !== b.blocsGeneres; }
 function brancherTable(b, tid, opts) {
     var g = deviner(tid);
     var auto = nomEstAuto(b);
@@ -11433,12 +11444,12 @@ function ouvrirRetouche() {
     etat.brouillon = { mode: 'retouche', table: tid, sampleId: idDe(tid, i), layout: cfg.layout, page: JSON.parse(JSON.stringify(r && r.page ? r.page : (cfg.page || {}))), blocks: blocs,
         logos: (Array.isArray(cfg.logos) ? cfg.logos : (cfg.logo ? [cfg.logo] : [])).map(function (id) { return { id: id }; }), name: cfg.name, labelCol: cfg.labelCol,
         writeBack: cfg.writeBack || { enabled: false, col: null }, opts: cfg.opts || {}, ouverts: {}, vueDonnees: false, retoucheId: r ? r.id : null, choisi: null };
-    etat.brouillon.initialRetouche = JSON.stringify({ b: etat.brouillon.blocks, p: etat.brouillon.page });
+    etat.brouillon.initialRetouche = JSON.stringify({ b: etat.brouillon.blocks, p: etat.brouillon.page }, sansCondVide);
     afficherVue('retouche');
 }
 function retoucheModifiee() {
     var b = etat.brouillon;
-    return !!b && b.mode === 'retouche' && JSON.stringify({ b: b.blocks, p: b.page }) !== b.initialRetouche;
+    return !!b && b.mode === 'retouche' && JSON.stringify({ b: b.blocks, p: b.page }, sansCondVide) !== b.initialRetouche;
 }
 function rendreRetouche(zone) {
     var b = etat.brouillon;
@@ -11669,7 +11680,8 @@ function marquerTouche() {
     majEtiquetteDonnees();
     planifierVerif();
 }
-function modifie(b) { return !!b && (JSON.stringify(cfgBrouillon(b)) !== b.initial || logosEnAttente(b)); }
+function sansCondVide(k, v) { return k === 'cond' && v && typeof v === 'object' && !v.op ? undefined : v; }
+function modifie(b) { return !!b && (JSON.stringify(cfgBrouillon(b), sansCondVide) !== b.initial || logosEnAttente(b)); }
 function logosEnAttente(b) { return !!b && (b.logos || []).some(function (x) { return !!x.fichier; }); }
 function logosApercu(b) { return (b.logos || []).map(function (x) { return x.url ? { url: x.url } : { id: x.id }; }); }
 function libererLogos(b, tous) { (b && b.logos || []).forEach(function (x) { if (x.url && (tous || x.fichier)) {
@@ -12003,7 +12015,7 @@ async function changerRole(r, v) {
         b.filtres = filtresDepuisAncien(b.filtre, b.table);
     }
     b.blocks = genererBlocs(b.layout, b.table, b.enfant, b.opts, b.labelCol, b.roles);
-    b.blocsGeneres = JSON.stringify(b.blocks);
+    b.blocsGeneres = JSON.stringify(b.blocks, sansCondVide);
     marquerTouche();
     try {
         await assurerDonneesBrouillon();
@@ -12037,7 +12049,7 @@ async function changerVariante(cle, v) {
         b.opts.vierge = v === 'oui';
     }
     b.blocks = genererBlocs(b.layout, b.table, b.enfant, b.opts, b.labelCol, b.roles);
-    b.blocsGeneres = JSON.stringify(b.blocks);
+    b.blocsGeneres = JSON.stringify(b.blocks, sansCondVide);
     marquerTouche();
     redessinerEtape('pVariante_' + v);
     annoncer('Variante choisie. Le document est reconstruit.');
@@ -13404,7 +13416,7 @@ async function ouvrirEdition() {
     catch (e) {
         logSecurite('AVERTISSEMENT', 'Donnees pour l editeur', e);
     }
-    b.initial = JSON.stringify(cfgBrouillon(b));
+    b.initial = JSON.stringify(cfgBrouillon(b), sansCondVide);
     masquerLoader();
     afficherVue('assistant');
     relayer(proposerReprise(b), 'Reprise des modifications');
@@ -13512,7 +13524,7 @@ async function sauvegarderBrouillon() {
         await envoyerModeleWord(b);
         var cfg = JSON.parse(JSON.stringify(cfgBrouillon(b)));
         cfg.name = String(cfg.name || '').replace(/\s+/g, ' ').trim();
-        var gel = JSON.stringify(cfgBrouillon(b));
+        var gel = JSON.stringify(cfgBrouillon(b), sansCondVide);
         if (await conflitConfig(b)) {
             b.enCours = false;
             if (etat.brouillon === b) {
@@ -14126,7 +14138,7 @@ function listeSuggestions(o) {
         if (!options.length) {
             liste.appendChild(creer('li', { classe: 'w-suggest__vide', attrs: { role: 'presentation' }, texte: tx.vide }));
         }
-        activer(options.length ? 0 : -1);
+        activer(options.length && !(o.rienSiVide && !nq) ? 0 : -1);
         etatL.textContent = options.length ? pluriel(options.length, tx.un, tx.plusieurs) + '.' : tx.vide;
     };
     var activer = function (k) {
@@ -14160,7 +14172,7 @@ function listeSuggestions(o) {
         if (e.key === 'ArrowUp') {
             e.preventDefault();
             if (options.length) {
-                activer((actif - 1 + options.length) % options.length);
+                activer(actif < 0 ? options.length - 1 : (actif - 1 + options.length) % options.length);
             }
             return true;
         }
@@ -14279,17 +14291,22 @@ function champTexteRiche(bl, cle, libelle, o) {
             ajusterHauteur(champ);
         }
         retenir();
-        if (e && e.inputType === 'insertText' && e.data === '{') {
+        if (e && e.inputType === 'insertText' && (e.data === '{' || e.data === '#') && !e.isComposing) {
             var pos = champ.selectionStart;
-            if (pos > 0 && champ.value.charAt(pos - 2) !== '\\') {
+            var precC = champ.value.charAt(pos - 2);
+            if (pos > 0 && (e.data === '{' ? precC !== '\\' : (pos === 1 || /\s/.test(precC)))) {
                 ouvrirEnLigne(pos - 1);
+                return;
             }
-            return;
+            if (e.data === '{') {
+                return;
+            }
         }
         if (enLigne) {
             var c = champ.selectionStart;
             var q = champ.value.slice(enLigne.debut + 1, c);
-            if (c <= enLigne.debut || champ.value.charAt(enLigne.debut) !== '{' || /[{}\n]/.test(q) || q.length > 60) {
+            var carC = champ.value.charAt(enLigne.debut);
+            if (c <= enLigne.debut || (carC !== '{' && carC !== '#') || /[{}\n]/.test(q) || q.length > 60 || (carC === '#' && /^\s/.test(q))) {
                 fermerSuggestions();
                 return;
             }
@@ -14299,7 +14316,7 @@ function champTexteRiche(bl, cle, libelle, o) {
     var ouvrirEnLigne = function (debut) {
         champ.setAttribute('role', 'combobox');
         champ.setAttribute('aria-autocomplete', 'list');
-        var l = listeSuggestions({ id: id + 'Sugg', groupes: groupes, filtre: false, combo: champ, ancre: champ, garder: [champ],
+        var l = listeSuggestions({ id: id + 'Sugg', groupes: groupes, filtre: false, rienSiVide: champ.value.charAt(debut) === '#', combo: champ, ancre: champ, garder: [champ],
             surChoix: function (valeur) { var d = enLigne ? enLigne.debut : champ.selectionStart; inserer(valeur, d, champ.selectionStart); },
             surFermeture: function () { enLigne = null; champ.removeAttribute('role'); champ.removeAttribute('aria-autocomplete'); champ.removeAttribute('aria-expanded'); champ.removeAttribute('aria-controls'); } });
         enLigne = { debut: debut, liste: l };
@@ -14361,7 +14378,7 @@ function champTexteRiche(bl, cle, libelle, o) {
     }
     return creer('div', { classe: 'fr-input-group w-champ-texte' }, [creer('label', { classe: 'fr-label', attrs: { 'for': id } }, [libelle, o.aide ? creer('span', { classe: 'fr-hint-text', texte: o.aide }) : null]),
         creer('div', { classe: 'fr-mt-1v' }, [outils]), champ,
-        creer('p', { classe: 'fr-sr-only', id: id + 'Aide', texte: 'Tapez une accolade ouvrante pour ajouter un champ.' }), alerteChamps]);
+        creer('p', { classe: 'fr-sr-only', id: id + 'Aide', texte: 'Tapez « { » ou « # » pour ajouter un champ.' }), alerteChamps]);
 }
 var TAILLES = [{ valeur: 'S', libelle: 'Petite' }, { valeur: 'M', libelle: 'Moyenne' }, { valeur: 'L', libelle: 'Grande' }, { valeur: 'XL', libelle: 'Très grande' }];
 var POLICES = [{ valeur: 'sans', libelle: 'Marianne (police de l\'État)' }, { valeur: 'serif', libelle: 'Spectral (avec empattements)' }, { valeur: 'arial', libelle: 'Arial' },
@@ -14386,7 +14403,7 @@ function editeurBloc(bl, dedans, o) {
             l.push(creer('div', { classe: 'w-ligne2' }, [segmentAlign(bl, 'align'), caseBloc(bl, 'spaced', 'Lettres espacées')]));
             break;
         case 'paragraph':
-            l.push(surPage ? null : champTexteRiche(bl, 'text', 'Texte', { lignes: 5, aide: 'Tapez « { » pour insérer une colonne de la liste. Une ligne vide commence un nouveau paragraphe. Une ligne qui commence par « • » et une espace est une puce. Une ligne faite seulement de champs vides est sautée. {Colonne date|longue} donne une date en toutes lettres.' }));
+            l.push(surPage ? null : champTexteRiche(bl, 'text', 'Texte', { lignes: 5, aide: 'Tapez « { » ou « # » pour insérer une colonne de la liste. Une ligne vide commence un nouveau paragraphe. Une ligne qui commence par « • » et une espace est une puce. Une ligne faite seulement de champs vides est sautée. {Colonne date|longue} donne une date en toutes lettres.' }));
             l.push(creer('div', { classe: 'w-ligne2' }, [choixListe(bl, 'size', 'Taille', TAILLES_TEXTE), choixListe(bl, 'color', 'Couleur', COULEURS_TEXTE), segmentAlign(bl, 'align', false, true)]));
             break;
         case 'fields':
@@ -16229,7 +16246,7 @@ function instantaneDoc(b) {
         return null;
     }
     try {
-        return JSON.stringify({ blocks: b.blocks, page: b.page || null });
+        return JSON.stringify({ blocks: b.blocks, page: b.page || null }, sansCondVide);
     }
     catch (e) {
         return null;
@@ -16561,7 +16578,7 @@ function fmtEntoure(a, d, f) {
 }
 function insererChampCourrier(z, valeur, sel) {
     var ok = operer(z, function (M, s) {
-        var acc = M.a[s.debut] && M.a[s.debut].t === 'c' && M.a[s.debut].v === '{';
+        var acc = M.a[s.debut] && M.a[s.debut].t === 'c' && (M.a[s.debut].v === '{' || M.a[s.debut].v === '#');
         var f = acc ? { b: M.a[s.debut].b, i: M.a[s.debut].i, u: M.a[s.debut].u, x: M.a[s.debut].x, h: M.a[s.debut].h } : fmtEntoure(M.a, s.debut, s.fin);
         M.a.splice(s.debut, s.fin - s.debut, { t: 'f', v: valeur, b: f.b, i: f.i, u: f.u, x: f.x, h: f.h });
         return [s.debut + 1, s.debut + 1];
@@ -16740,27 +16757,56 @@ function surAvantSaisie(e, z) {
     }
     debutModif(z, false);
 }
+function carAvantNoeud(zone, nd) {
+    var n = nd;
+    while (n && n !== zone && !n.previousSibling) {
+        n = n.parentNode;
+        if (n && n !== zone && /^(P|DIV|LI|TD|TH|H[1-6])$/.test(n.nodeName)) {
+            return '';
+        }
+    }
+    if (!n || n === zone) {
+        return '';
+    }
+    var p = n.previousSibling;
+    while (p) {
+        if (p.nodeName === 'BR' || /^(P|DIV|LI|TABLE|UL|OL|H[1-6])$/.test(p.nodeName)) {
+            return '';
+        }
+        var t = p.textContent || '';
+        if (t) {
+            return t.charAt(t.length - 1);
+        }
+        p = p.previousSibling;
+    }
+    return '';
+}
 function surSaisie(e, z) {
     var res = parcourirZone(z.el, { titre: z.titre });
     z.bl.text = modeleVersTexte(res.pars, z.titre);
     finModif(z);
     var s = window.getSelection();
     var r = s && s.rangeCount ? s.getRangeAt(0) : null;
-    if (e && e.inputType === 'insertText' && e.data === '{' && r && r.collapsed && r.startContainer.nodeType === 3 && r.startOffset > 0) {
+    if (e && e.inputType === 'insertText' && (e.data === '{' || e.data === '#') && !e.isComposing && r && r.collapsed && r.startContainer.nodeType === 3 && r.startOffset > 0) {
         var nd = r.startContainer;
-        if (nd.data.charAt(r.startOffset - 2) !== '\\') {
+        var prec = r.startOffset > 1 ? nd.data.charAt(r.startOffset - 2) : carAvantNoeud(z.el, nd);
+        if (e.data === '{' ? prec !== '\\' : (prec === '' || /\s/.test(prec))) {
             ouvrirChampsEnLigne(z, nd, r.startOffset - 1);
+            return;
         }
-        return;
+        if (e.data === '{') {
+            return;
+        }
     }
     if (_ec.enLigne) {
         var L = _ec.enLigne;
-        if (!r || !r.collapsed || r.startContainer !== L.noeud || r.startOffset <= L.debut || L.noeud.data.charAt(L.debut) !== '{') {
+        var car = L.noeud.data.charAt(L.debut);
+        if (!r || !r.collapsed || r.startContainer !== L.noeud || r.startOffset <= L.debut || (car !== '{' && car !== '#')) {
             fermerSuggestions();
             return;
         }
         var q = L.noeud.data.slice(L.debut + 1, r.startOffset);
-        if (/[{}\n]/.test(q) || q.length > 60) {
+        if (/[{}\n]/.test(q) || q.length > 60 || (car === '#' && /^\s/.test(q))) {
             fermerSuggestions();
             return;
         }
@@ -16972,7 +17018,7 @@ function ouvrirChampsEnLigne(z, noeud, debut) {
     }
     z.el.setAttribute('role', 'combobox');
     z.el.setAttribute('aria-autocomplete', 'list');
-    var l = listeSuggestions({ id: 'pCourrierSugg', groupes: optionsChamps(etat.brouillon.table, true), filtre: false, combo: z.el, ancre: ancre, garder: [z.el],
+    var l = listeSuggestions({ id: 'pCourrierSugg', groupes: optionsChamps(etat.brouillon.table, true), filtre: false, rienSiVide: noeud.data.charAt(debut) === '#', combo: z.el, ancre: ancre, garder: [z.el],
         surChoix: function (valeur) {
             var L = _ec.enLigne;
             var s = window.getSelection();
@@ -17292,8 +17338,8 @@ function barreOutilsCourrier(info) {
         groupe('Insérer', elementsInseres.concat([ins]))
     ];
     var barre = creer('div', { classe: 'w-outils-texte w-ec-outils', id: 'pOutilsCourrier', attrs: { role: 'toolbar', 'aria-label': etat.brouillon && !estTypeLettre(etat.brouillon.layout) ? 'Barre d\'outils de la page' : 'Barre d\'outils du courrier', 'aria-controls': 'pCourrier' } }, [
-        creer('div', { classe: 'w-ec-ligne' }, ligne1),
-        creer('div', { classe: 'w-ec-ligne' }, ligne2.concat([info || null])),
+        creer('div', { classe: 'w-ec-ligne' }, ligne1.concat([info || null])),
+        creer('div', { classe: 'w-ec-ligne' }, ligne2),
         creer('span', { classe: 'fr-sr-only', id: 'pOutilsCible', attrs: { 'aria-hidden': 'true' } })
     ]);
     barre.addEventListener('keydown', function (e) {
@@ -19343,7 +19389,7 @@ function editeurCourrier() {
     var donnees = !!b.vueDonnees;
     var aide = creer('p', { classe: 'fr-sr-only', id: 'pCourrierAide', texte: donnees
             ? (!estTypeLettre(b.layout) ? 'La page' : 'Le courrier') + ' tel' + (!estTypeLettre(b.layout) ? 'le' : '') + ' qu\'il' + (!estTypeLettre(b.layout) ? 'le' : '') + ' sera imprimé' + (!estTypeLettre(b.layout) ? 'e' : '') + ' pour la ligne affichée. Pour écrire, revenez à « Voir les champs ».'
-            : 'Écrivez dans la page. Tapez « { » pour ajouter un champ ; Alt+F10 pour la barre d\'outils.' });
+            : 'Écrivez dans la page. Tapez « { » ou « # » pour ajouter un champ ; Alt+F10 pour la barre d\'outils.' });
     var info = creer('span', { classe: 'w-mention w-ec-info', id: 'pApercuBInfo', attrs: { 'aria-live': 'polite' } });
     var cadre = creer('div', { classe: 'w-feuilles w-ec-cadre', id: 'pCourrierCadre' }, [creer('div', { classe: 'w-ec-ancre', id: 'pCourrierAncre', attrs: { 'aria-hidden': 'true' } }),
         donnees ? creer('div', { classe: 'w-pages', id: 'pApercuB', attrs: { role: 'region', 'aria-label': (!estTypeLettre(b.layout) ? 'Page' : 'Courrier') + ' avec les données de la ligne affichée' } }) : creer('div', { classe: 'w-ec-page-zone', id: 'pCourrier' })]);
