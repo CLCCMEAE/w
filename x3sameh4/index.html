@@ -42,6 +42,7 @@
     .w-bandeau__fuseau { display: inline-flex; align-items: center; gap: .25rem; margin-right: .75rem; font-size: .75rem; line-height: 1.5; color: var(--text-mention-grey); white-space: nowrap; vertical-align: middle; }
     .w-bandeau__fuseau-court { display: none; }
     @media (max-width: 75em) { .w-bandeau__fuseau-nom { display: none; } .w-bandeau__fuseau-court { display: inline; } }
+    @media (max-width: 30em) { .w-bandeau__fuseau-pre { display: none; } }
     .w-bandeau__version {position:absolute;right:0;bottom:100%;margin-bottom:.125rem;font-size:.75rem;line-height:1;color:var(--text-mention-grey);font-weight:400;white-space:nowrap}
     .w-bandeau__homologue{margin-left:.5rem;white-space:nowrap}
     .w-bandeau__homologue[hidden]{display:none}
@@ -831,6 +832,8 @@
     .s-jr__resa--attente { background: repeating-linear-gradient(135deg, var(--background-contrast-warning) 0 6px, var(--background-default-grey) 6px 12px); outline: 1px dashed var(--border-plain-warning); outline-offset: -1px; }
     .s-jr__resa-heure { font-weight: 700; }
     .s-jr__resa-objet { color: var(--text-mention-grey); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    .s-jr__resa--inactif { z-index: 0; background: var(--background-alt-grey); border-left-color: var(--border-default-grey); color: var(--text-mention-grey); pointer-events: none; }
+    .s-jr__resa--inactif .s-jr__resa-heure, .s-jr__resa--inactif .s-jr__resa-qui, .s-jr__resa--inactif .s-jr__resa-objet { text-decoration: line-through; }
     .s-jr__fantome { position: absolute; left: 3px; right: 3px; display: none; align-items: center; justify-content: center; gap: .375rem; border: 2px dashed var(--border-plain-success); background: color-mix(in srgb, var(--background-flat-success) 12%, transparent); pointer-events: none; z-index: 1; font-size: .75rem; font-weight: 700; color: var(--text-default-success); }
     .s-jr__plus { width: 1.75rem; height: 1.75rem; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--background-flat-success); color: var(--text-inverted-success); }
     .s-sem { display: flex; flex-direction: column; min-height: 20rem; }
@@ -853,6 +856,7 @@
       background: var(--background-flat-success); color: var(--text-inverted-success); }
     .s-sem__case:hover .s-sem__plus, .s-sem__case:focus-visible .s-sem__plus { display: inline-flex; }
     .s-sem__mien { position: relative; z-index: 1; font: inherit; font-size: .75rem; font-weight: 700; border: 0; padding: .125rem .375rem; background: var(--s-couleur, var(--background-action-high-blue-france)); color: var(--text-inverted-blue-france); cursor: pointer; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .s-sem__mien--inactif { background: var(--background-contrast-grey); color: var(--text-mention-grey); text-decoration: line-through; }
     .s-sem__legende { margin: .5rem 0 0; }
     .s-sem__autres { position: relative; z-index: 1; font-size: .75rem; font-weight: 700; color: var(--text-action-high-blue-france); }
     .s-sem__case--cible { outline: 3px solid var(--border-plain-success); outline-offset: -3px; background: var(--background-contrast-success); }
@@ -1318,7 +1322,7 @@ async function nettoyerEmailsDocument(tablesEnPlus) {
         etat.nettoyageEmailsEnCours = false;
     }
 }
-var VERSION_WIDGET = '1.2.13';
+var VERSION_WIDGET = '1.2.14';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 function couleurChoixSure(v) {
@@ -1677,6 +1681,10 @@ function validationPrevue(c) {
     var r = reglesDe(c);
     return r.validation !== 'jamais' || !!r.validationPersonnes || !!r.validationDuree || !!r.validationRepetees;
 }
+function traitementPrevu(c) {
+    var f = c && c.formulaire && typeof c.formulaire === 'object' ? c.formulaire : {};
+    return validationPrevue(c) || (Array.isArray(f.demandes) && f.demandes.some(function (x) { return !!x && typeof x.col === 'string' && !!x.col; }));
+}
 function pagesTraitement(cle) {
     return Object.keys(etat.copies || {}).filter(function (x) { return etat.copies[x].gestion && (etat.copies[x].plans || []).indexOf(cle) !== -1 && etat.nomsPages && etat.nomsPages[x]; });
 }
@@ -1717,7 +1725,7 @@ async function publierPagesSalles() {
     catch (e) {
         logSecurite('INFO', 'Page des agents non rangée', e);
     }
-    if (!pagesTraitement(cle).length) {
+    if (!pagesTraitement(cle).length && traitementPrevu((etat.brouillon && etat.brouillon.cfg) || etat.config)) {
         await publierPageTraitement();
     }
     else {
@@ -3010,7 +3018,7 @@ function afficherFuseau() {
     z.appendChild(creer('span', { classe: 'fr-icon-time-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }));
     z.appendChild(creer('span', { classe: 'fr-sr-only', texte: 'Dates et heures affichées à l\'heure de votre ordinateur : ' + nom + (decalage ? ', ' + decalage : '') + '.' }));
     z.appendChild(creer('span', { classe: 'w-bandeau__fuseau-nom', texte: 'Heures affichées : ' + nom + (decalage ? ' (' + decalage + ')' : ''), attrs: { 'aria-hidden': 'true' } }));
-    z.appendChild(creer('span', { classe: 'w-bandeau__fuseau-court', texte: decalage || nom, attrs: { 'aria-hidden': 'true' } }));
+    z.appendChild(creer('span', { classe: 'w-bandeau__fuseau-court', attrs: { 'aria-hidden': 'true' } }, [creer('span', { classe: 'w-bandeau__fuseau-pre', texte: 'Heures : ' }), decalage || nom]));
     z.hidden = false;
 }
 function localeDoc() { return 'fr-FR'; }
@@ -4985,7 +4993,7 @@ var AIDE = {
                 'Les pages des agents et des valideurs se partagent dans « Partager ».'
             ] },
         'Partager': { titre: 'les pages des agents.', points: [
-                '« Partager les pages « 🚪 Réserver une salle » et « ' + NOM_PAGE_TRAITEMENT + ' » » crée la page des agents et celle des valideurs et des gestionnaires (réservé aux propriétaires), une fois les salles, les règles et le formulaire réglés. Ce qui reste à vérifier s\'affiche juste au-dessus du bouton.',
+                '« Partager les pages « 🚪 Réserver une salle » et « ' + NOM_PAGE_TRAITEMENT + ' » » crée la page des agents et celle des valideurs et des gestionnaires (réservé aux propriétaires), une fois les salles, les règles et le formulaire réglés. Sans validation ni demande particulière, le bouton devient « Partager la page « 🚪 Réserver une salle » » et ne crée que la page des agents. Ce qui reste à vérifier s\'affiche juste au-dessus du bouton.',
                 'Chaque page se modifie ou se retire depuis la liste.'
             ] }
     },
@@ -4998,7 +5006,7 @@ var AIDE = {
         { q: 'Pourquoi une salle n\'est-elle pas proposée ?', r: 'Elle est déjà prise sur ce créneau (ou sur une des dates d\'une réservation répétée), fermée ce jour-là, ses règles propres ne le permettent pas, ou elle est trop petite alors que les règles refusent les salles trop petites. La raison est écrite sous la salle.' },
         { q: 'Une réservation annulée bloque-t-elle la salle ?', r: 'Non. Refusée ou annulée, une réservation libère la salle : elle reste dans la table, avec son statut, pour l\'historique.' },
         { q: 'Pourquoi ne puis-je plus annuler ma réservation ?', r: 'Les règles du poste fixent un délai : passé ce délai, prévenez un gestionnaire, qui peut changer le statut.' },
-        { q: 'Comment montrer le planning sans les paramétrages ?', r: 'Dans la console, « Pour toutes les salles », « Partager » : le bouton de partage crée la page des agents et celle des valideurs et des gestionnaires (réservé aux propriétaires). Chaque page se modifie ou se retire ensuite depuis la liste.' },
+        { q: 'Comment montrer le planning sans les paramétrages ?', r: 'Dans la console, « Pour toutes les salles », « Partager » : le bouton de partage crée la page des agents et, si une validation ou des demandes particulières sont prévues, celle des valideurs et des gestionnaires (réservé aux propriétaires). Chaque page se modifie ou se retire ensuite depuis la liste.' },
         { q: 'Comment imprimer ?', r: 'Avec l\'icône d\'imprimante en bas du panneau de gauche : l\'affichage en cours, avec son titre et la légende. Dans « Statistiques », « Imprimer ou enregistrer en PDF ».' }
     ]
 };
@@ -7421,7 +7429,7 @@ function barreNavigation() {
         bouton('Aujourd\'hui', 'secondaire', null, function () { allerAuJour(aujourdhuiMur(fuseauPlan(etat.config)), true); }, { petit: true, id: 'pAujourdhui' })
     ]);
     nav.hidden = sansNav;
-    var libellesPer = { jour: ['Jour précédent', 'Jour suivant'], avalider: ['Jour précédent', 'Jour suivant'], semaine: ['Semaine précédente', 'Semaine suivante'], mois: ['Mois précédent', 'Mois suivant'] }[v.mode] || ['Période précédente', 'Période suivante'];
+    var libellesPer = { jour: ['Jour précédent', 'Jour suivant'], avalider: ['Jour précédent', 'Jour suivant'], occupation: ['Jour précédent', 'Jour suivant'], semaine: ['Semaine précédente', 'Semaine suivante'], mois: ['Mois précédent', 'Mois suivant'] }[v.mode] || ['Période précédente', 'Période suivante'];
     var titre = creer('h2', { classe: 'fr-h5 w-barre-vue__titre' + (v.mode === 'stats' ? ' fr-sr-only' : ''), id: 'titreVue', attrs: { tabindex: '-1' } }, v.mode === 'salles' ? ['Les salles'] : v.mode === 'libres' ? ['Trouver une salle'] : v.mode === 'avalider' ? ['À traiter'] : v.mode === 'stats' ? ['Statistiques'] : (v.mode === 'list' ? [etat.config.name || 'Planning sans titre']
         : [creer('span', { classe: 's-titre-nav' }, [boutonIcone(libellesPer[0], 'arrow-left-s-line', function () { deplacerPeriode(-1); }, { id: 'pPrec' }), periode,
             boutonIcone(libellesPer[1], 'arrow-right-s-line', function () { deplacerPeriode(1); }, { id: 'pSuiv' }), creer('span', { classe: 'c-aller' }, [choixDate, aller])])]));
@@ -8207,7 +8215,7 @@ function rendrePlan(zone) {
     cont.appendChild(creer('div', { classe: 'w-volet__tete' }, [creer('p', { classe: 'w-volet__titre', texte: statsSimple ? 'Filtres' : vueSimple() ? 'Rechercher une salle' : 'Réserver et suivre' }),
         bouton('Fermer le panneau', 'discret', 'close-line', function () { ouvrirVoletMobile(false); }, { petit: true, iconeSeule: true, id: 'pVoletFermer' })]));
     if (etat.page && !statsSimple && peutAjouterEvenements() && !estPageGestion()) {
-        cont.appendChild(creer('div', { classe: 'w-volet__bloc' }, [bouton('Réserver une salle', null, 'add-line', ajouterEvenement, { id: 'pNouvelle', classe: 's-pleine' })]));
+        cont.appendChild(creer('div', { classe: 'w-volet__bloc' }, [bouton('Réserver une salle', null, 'add-line', ajouterEvenement, { id: 'pNouvelle', classe: 's-pleine', desactive: accesDesactive() })]));
     }
     if (vueSimple() && !statsSimple && !(estPageGestion() && v.mode === 'list')) {
         if (v.mode === 'avalider' || estPageGestion()) {
@@ -8336,7 +8344,7 @@ function rendrePlan(zone) {
     var principal = creer('div', { classe: 'w-principal' });
     principal.appendChild(creer('p', { classe: 'gp-impression-titre', id: 'pImpression' }));
     principal.appendChild(creer('div', { classe: 'w-mobile-actions' }, [
-        peutAjouterEvenements() ? bouton('Réserver une salle', null, 'add-line', ajouterEvenement, { petit: true, id: 'pAjouterMobile' }) : null,
+        peutAjouterEvenements() ? bouton('Réserver une salle', null, 'add-line', ajouterEvenement, { petit: true, id: 'pAjouterMobile', desactive: accesDesactive() }) : null,
         bouton('Recherche et filtres', 'secondaire', 'filter-line', function () { ouvrirVoletMobile(true); }, { petit: true, id: 'pVoletMobile', classe: 'w-volet-mobile', attrs: { 'aria-controls': 'pVolet', 'aria-expanded': etat.voletMobile ? 'true' : 'false' } })
     ]));
     principal.appendChild(barreOutils());
@@ -8354,7 +8362,7 @@ function rendrePlan(zone) {
 function barreOutils() {
     var nav = barreNavigation();
     var b = barreVue(nav.titre, [], [nav.nav, nav.vues]);
-    if (etat.v && ((etat.v.mode === 'avalider' && estConsoleAdmin()) || (estPageGestion() && ['jour', 'semaine', 'mois', 'list'].indexOf(etat.v.mode) === -1))) {
+    if (etat.v && ((etat.v.mode === 'avalider' && estConsoleAdmin()) || (estPageGestion() && ['jour', 'semaine', 'mois', 'list', 'occupation'].indexOf(etat.v.mode) === -1))) {
         b.hidden = true;
     }
     return b;
@@ -10804,7 +10812,7 @@ function blocDroits() {
         { titre: 'Ouvrir les règles', texte: 'Panneau de gauche, rubrique « Outils », « Permissions avancées ». En bas de la page, dans « Règles spéciales », la case « Autoriser les Éditeurs à modifier la structure » doit être décochée : sinon les agents contournent toutes les règles. Si votre document a une règle commune en tête de chaque table (personnes inactives, par exemple), gardez-la en première ligne de chaque table ci-dessous.', modele: modeleReglesSpeciales() },
         { titre: 'Comment poser une règle', texte: 'Bouton « Ajouter des règles pour la table », choisissez la table : un bloc « Règles pour la table » apparaît. Le « + » ajoute une ligne ; collez la condition copiée ici. Cliquez sur une lettre pour la passer au vert (autorisé), cliquez encore pour la passer au rouge barré (refusé). R : lecture, U : modification, C : création, D : suppression. Les lignes se lisent de haut en bas : la première qui correspond à la personne s\'applique.', modele: modeleBarreAcl(titreOwner()) },
         { titre: 'Cacher la page Admin', texte: 'Cette table n\'a qu\'une colonne : ne recopiez pas les règles d\'une autre table.', modele: modeleAcl(titreOwner(), [{ colonnes: 'Toutes', regles: [proprio, { droits: tout(false) }] }], 'aAclA') },
-        trouverTraitement() || validationPrevue(c) ? { titre: 'Cacher la page de traitement', texte: 'La page « ' + NOM_PAGE_TRAITEMENT + ' » n\'est vue que par les propriétaires et les valideurs.', modele: modeleAcl(titreTraitement(), [{ colonnes: 'Toutes', regles: [proprio].concat(tp ? [{ condition: valideur, droits: { R: true, U: false, C: false, D: false }, note: 'valideurs' }] : []).concat([{ droits: tout(false) }]) }], 'aAclT') } : null,
+        trouverTraitement() || traitementPrevu(c) ? { titre: 'Cacher la page de traitement', texte: 'La page « ' + NOM_PAGE_TRAITEMENT + ' » n\'est vue que par les propriétaires et les valideurs.', modele: modeleAcl(titreTraitement(), [{ colonnes: 'Toutes', regles: [proprio].concat(tp ? [{ condition: valideur, droits: { R: true, U: false, C: false, D: false }, note: 'valideurs' }] : []).concat([{ droits: tout(false) }]) }], 'aAclT') } : null,
         { titre: 'Protéger les réglages du widget', texte: 'La deuxième ligne rend la ligne témoin illisible : c\'est ainsi que le widget sait qui est propriétaire. Laissez « Tous les autres » sans réglage : la table sert aussi aux autres widgets.', modele: modeleAcl(biblio, [{ colonnes: 'Toutes', regles: [proprio,
             { condition: 'rec.CLE == "' + CLE_ACCES_PARAMETRAGE + '"' + duW, droits: tout(false) },
             { condition: centrale ? 'rec.WIDGET == "' + NOM_WIDGET + '" or newRec.WIDGET == "' + NOM_WIDGET + '"' : 'user.Access != OWNER', droits: { R: true, U: false, C: false, D: false } },
@@ -11067,8 +11075,8 @@ function etapeGeneral(partie) {
             !aAgents && pageAgentsDoc ? creer('p', { classe: 'w-texte' }, ['Une seule page pour les agents : « ', creer('strong', { texte: etat.nomsPages[pageAgentsDoc] }), ' ». Pour y montrer ce planning, modifiez-la (crayon) et cochez ce planning.']) : null,
             aAgents || pageAgentsDoc ? null : avantPublication(c),
             aAgents || pageAgentsDoc ? null : mentionReserveSa('aPageAgentsReserve', reserveSa('partager crée des pages dans le document.')),
-            aAgents || pageAgentsDoc ? null : appliquerReserveSa(bouton(pagesTraitement(etat.cleConfig).length ? 'Partager la page « 🚪 Réserver une salle »' : 'Partager les pages « 🚪 Réserver une salle » et « ' + NOM_PAGE_TRAITEMENT + ' »', null, 'send-plane-line', function () { return publierPagesSalles(); }, { petit: true, id: 'aPageAgents', classe: 's-gen-bouton' }), reserveSa('partager crée des pages dans le document.'), 'aPageAgentsReserve'),
-            (aAgents || pageAgentsDoc) && !pagesTraitement(etat.cleConfig).length ? creer('div', { classe: 'fr-mt-3w' }, [
+            aAgents || pageAgentsDoc ? null : appliquerReserveSa(bouton(pagesTraitement(etat.cleConfig).length || !traitementPrevu(c) ? 'Partager la page « 🚪 Réserver une salle »' : 'Partager les pages « 🚪 Réserver une salle » et « ' + NOM_PAGE_TRAITEMENT + ' »', null, 'send-plane-line', function () { return publierPagesSalles(); }, { petit: true, id: 'aPageAgents', classe: 's-gen-bouton' }), reserveSa('partager crée des pages dans le document.'), 'aPageAgentsReserve'),
+            (aAgents || pageAgentsDoc) && !pagesTraitement(etat.cleConfig).length && traitementPrevu(c) ? creer('div', { classe: 'fr-mt-3w' }, [
                 creer('p', { classe: 'w-texte', texte: 'La page des valideurs et des gestionnaires : réservations à traiter, planning, annulations et statistiques. Elle est cachée aux agents.' }),
                 mentionReserveSa('aPageTraitementReserve', reserveSa('partager crée une page dans le document.')),
                 appliquerReserveSa(bouton('Partager la page « ' + NOM_PAGE_TRAITEMENT + ' »', 'secondaire', 'send-plane-line', publierPageTraitement, { id: 'aPageTraitement' }), reserveSa('partager crée une page dans le document.'), 'aPageTraitementReserve')]) : null,
@@ -11079,7 +11087,8 @@ function etapeGeneral(partie) {
         return creer('div', { classe: 'w-general' }, [grilleParam([[col1]], '2-1')]);
     }
     if (partie === 'publier') {
-        return creer('div', { classe: 'w-general' }, [creer('p', { classe: 'w-texte', texte: 'Partager crée deux pages : « Réserver une salle », pour les agents, et « ' + NOM_PAGE_TRAITEMENT + ' », pour les valideurs et les gestionnaires, cachée aux agents.' }), grilleParam([[col3, blocFormulaireAcces()]], '2-1')]);
+        return creer('div', { classe: 'w-general' }, [creer('p', { classe: 'w-texte', texte: traitementPrevu(c) || pagesTraitement(etat.cleConfig).length ? 'Partager crée deux pages : « Réserver une salle », pour les agents, et « ' + NOM_PAGE_TRAITEMENT + ' », pour les valideurs et les gestionnaires, cachée aux agents.'
+            : 'Partager crée une page : « Réserver une salle », pour les agents. La page « ' + NOM_PAGE_TRAITEMENT + ' », pour les valideurs et les gestionnaires, s\'ajoute quand une validation ou des demandes particulières sont prévues (« Règles communes », « Le formulaire »).' }), grilleParam([[col3, blocFormulaireAcces()]], '2-1')]);
     }
     if (partie === 'droits') {
         return creer('div', { classe: 'w-general' }, [grilleParam([[col2]], '2-1'), sectionPersonnesSalles()]);
@@ -11810,6 +11819,16 @@ function majAValiderAgent() {
     if (!z) {
         return;
     }
+    if (accesDesactive()) {
+        if (!document.getElementById('pAccesDesactive')) {
+            vider(z);
+            var ad = alerte('warning', null, TEXTE_ACCES_DESACTIVE);
+            ad.id = 'pAccesDesactive';
+            ad.setAttribute('role', 'status');
+            z.appendChild(ad);
+        }
+        return;
+    }
     vider(z);
     if (!etat.page || estPageGestion() || !(estValideurSalles() || etat.peutParametrer)) {
         return;
@@ -12045,6 +12064,7 @@ function traceStatut(it) {
     return v;
 }
 function statutInactif(it) { return !!it && (statutInactifValeur(texteStatut(it), etat.config) || demandeExpiree(it)); }
+function annuleeOuRefusee(it) { return !!it && statutInactifValeur(texteStatut(it), etat.config); }
 function maintenantCache() {
     var t = Date.now();
     if (!etat.maintCache || t - etat.maintCache.t > 20000) {
@@ -14445,6 +14465,10 @@ function prochainJourOuvert(c, w) {
 function nomJour(w) { return majusculeInitiale(JOURS_NOMS[rangJour(w)]); }
 function ouvrirReservation(pre) {
     pre = pre || {};
+    if (accesDesactive()) {
+        signalerAccesDesactive();
+        return;
+    }
     if (!pre.interne) {
         if (pre.salle && typeof pre.debut === 'number') {
             return ouvrirConfirmation({ salle: pre.salle, debut: pre.debut, fin: typeof pre.fin === 'number' ? pre.fin : pre.debut + 3600 });
@@ -15228,6 +15252,10 @@ async function enregistrerReservation() {
         return;
     }
     masquerErreur();
+    if (accesDesactive()) {
+        erreurReservation(null, TEXTE_ACCES_DESACTIVE);
+        return;
+    }
     var lus = lireInfosReservation(res, false);
     if (!lus) {
         return;
@@ -15329,6 +15357,14 @@ async function enregistrerReservation() {
             ids = ret2 && ret2.retValues && Array.isArray(ret2.retValues[0]) ? ret2.retValues[0] : [];
         }
         await rafraichirMaintenant();
+        var simultanee = await annulerSiPriseEnMemeTemps(ids);
+        if (simultanee) {
+            masquerLoader();
+            res.etape = res.direct ? 3 : 2;
+            rendreReservation('rCorps');
+            erreurReservation(null, simultanee);
+            return;
+        }
         var depasse = await controlerLimitePersonne(ids);
         if (depasse) {
             masquerLoader();
@@ -15374,6 +15410,79 @@ async function enregistrerReservation() {
         }
         afficherErreur(estRefusEcriture(e) ? 'Vos droits ne permettent pas d\'enregistrer cette réservation.' : 'La réservation n\'a pas pu être enregistrée.', e);
     }
+}
+function creeeAvant(a, b) {
+    var ca = valeurLigne(a.i, 'CREE_LE'), cb = valeurLigne(b.i, 'CREE_LE');
+    if (typeof ca === 'number' && typeof cb === 'number' && ca !== cb) {
+        return ca < cb;
+    }
+    return a.id < b.id;
+}
+function nomQuiAReserve(it) {
+    var c = etat.config;
+    var email = String(valeurCellule(valeurLigne(it.i, 'CREE_PAR')) || '').trim().toLowerCase();
+    var p = email ? (etat.personnes || []).filter(function (x) { return x.email === email; })[0] : null;
+    if (p && (p.prenom || p.nom)) {
+        return nomPersonneSalles(p);
+    }
+    var dem = c.colDemandeur ? texteValeur(it, c.colDemandeur) : '';
+    if (dem && dem.indexOf('@') === -1) {
+        return dem;
+    }
+    var n = nomDepuisAdresse(dem || email);
+    return [n.prenom, n.nom].filter(Boolean).join(' ') || 'Une autre personne';
+}
+async function annulerSiPriseEnMemeTemps(ids) {
+    var c = etat.config;
+    var sv = statutsDe(c);
+    if (!estAgent() || !ids.length || !c.colStatus || !sv.annulee) {
+        return '';
+    }
+    try {
+        etat.donnees = await lireTable(c.table);
+        construireItems();
+    }
+    catch (e) {
+        logSecurite('AVERTISSEMENT', 'Relecture après réservation non aboutie : réservations simultanées non contrôlées', e);
+        return '';
+    }
+    var autre = null;
+    var miennes = ids.filter(function (id) {
+        var m = etat.parId ? etat.parId[id] : null;
+        if (!m || m.s === null || statutInactif(m)) {
+            return false;
+        }
+        var g = reservationsQuiGenent(m.couloirs[0], m.s - reglesDe(c).tampon * 60, m.e + reglesDe(c).tampon * 60, m.id).filter(function (x) { return ids.indexOf(x.id) === -1 && creeeAvant(x, m); });
+        if (g.length && !autre) {
+            autre = g[0];
+        }
+        return g.length > 0;
+    });
+    if (!miennes.length) {
+        return '';
+    }
+    miennes = ids.filter(function (id) { var m = etat.parId ? etat.parId[id] : null; return !!m && !statutInactif(m); });
+    var nom = nomQuiAReserve(autre);
+    var maj = {};
+    maj[c.colStatus] = sv.annulee;
+    try {
+        await agir(miennes.map(function (id) { return ['UpdateRecord', c.table, id, maj]; }));
+    }
+    catch (e2) {
+        logSecurite('AVERTISSEMENT', 'Réservation simultanée non annulée', e2);
+        return nom + ' a réservé cette salle au même moment, et ' + (estDelaiDepasse(e2) ? 'l\'annulation de votre réservation n\'a pas pu être confirmée : vérifiez dans le planning et annulez-la si elle y est encore active' : 'votre réservation n\'a pas pu être annulée : annulez-la depuis le planning') + ', puis choisissez un autre créneau.';
+    }
+    try {
+        etat.donnees = await lireTable(c.table);
+        construireItems();
+    }
+    catch (e3) {
+        logSecurite('INFO', 'Relecture après annulation non aboutie', e3);
+    }
+    if (etat.moi && etat.moi.email && String(valeurCellule(valeurLigne(autre.i, 'CREE_PAR')) || '').trim().toLowerCase() === etat.moi.email) {
+        return 'Vous aviez déjà réservé cette salle sur ce créneau (dans une autre fenêtre) : ce doublon est annulé.';
+    }
+    return nom + ' a réservé cette salle au même moment : votre réservation est annulée, choisissez un autre créneau.';
 }
 function texteLimitePersonne(avant, n, max) {
     return (avant ? 'Vous avez déjà ' + pluriel(avant, 'réservation') + ' à venir' + (n > 1 ? ', et cette demande compte ' + pluriel(n, 'date') : '') : 'Cette demande compte ' + pluriel(n, 'date'))
@@ -16072,6 +16181,10 @@ function remplirResultats(z, L) {
     }
 }
 function ouvrirConfirmation(pre) {
+    if (accesDesactive()) {
+        signalerAccesDesactive();
+        return;
+    }
     if (!etat.peutModifier) {
         return;
     }
@@ -16154,6 +16267,12 @@ function blocAValider() {
 }
 function estPageGestion() { return !!(etat.page && etat.page.gestion); }
 function estAgent() { return !estPageGestion() && (!!etat.page || !etat.peutParametrer); }
+var TEXTE_ACCES_DESACTIVE = 'Votre accès est désactivé : vous ne pouvez plus réserver. Adressez-vous à la personne qui gère les salles.';
+function accesDesactive() { return (estAgent() || estPageGestion()) && !!etat.moi && etat.moi.actif === false; }
+function signalerAccesDesactive() {
+    logSecurite('INFO', 'Réservation impossible : accès désactivé');
+    toast(TEXTE_ACCES_DESACTIVE, { type: 'avertissement' });
+}
 function estGestion() { return estPageGestion() || estConsoleAdmin(); }
 function vueSimple() { return estAgent() || estGestion(); }
 function vuesPermises() {
@@ -16177,6 +16296,10 @@ function vuesPermises() {
     return VUES_CALENDRIER.filter(function (x) { return x.id !== 'stats' || etat.peutParametrer; });
 }
 function ouvrirCreneau(debut) {
+    if (accesDesactive()) {
+        signalerAccesDesactive();
+        return;
+    }
     var c = etat.config;
     var r = reglesDe(c);
     var tz = fuseauPlan(c);
@@ -17149,7 +17272,7 @@ async function enregistrerModification(res, lus, s, p) {
     }
 }
 function peutModifierReservation(it) {
-    if (!etat.peutModifier || statutInactif(it) || it.s === null || it.e <= maintenantCache()) {
+    if (!etat.peutModifier || accesDesactive() || statutInactif(it) || it.s === null || it.e <= maintenantCache()) {
         return false;
     }
     return estGestion() || (!tropTardPourAnnuler(it) && (estValideurSalles() || !!etat.temoinParam || estAMoi(it)));
@@ -17257,7 +17380,7 @@ function ouvrirFicheAgent(it) {
     if (dates) {
         corps.push(dates);
     }
-    if (sv.refusee && texteStatut(it) === sv.refusee && texteValeur(it, 'MOTIF')) {
+    if (sv.refusee && texteStatut(it) === sv.refusee && texteValeur(it, 'MOTIF') && (gestion || estValideurSalles() || (!!etat.moi && !!etat.moi.email && !!infoColonne(c.table, 'CREE_PAR') && estAMoi(it)))) {
         corps.push(creer('div', { classe: 's-fiche-resa__motif' }, [creer('p', { classe: 'fr-text--bold fr-mb-0', texte: 'Motif du refus' }), creer('p', { classe: 'fr-mb-0', texte: texteValeur(it, 'MOTIF') })]));
     }
     var enAttente = c.colStatus && sv.attente && texteStatut(it) === sv.attente && !demandeExpiree(it);
@@ -17307,7 +17430,7 @@ function rendreSemaineAgent() {
     var clesSalles = salles.map(function (s) { return s.cle; });
     var colQui = c.colDemandeur && infoColonne(c.table, c.colDemandeur) ? c.colDemandeur : (infoColonne(c.table, 'CREE_PAR') ? 'CREE_PAR' : null);
     var quiDe = function (it) { var q = colQui ? valeurCellule(valeurLigne(it.i, colQui)) : ''; q = q === null || q === undefined ? '' : String(q); return q.indexOf('@') !== -1 ? q.split('@')[0].replace(/[._]/g, ' ') : q; };
-    var resas = etat.items.filter(function (it) { return it.s !== null && !statutInactif(it) && clesSalles.indexOf(it.couloirs[0]) !== -1; });
+    var resas = etat.items.filter(function (it) { return it.s !== null && (!statutInactif(it) || annuleeOuRefusee(it)) && clesSalles.indexOf(it.couloirs[0]) !== -1; });
     var premiereHeure = function (w) { return w + h0 * HEURE; };
     var zone = creer('div', { classe: 's-sem', id: 'sSemaine' });
     var grille = creer('div', { classe: 's-sem__grille', attrs: { role: 'grid', 'aria-label': 'Salles libres de la semaine' } });
@@ -17329,15 +17452,16 @@ function rendreSemaineAgent() {
             var passe = e0 <= maint;
             var ferme = !!fermetureDuJour(w, r, null) || h < rH.ouverture - 0.001 && h + 1 <= rH.ouverture || h >= rH.fermeture;
             var cell;
-            var ici = resas.filter(function (it) { var d = Math.max(it.s, premiereHeure(w)); return d >= s0 && d < e0 && it.e > s0; }).sort(function (a, b) { return a.s - b.s; });
+            var ici = resas.filter(function (it) { var d = Math.max(it.s, premiereHeure(w)); return d >= s0 && d < e0 && it.e > s0; }).sort(function (a, b) { return (statutInactif(a) ? 1 : 0) - (statutInactif(b) ? 1 : 0) || a.s - b.s; });
             var chips = ici.slice(0, 3).map(function (it) {
                 var sl = salleParCle(it.couloirs[0]);
                 var qui = quiDe(it);
                 var lib = (sl ? sl.nom : '') + ' · ' + texteHeureMur(it.s) + '-' + texteHeureMur(it.e) + (qui ? ' · ' + qui : '');
-                return teinterSalle(creer('button', { classe: 's-sem__mien', attrs: { type: 'button', title: lib + (it.titre ? ' : ' + it.titre : '') }, texte: lib, clic: function (e) { e.stopPropagation(); ouvrirItem(it); } }), it.couloirs[0]);
+                var trace = statutInactif(it) ? traceStatut(it) : '';
+                return teinterSalle(creer('button', { classe: 's-sem__mien' + (trace ? ' s-sem__mien--inactif' : ''), attrs: { type: 'button', title: lib + (it.titre ? ' : ' + it.titre : '') + (trace ? ' · ' + trace : ''), 'aria-label': trace ? lib + ', ' + trace : null }, texte: lib, clic: function (e) { e.stopPropagation(); ouvrirItem(it); } }), it.couloirs[0]);
             });
             if (ici.length > 3) {
-                chips.push(creer('span', { classe: 's-sem__autres', texte: '+' + (ici.length - 3), attrs: { title: ici.slice(3).map(function (it) { var sl = salleParCle(it.couloirs[0]); return (sl ? sl.nom : '') + ' ' + texteHeureMur(it.s) + '-' + texteHeureMur(it.e) + (quiDe(it) ? ' · ' + quiDe(it) : ''); }).join(', ') } }));
+                chips.push(creer('span', { classe: 's-sem__autres', texte: '+' + (ici.length - 3), attrs: { title: ici.slice(3).map(function (it) { var sl = salleParCle(it.couloirs[0]); return (sl ? sl.nom : '') + ' ' + texteHeureMur(it.s) + '-' + texteHeureMur(it.e) + (quiDe(it) ? ' · ' + quiDe(it) : '') + (statutInactif(it) ? ' · ' + texteStatut(it) : ''); }).join(', ') } }));
             }
             if (passe || ferme) {
                 cell = creer('div', { classe: 's-sem__case s-sem__case--passe', attrs: { role: 'gridcell', 'aria-label': JOURS_NOMS[rangJour(w)] + ' ' + deux(h) + ':00 : ' + (ferme ? 'fermé' : 'passé') } }, chips);
@@ -17357,9 +17481,13 @@ function rendreSemaineAgent() {
                     texte = 'Fermeture à ' + texteHeure(rH.fermeture);
                 }
                 var texteCase = cible ? 'Libre à ' + texteHeureMur(cible.debut) : tropTard ? texte : (unique ? salles[0].nom + (libres ? ' libre' : ' prise') : (libres ? pluriel(libres, 'salle libre', 'salles libres') : (salles.length ? 'Complet' : 'Aucune salle')));
-                cell = creer('button', { classe: 's-sem__case' + (libres ? '' : ' s-sem__case--complet') + (cible ? ' s-sem__case--cible' : ''), id: cible ? 'sCible' : null, attrs: { type: 'button', role: 'gridcell', 'aria-label': majusculeInitiale(JOURS_NOMS[rangJour(w)]) + ' ' + texteMur(w, false) + ', ' + texteHeureMur(debut) + ' : ' + (cible ? 'premier créneau libre' : texte) + '. Réserver.' } },
+                var desactive = accesDesactive();
+                cell = creer('button', { classe: 's-sem__case' + (libres ? '' : ' s-sem__case--complet') + (cible ? ' s-sem__case--cible' : ''), id: cible ? 'sCible' : null, attrs: { type: 'button', role: 'gridcell', 'aria-disabled': desactive ? 'true' : null, 'aria-label': majusculeInitiale(JOURS_NOMS[rangJour(w)]) + ' ' + texteMur(w, false) + ', ' + texteHeureMur(debut) + ' : ' + (cible ? 'premier créneau libre' : texte) + (desactive ? '.' : '. Réserver.') } },
                     [creer('span', { classe: 's-sem__libres', texte: texteCase }),
-                        creer('span', { classe: 's-sem__plus fr-icon-add-line', attrs: { 'aria-hidden': 'true' } })].concat(chips));
+                        desactive ? null : creer('span', { classe: 's-sem__plus fr-icon-add-line', attrs: { 'aria-hidden': 'true' } })].concat(chips));
+                if (desactive) {
+                    cell.style.cursor = 'not-allowed';
+                }
                 cell.style.setProperty('--s-taux', String(ratio));
                 (function (d, cb, sUnique, libre) { cell.addEventListener('click', function () {
                     if (cb) {
@@ -17658,13 +17786,16 @@ function rendreJourAgent(o) {
             hors.style.height = (pct(z[1]) - pct(z[0])) + '%';
             col.appendChild(hors);
         } });
-        etat.items.filter(function (it) { return it.s !== null && !statutInactif(it) && it.couloirs[0] === s.cle && it.s < debut + duree && it.e > debut; }).forEach(function (it) {
+        etat.items.filter(function (it) { return it.s !== null && (!statutInactif(it) || (!o.aval && annuleeOuRefusee(it))) && it.couloirs[0] === s.cle && it.s < debut + duree && it.e > debut; }).forEach(function (it) {
             var qui = quiDe(it);
             var st = texteStatut(it);
             var att = c.colStatus && st && st === statutsDe(c).attente;
             var choisie = o.aval && it.id === v.avalSel;
-            var b = creer('button', { classe: 's-jr__resa' + (att ? ' s-jr__resa--attente' : '') + (choisie ? ' s-jr__resa--choisie' : ''), id: choisie ? 'sCible' : null, attrs: { type: 'button', title: (it.titre || '') + (qui ? ' · ' + qui : '') } }, [
+            var inactif = statutInactif(it);
+            var trace = inactif ? traceStatut(it) : '';
+            var b = creer('button', { classe: 's-jr__resa' + (inactif ? ' s-jr__resa--inactif' : '') + (att ? ' s-jr__resa--attente' : '') + (choisie ? ' s-jr__resa--choisie' : ''), id: choisie ? 'sCible' : null, attrs: { type: 'button', title: (it.titre || '') + (qui ? ' · ' + qui : '') + (trace ? ' · ' + trace : '') } }, [
                 creer('span', { classe: 's-jr__resa-heure', texte: texteHeureMur(it.s) + ' - ' + texteHeureMur(it.e) + (att ? ' · en attente' : '') }),
+                trace ? creer('span', { classe: 's-jr__resa-trace', texte: trace }) : null,
                 qui ? creer('span', { classe: 's-jr__resa-qui', texte: qui }) : null,
                 it.titre ? creer('span', { classe: 's-jr__resa-objet', texte: it.titre }) : null]);
             teinterSalle(b, s.cle);
@@ -17675,7 +17806,7 @@ function rendreJourAgent(o) {
         });
         var cb = !o.aval && v.cible && v.cible.salle === s.cle && v.cible.debut >= debut && v.cible.debut < debut + duree ? v.cible : null;
         if (cb) {
-            var bc = creer('button', { classe: 's-jr__cible', id: 'sCible', attrs: { type: 'button', 'aria-label': 'Premier créneau libre : ' + s.nom + ', ' + texteHeureMur(cb.debut) + ' - ' + texteHeureMur(cb.fin) + '. Réserver.' } },
+            var bc = creer('button', { classe: 's-jr__cible', id: 'sCible', attrs: { type: 'button', 'aria-label': 'Premier créneau libre : ' + s.nom + ', ' + texteHeureMur(cb.debut) + ' - ' + texteHeureMur(cb.fin) + (accesDesactive() ? '.' : '. Réserver.') } },
                 [creer('span', { classe: 'fr-icon-add-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), creer('span', { texte: 'Libre ' + texteHeureMur(cb.debut) + ' - ' + texteHeureMur(cb.fin) })]);
             bc.style.top = pct(cb.debut) + '%';
             bc.style.height = Math.max(4, pct(Math.min(cb.fin, debut + duree)) - pct(cb.debut)) + '%';
@@ -17692,7 +17823,7 @@ function rendreJourAgent(o) {
             };
             var possible = function (m) {
                 var d = jour + m * 60;
-                return d >= Math.ceil(maint / (r.pas * 60)) * r.pas * 60 && d < Math.floor(maint / JOUR) * JOUR + 366 * JOUR && m >= hj.o * 60 && m < hj.f * 60
+                return !accesDesactive() && d >= Math.ceil(maint / (r.pas * 60)) * r.pas * 60 && d < Math.floor(maint / JOUR) * JOUR + 366 * JOUR && m >= hj.o * 60 && m < hj.f * 60
                     && !etat.items.some(function (it) { return it.s !== null && !statutInactif(it) && it.couloirs[0] === s.cle && it.s <= d && it.e > d; });
             };
             col.addEventListener('mousemove', function (e) {
@@ -17719,6 +17850,9 @@ function rendreJourAgent(o) {
                 }
                 var m = heureSouris(e);
                 if (!possible(m)) {
+                    if (accesDesactive()) {
+                        signalerAccesDesactive();
+                    }
                     return;
                 }
                 var fin = Math.min(m + dureeAgent(), hj.f * 60);
@@ -17772,7 +17906,7 @@ function rendreMoisAgent() {
         var horsMois = pj.m !== p.m;
         var passe = w + JOUR <= maint;
         var ferme = fermetureDuJour(w, r, null);
-        var ouvert = 0, pris = 0, nb = 0;
+        var ouvert = 0, pris = 0, nb = 0, nbA = 0, nbR = 0;
         salles.forEach(function (s) {
             var hj = horairesDuJour(r, rangJour(w), reglesPropres(c, s.cle));
             if (fermetureDuJour(w, r, reglesPropres(c, s.cle))) {
@@ -17781,7 +17915,18 @@ function rendreMoisAgent() {
             ouvert += Math.max(0, hj.f - hj.o) * HEURE;
         });
         etat.items.forEach(function (it) {
-            if (it.s === null || statutInactif(it) || cles.indexOf(it.couloirs[0]) === -1 || it.s >= w + JOUR || it.e <= w) {
+            if (it.s === null || cles.indexOf(it.couloirs[0]) === -1 || it.s >= w + JOUR || it.e <= w) {
+                return;
+            }
+            if (statutInactif(it)) {
+                if (annuleeOuRefusee(it)) {
+                    if (texteStatut(it) === statutsDe(c).refusee) {
+                        nbR++;
+                    }
+                    else {
+                        nbA++;
+                    }
+                }
                 return;
             }
             nb++;
@@ -17797,10 +17942,13 @@ function rendreMoisAgent() {
             barre.firstChild.style.width = Math.round(taux * 100) + '%';
             contenu.push(barre);
             contenu.push(creer('span', { classe: 's-mois__info', texte: nb ? pluriel(nb, 'réservation') : 'Tout est libre' }));
+            if (nbA || nbR) {
+                contenu.push(creer('span', { classe: 's-mois__info', texte: [nbA ? pluriel(nbA, 'annulée') : '', nbR ? pluriel(nbR, 'refusée') : ''].filter(Boolean).join(' · ') }));
+            }
         }
         var actif = !passe && !ferme;
         var cell = creer(actif ? 'button' : 'div', { classe: 's-mois__jour' + (horsMois ? ' s-mois__jour--hors' : '') + (actif ? '' : ' s-mois__jour--passe') + (w === auj ? ' s-mois__jour--auj' : ''),
-            attrs: actif ? { type: 'button', 'aria-label': majusculeInitiale(texteJourLong(w)) + ' : ' + (nb ? pluriel(nb, 'réservation') : 'tout est libre') + '. Voir la journée.' } : { role: 'gridcell' } }, contenu);
+            attrs: actif ? { type: 'button', 'aria-label': majusculeInitiale(texteJourLong(w)) + ' : ' + (nb ? pluriel(nb, 'réservation') : 'tout est libre') + (nbA ? ', ' + pluriel(nbA, 'annulée') : '') + (nbR ? ', ' + pluriel(nbR, 'refusée') : '') + '. Voir la journée.' } : { role: 'gridcell' } }, contenu);
         if (actif) {
             (function (jour) { cell.addEventListener('click', function () { v.date = jour; v.mode = 'jour'; memoriserEtatVue(); afficherVue('plan', true); }); })(w);
         }
@@ -17843,6 +17991,9 @@ async function initialiser() {
             relayer(poserDescriptionsSalles(), 'Descriptions des tables');
         }
         await identifierPersonne();
+        if (accesDesactive() && etat.vue === 'plan') {
+            afficherVue('plan', true);
+        }
         majAValiderAgent();
         relayer(chargerLogo(), 'Chargement du logo impossible');
         masquerLoader();
