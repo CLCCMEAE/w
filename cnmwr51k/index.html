@@ -535,7 +535,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.0';
+var VERSION_WIDGET = '1.2.1';
 var HOMOLOGUE = false;
 function couleurChoixSure(v) {
     var x = String(v || '').trim();
@@ -682,7 +682,7 @@ var etat = {
     recherche: '', filtres: { type: '', table: '', qui: '', periode: '' },
     vue: 'chargement', voletMobile: false, voletReplie: false, modaleOuverte: false,
     jeton: null, nomDoc: null, releveEnCours: false, erreurReleve: null, partagesIndisponibles: false, suppressionsIndisponibles: false,
-    actuels: {}, protectionEchec: false, palier: 0, chargeDepuis: 0, tousEvenements: []
+    actuels: {}, palier: 0, chargeDepuis: 0, tousEvenements: []
 };
 var AIDE = {
     resume: 'WuitHistorique garde la trace des mouvements du document : lignes ajoutées, modifiées ou supprimées, tables, colonnes et pages créées ou changées, règles d\'accès et partages. Le journal est réservé aux propriétaires du document et aux personnes qu\'ils autorisent.',
@@ -704,7 +704,7 @@ var AIDE = {
         'Les tables à suivre': { titre: 'choisissez les tables et les colonnes à suivre.', points: ['Toutes les tables de données sont cochées : décochez celles qui ne vous intéressent pas.', 'Rien n\'est écrit dans le document avant « Créer mon historique ».', 'Ensuite, arrêter le suivi d\'une table efface son journal : une confirmation est demandée.'] },
         'Qui peut lire le journal': { titre: 'les propriétaires, et les personnes que vous autorisez.', points: ['Saisissez le courriel d\'une personne, puis « Ajouter ».'] },
         'La conservation': { titre: 'combien de temps garder les mouvements.', points: ['Le nombre de mouvements gardés pour chaque ligne, et la durée de conservation du reste.'] },
-        'La protection du journal': { titre: 'les règles d\'accès qui réservent le journal.', points: ['Le widget les pose lui-même ; sinon, suivez la marche à suivre pas à pas.'] },
+        'La protection du journal': { titre: 'les règles d\'accès qui réservent le journal.', points: ['Elles se posent à la main dans les Permissions avancées : suivez la marche à suivre pas à pas.'] },
         'Le journal': { titre: 'lisez et filtrez les mouvements.', points: ['Cliquez sur un mouvement de données pour voir toute l\'histoire de la ligne.', 'Le journal se met à jour seul.'] }
     },
     questions: [
@@ -712,7 +712,7 @@ var AIDE = {
         { q: 'Quels droits donner ?', r: 'Propriétaire pour les administrateurs, Éditeur pour les personnes qui saisissent, Lecteur pour celles qui consultent. Le journal reste réservé aux propriétaires et aux personnes ajoutées dans « Qui peut lire le journal » : posez les règles d\'accès de l\'étape « La protection du journal », cliquez sur « Enregistrer », puis vérifiez avec « Voir en tant que ».' },
         { q: 'Puis-je ne suivre que certaines colonnes ?', r: 'Oui : sous chaque table, « Choisir les colonnes ». Une colonne décochée n\'est plus notée à partir de ce moment ; ce qui a déjà été noté reste dans le journal. Une colonne ajoutée plus tard à la table est suivie d\'office, sauf si elle contient du code ou de très longs textes.' },
         { q: 'Pourquoi une colonne est-elle « non suivie par défaut » ?', r: 'Elle contient du code (une page, un widget) ou surtout de très longs textes. Les recopier dans le journal de chaque ligne alourdirait le document au point de le bloquer. Vous pouvez la cocher quand même : au-delà de 2 000 caractères, le journal note seulement que le texte a changé et sa taille, sans le recopier.' },
-        { q: 'Qui peut lire le journal ?', r: 'Les propriétaires du document, et les personnes ajoutées dans « Qui peut lire le journal » des paramétrages. Pour les autres, la colonne de journal et la table de l\'historique sont masquées par des règles d\'accès posées par le widget.' },
+        { q: 'Qui peut lire le journal ?', r: 'Les propriétaires du document, et les personnes ajoutées dans « Qui peut lire le journal » des paramétrages. Pour les autres, la colonne de journal et la table de l\'historique sont masquées par les règles d\'accès que les propriétaires posent dans les Permissions avancées.' },
         { q: 'Pourquoi la personne n\'est-elle pas toujours indiquée pour une suppression ou un changement de structure ?', r: 'Le widget constate ces changements en comparant deux relevés, puis cherche dans l\'historique du document qui les a faits et à quelle heure. Le document ne garde qu\'un nombre limité d\'actions récentes : pour un changement plus ancien, il indique seulement la période pendant laquelle c\'est arrivé. Un changement de partage n\'y figure jamais.' },
         { q: 'Une suppression de ligne peut-elle manquer ?', r: 'Oui, si le widget est resté fermé longtemps pendant une forte activité : les suppressions se retrouvent dans l\'historique interne de Grist, et cet historique ne garde que les dernières modifications. Les ajouts et les modifications, eux, sont toujours dans le journal de chaque ligne. Laisser la page de l\'historique ouverte par un propriétaire suffit à ne rien perdre.' },
         { q: 'Pourquoi le journal ne montre-t-il que les derniers jours ?', r: 'Pour s\'ouvrir vite, il ne charge d\'abord que les 48 dernières heures (ou plus, s\'il y a peu de mouvements). Le bouton en bas du journal charge les périodes plus anciennes ; « Tout charger » charge tout l\'historique. La recherche et les filtres portent sur ce qui est chargé ; choisir une période plus longue la charge automatiquement.' },
@@ -1239,71 +1239,19 @@ function etatProtection() {
         if (!r.length) {
             manque.push(c);
         }
-        else if (r.some(function (x) { return x.regle.aclFormula.indexOf(attendu) !== 0; })) {
+        else if (r.some(function (x) {
+            var f = String(x.regle.aclFormula || '').replace(/\s*#\s*Diplohistorique\s*$/, '').trim();
+            var lectureGardee = c.colIds === '*' && x.regle.permissionsText !== 'none' && x.regle.permissionsText.indexOf('R') === -1;
+            return f !== (lectureGardee ? 'user.Access != OWNER' : attendu);
+        })) {
             aJour = false;
         }
     });
     return { manque: manque, aJour: aJour, lisible: etat.reglesLisibles };
 }
-async function poserProtection() {
-    await lireRegles();
-    var attendu = formuleNonAutorise();
-    var nos = reglesDuWidget();
-    var pos = etat.regles.regles.reduce(function (m, r) { return Math.max(m, r.rulePos || 0); }, 0);
-    var actions = [];
-    nos.forEach(function (x) {
-        if (x.regle.aclFormula !== attendu && x.res.colIds === COL_JOURNAL) {
-            actions.push(['UpdateRecord', '_grist_ACLRules', x.regle.id, { aclFormula: attendu }]);
-        }
-        if (x.res.colIds === '*' && x.regle.permissionsText === 'none' && x.regle.aclFormula !== attendu) {
-            actions.push(['UpdateRecord', '_grist_ACLRules', x.regle.id, { aclFormula: attendu }]);
-        }
-    });
-    if (actions.length) {
-        await agir(actions);
-    }
+function reglesAPoser() {
     var p = etatProtection();
-    for (var i = 0; i < p.manque.length; i++) {
-        var c = p.manque[i];
-        var resId = null;
-        Object.keys(etat.regles.ressources).forEach(function (k) {
-            var r = etat.regles.ressources[k];
-            if (r.tableId === c.tableId && r.colIds === c.colIds) {
-                resId = r.id;
-            }
-        });
-        if (!resId) {
-            var ret = await agir([['AddRecord', '_grist_ACLResources', null, { tableId: c.tableId, colIds: c.colIds }]]);
-            resId = ret.retValues[0];
-        }
-        var regles = c.colIds === '*'
-            ? [{ f: attendu, p: 'none' }, { f: 'user.Access != OWNER', p: '-CUD' }]
-            : [{ f: attendu, p: '-R' }];
-        await agir(regles.map(function (r) {
-            pos += 1;
-            return ['AddRecord', '_grist_ACLRules', null, { resource: resId, aclFormula: r.f, permissionsText: r.p, rulePos: pos, memo: MEMO_REGLE }];
-        }));
-    }
-    await lireRegles();
-}
-async function proteger() {
-    try {
-        await poserProtection();
-        etat.protectionEchec = false;
-        return true;
-    }
-    catch (e) {
-        etat.protectionEchec = true;
-        logSecurite('AVERTISSEMENT', 'Règles d\'accès du journal non posées', e);
-        return false;
-    }
-}
-async function retirerProtectionTable(tid) {
-    await lireRegles();
-    var ids = reglesDuWidget().filter(function (x) { return x.res.tableId === tid && x.res.colIds === COL_JOURNAL; }).map(function (x) { return x.regle.id; });
-    if (ids.length) {
-        await agir([['BulkRemoveRecord', '_grist_ACLRules', ids]]);
-    }
+    return p.lisible && (p.manque.length > 0 || !p.aJour);
 }
 async function assurerJournal(tid) {
     var col = infoColonne(tid, COL_JOURNAL);
@@ -1360,10 +1308,10 @@ async function retirerJournal(tid) {
         await agir([['RemoveColumn', tid, COL_JOURNAL]]);
     }
     try {
-        await retirerProtectionTable(tid);
+        await lireRegles();
     }
     catch (e) {
-        logSecurite('AVERTISSEMENT', 'Règle d\'accès du journal non retirée pour ' + tid, e);
+        logSecurite('INFO', 'Règles d\'accès non relues après l\'arrêt du suivi de ' + tid, e);
     }
 }
 var TABLES_IGNOREES = [
@@ -2624,7 +2572,6 @@ function contenuDroitsHisto() {
         alerteBref: 'Sans les règles d\'accès, un éditeur peut lire et modifier le journal.',
         titreRegles: 'Protéger le journal',
         chapoRegles: 'Les règles d\'accès réservent l\'historique et la colonne de journal aux personnes autorisées. Elles se posent dans « Permissions avancées ».',
-        avantRegles: [ok ? null : creer('div', { classe: 'u-droits__action' }, [bouton('Essayer de poser les règles automatiquement', 'tertiaire', 'lock-line', function () { return protegerMaintenant().then(function () { redessinerParametrage('aSecRegles'); }); }, { petit: true, id: 'tProteger' })])],
         verifAvant: 'Revenez ici : les étapes c et d doivent afficher « En place ».',
         coches: ['Il ne voit pas l\'historique.', 'Il ne voit pas la colonne de journal des tables suivies.', 'Il ne voit pas cette page.'],
         faq: [['Les étapes c et d restent « À faire »', 'Chaque condition doit garder sa fin « # ' + MEMO_REGLE + ' » : sans elle, le widget ne reconnaît pas ses règles. Vérifiez aussi que vous avez cliqué sur « Enregistrer ».']]
@@ -3193,36 +3140,10 @@ function barreJournalCadre() {
 function rendreDepart(zone) {
     rendreCadre(zone, true);
 }
-async function sonderProprietaire() {
-    var cible = tablesDonnees()[0] || null;
-    if (!cible) {
-        return true;
-    }
-    try {
-        var r = await agir([['AddRecord', '_grist_ACLResources', null, { tableId: cible, colIds: COL_JOURNAL }]]);
-        var id = r && r.retValues ? r.retValues[0] : null;
-        if (id) {
-            await agir([['RemoveRecord', '_grist_ACLResources', id]]);
-        }
-        return true;
-    }
-    catch (e) {
-        logSecurite('INFO', 'Essai d\'écriture des règles d\'accès refusé', e);
-        return !(estRefusDroits(e) || estRefusGeneral(e));
-    }
-}
 async function creerHistorique(tables) {
     afficherLoader('Création de l\'historique…');
     try {
         await chargerMeta();
-        if (!(await sonderProprietaire())) {
-            masquerLoader();
-            var forcer = await confirmerAction('Le widget ne peut pas poser les règles d\'accès', 'Seul un propriétaire du document peut protéger le journal. Si vous êtes propriétaire, vous pouvez créer l\'historique maintenant, puis poser les règles à la main en suivant la marche à suivre qui s\'affichera. Sinon, demandez à un propriétaire de créer l\'historique.', 'Créer quand même');
-            if (!forcer) {
-                return;
-            }
-            afficherLoader('Création de l\'historique…');
-        }
         var existant = trouverHisto();
         if (!existant) {
             var ret = await agir([['AddTable', ID_HISTO, COLONNES_HISTO.map(function (c) { return { id: c.id, type: c.type, label: c.label }; })]]);
@@ -3269,8 +3190,6 @@ async function creerHistorique(tables) {
             afficherLoader('Suivi de « ' + libelleTable(tables[k]) + ' »…');
             await assurerJournal(tables[k]);
         }
-        afficherLoader('Protection du journal…');
-        await proteger();
         await noterSuivi('Historique créé', '', nbre(tables.length, 'table suivie', 'tables suivies') + (tables.length ? ' : ' + tables.map(libelleTable).join(', ') : ''));
         etat.proprietaire = true;
         await lireHisto();
@@ -3278,7 +3197,12 @@ async function creerHistorique(tables) {
         await chargerJournal();
         masquerLoader();
         afficherVue(vueJournal());
-        afficherSucces('Votre historique est prêt.');
+        if (etat.reglesLisibles && !reglesAPoser()) {
+            afficherSucces('Votre historique est prêt.');
+        }
+        else {
+            toast('Votre historique est prêt. Sans règles d\'accès, un éditeur peut lire et modifier le journal : posez-les dans les Permissions avancées, en suivant l\'étape « La protection du journal » du paramétrage' + (etat.reglesLisibles ? '.' : ', ou demandez-le à un propriétaire du document.'), { type: 'avertissement' });
+        }
     }
     catch (e) {
         masquerLoader();
@@ -3440,27 +3364,6 @@ function vueJournal() {
 }
 function alertesJournal() {
     return [];
-}
-async function protegerMaintenant() {
-    afficherLoader('Protection du journal…');
-    try {
-        if (!(await proteger())) {
-            throw new Error('Règles d\'accès non posées');
-        }
-        await releverSilencieux();
-        masquerLoader();
-        afficherVue(vueJournal(), true);
-        var f = document.getElementById('titreVue');
-        if (f) {
-            f.focus();
-        }
-        afficherSucces('Le journal est protégé.');
-    }
-    catch (e) {
-        masquerLoader();
-        afficherVue(etat.vue, true);
-        afficherErreur('Les règles d\'accès n\'ont pas pu être posées par le widget : la marche à suivre pour les poser à la main est affichée.', e);
-    }
 }
 async function releverSilencieux() {
     await chargerMeta();
@@ -4092,7 +3995,6 @@ async function changerSuivi(t, suivre, idFocus, cb) {
             }
             await ecrireConfig();
             await assurerJournal(t);
-            await proteger();
             await releverSilencieux();
             await noterSuivi('Suivi de « ' + libelleTable(t) + ' » commencé', '', libelleTable(t), t);
         }
@@ -4109,6 +4011,12 @@ async function changerSuivi(t, suivre, idFocus, cb) {
         redessinerParametrage(idFocus);
         statut('Enregistré.');
         annoncer(suivre ? 'Table suivie.' : 'Suivi arrêté.');
+        if (suivre && reglesAPoser()) {
+            toast('Table suivie. Mettez à jour les règles d\'accès dans les Permissions avancées : étape « La protection du journal ».', { type: 'avertissement' });
+        }
+        else if (!suivre && etat.reglesLisibles && reglesDuWidget().some(function (x) { return x.res.tableId === t; })) {
+            toast('Suivi arrêté. Retirez aussi la règle de sa colonne de journal dans les Permissions avancées.', { type: 'avertissement' });
+        }
     }
     catch (e) {
         masquerLoader();
@@ -4164,20 +4072,20 @@ async function changerLecteurs(liste, objet, avant, apres, idFocus) {
     try {
         etat.config.lecteurs = liste;
         await ecrireConfig();
-        if (!(await proteger())) {
-            throw new Error('Règles d\'accès non posées');
-        }
         await releverSilencieux();
         await noterSuivi(objet, avant, apres);
         await lireHisto();
         redessinerParametrage(idFocus);
         statut('Enregistré.');
         annoncer(objet + '.');
+        if (reglesAPoser()) {
+            toast('Accès enregistré. Mettez à jour les règles d\'accès dans les Permissions avancées : étape « La protection du journal ».', { type: 'avertissement' });
+        }
     }
     catch (e) {
         etat.config.lecteurs = ancienne;
         statut('Modification non enregistrée.', true);
-        afficherErreur('L\'accès au journal n\'a pas pu être changé. Seul un propriétaire du document peut le faire.', e);
+        afficherErreur('L\'accès au journal n\'a pas pu être enregistré. Seul un propriétaire du document peut le faire.', e);
     }
 }
 function sectionConservation() {
@@ -4242,10 +4150,13 @@ async function supprimerHistorique() {
                 await retirerJournal(tables[i]);
             }
         }
-        await lireRegles();
-        var ids = reglesDuWidget().map(function (x) { return x.regle.id; });
-        if (ids.length) {
-            await agir([['BulkRemoveRecord', '_grist_ACLRules', ids]]);
+        var reglesRestantes = false;
+        try {
+            await lireRegles();
+            reglesRestantes = reglesDuWidget().length > 0;
+        }
+        catch (eR) {
+            logSecurite('INFO', 'Règles d\'accès non relues avant la suppression', eR);
         }
         await noterSuivi('Historique supprimé', nbre(tables.length, 'table suivie', 'tables suivies'), '');
         var aRetirer = (etat.lignesHisto || []).filter(function (l) { return l.widget === NOM_WIDGET && (l.type === 'REGLAGES' || l.type === 'RELEVE'); }).map(function (l) { return l.id; });
@@ -4256,7 +4167,12 @@ async function supprimerHistorique() {
         await chargerMeta();
         masquerLoader();
         afficherVue('depart');
-        afficherSucces('Historique supprimé.');
+        if (reglesRestantes) {
+            toast('Historique supprimé. Dans les Permissions avancées, retirez les règles des colonnes de journal (leur condition finit par « # ' + MEMO_REGLE + ' ») ; gardez celles de la table « ' + LABEL_HISTO + ' » tant qu\'elle reste dans le document.', { type: 'avertissement' });
+        }
+        else {
+            afficherSucces('Historique supprimé.');
+        }
     }
     catch (e) {
         masquerLoader();
