@@ -16,13 +16,11 @@
   .w-app { display:flex; flex-direction:column; height:100%; overflow:hidden; }
   .w-version { text-align:right; color:var(--text-mention-grey); }
   .w-bandeau__homologue{margin-left:.5rem;white-space:nowrap}
-  .w-bandeau__homologue[hidden]{display:none}
   .w-dropdown-zone { flex:1; display:flex; flex-direction:column; min-height:0; background:var(--background-contrast-grey); color:var(--text-default-grey); }
   .fr-select { cursor:pointer; }
   #skipLink:focus{position:fixed;top:0;left:0;z-index:9999;padding:.5rem 1rem;background:var(--background-default-grey);color:var(--text-action-high-blue-france);clip:auto;width:auto;height:auto;overflow:visible;white-space:nowrap;font-size:.875rem}
   .w-erreur { display:none; flex-shrink:0; }
   .w-multi { flex:1; display:flex; flex-direction:column; min-height:0; gap:.375rem; }
-  .w-multi[hidden] { display:none; }
   .w-multi__barre { display:flex; gap:.5rem; align-items:center; }
   .w-multi__barre .fr-input { flex:1; margin:0; }
   .w-multi__choix { display:flex; flex-wrap:wrap; gap:.25rem; }
@@ -49,8 +47,8 @@
   <h1 class="fr-sr-only">WuitFiltre</h1>
   <main class="w-dropdown-zone" id="contenu">
     <p class="w-loader" id="loader" role="status">Chargement des valeurs…</p>
-    <label for="dropdown" class="fr-sr-only">Sélection d'un enregistrement</label>
-    <select class="fr-select" id="dropdown" aria-label="Sélection d'un enregistrement" autocomplete="off"></select>
+    <label for="dropdown" class="fr-sr-only">Valeur à filtrer</label>
+    <select class="fr-select" id="dropdown" aria-label="Valeur à filtrer" autocomplete="off"></select>
     <div class="w-multi" id="zoneMulti" hidden>
       <div class="w-multi__barre">
         <label for="rechercheMulti" class="fr-sr-only">Rechercher une valeur</label>
@@ -67,7 +65,7 @@
   </main>
 </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.3.4';
+var VERSION_WIDGET = '1.3.5';
 var HOMOLOGUE = false;
 function logSecurite(niveau, message, details) {
     var ligne = '[' + new Date().toISOString() + '] [' + niveau + '] ' + message;
@@ -96,7 +94,6 @@ function logSecurite(niveau, message, details) {
         }
     }
 }
-var _minuterieErreur = null;
 function afficherErreur(message, erreur) {
     logSecurite('ERREUR', message, erreur);
     var bandeau = document.getElementById('wErreur');
@@ -107,16 +104,8 @@ function afficherErreur(message, erreur) {
     if (bandeau) {
         bandeau.classList.add('actif');
     }
-    if (_minuterieErreur) {
-        clearTimeout(_minuterieErreur);
-    }
-    _minuterieErreur = setTimeout(masquerErreur, 10000);
 }
 function masquerErreur() {
-    if (_minuterieErreur) {
-        clearTimeout(_minuterieErreur);
-        _minuterieErreur = null;
-    }
     var bandeau = document.getElementById('wErreur');
     if (bandeau) {
         bandeau.classList.remove('actif');
@@ -150,7 +139,7 @@ function memoriserSelection(valeur) {
         if (!synchro) {
             return;
         }
-        if (valeur === '' || valeur === null || valeur === undefined) {
+        if (valeur === null || valeur === undefined) {
             sessionStorage.removeItem(synchro);
         }
         else {
@@ -176,6 +165,13 @@ function placerCurseur(rowId) {
         logSecurite('AVERTISSEMENT', 'Déplacement du curseur impossible', e);
     }
 }
+var _formateursHeure = Object.create(null);
+function formateurHeure(tz) {
+    if (!_formateursHeure[tz]) {
+        _formateursHeure[tz] = new Intl.DateTimeFormat('fr-FR', { timeZone: tz || undefined, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    }
+    return _formateursHeure[tz];
+}
 function texteOption(val) {
     if (val instanceof Date && !isNaN(val.getTime())) {
         var deux = function (n) { return (n < 10 ? '0' : '') + n; };
@@ -185,7 +181,7 @@ function texteOption(val) {
         }
         try {
             var p = {};
-            new Intl.DateTimeFormat('fr-FR', { timeZone: tz || undefined, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+            formateurHeure(tz)
                 .formatToParts(val).forEach(function (x) { p[x.type] = x.value; });
             return p.day + '/' + p.month + '/' + p.year + ' ' + p.hour + ':' + p.minute;
         }
@@ -193,10 +189,34 @@ function texteOption(val) {
             return val.toLocaleDateString('fr-FR') + ' ' + val.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
         }
     }
+    if (val === true) {
+        return 'Oui';
+    }
+    if (val === false) {
+        return 'Non';
+    }
+    if (val && typeof val.tableId === 'string' && typeof val.rowId === 'number') {
+        return val.rowId ? texteOption(val.rowId) : '';
+    }
+    if (typeof val === 'number') {
+        return String(val).replace('.', ',');
+    }
     if (Array.isArray(val)) {
-        return val[0] === 'L' ? val.slice(1).join(', ') : '';
+        return (val[0] === 'L' ? val.slice(1) : val).map(function (x) { return x == null ? '' : texteOption(x); }).filter(function (x) { return x !== ''; }).join(', ');
     }
     return String(val);
+}
+function valeurTri(val) {
+    if (val instanceof Date) {
+        return val.getTime();
+    }
+    if (typeof val === 'number') {
+        return val;
+    }
+    if (val && typeof val.tableId === 'string' && typeof val.rowId === 'number') {
+        return val.rowId;
+    }
+    return null;
 }
 function comparerOptions(a, b) {
     if (typeof a.tri === 'number' && typeof b.tri === 'number') {
@@ -225,7 +245,7 @@ function remplirDropdown(records, mapped) {
     for (var i = 0; i < mapped.length; i++) {
         var val = mapped[i].OptionsToSelect;
         if (val == null) {
-            continue;
+            val = '';
         }
         var cle = String(val);
         if (dejaVu[cle]) {
@@ -234,7 +254,7 @@ function remplirDropdown(records, mapped) {
         }
         dejaVu[cle] = {
             texte: texteOption(val) || '(vide)',
-            tri: val instanceof Date ? val.getTime() : null,
+            tri: valeurTri(val),
             valeur: cle,
             rowId: records[i].id,
             rowIds: [records[i].id]
@@ -265,7 +285,7 @@ function remplirDropdown(records, mapped) {
     }
     var match = (saved != null && dejaVu[saved]) ? dejaVu[saved] : null;
     if (match) {
-        dropdown.value = saved;
+        dropdown.selectedIndex = uniques.indexOf(match) + 1;
         if (match.rowIds.indexOf(_dernierCurseur) === -1) {
             placerCurseur(match.rowId);
         }
@@ -293,14 +313,21 @@ grist.ready({
 grist.onOptions(function (options, interaction) {
     if (interaction && interaction.accessLevel === 'none') {
         masquerLoader();
-        afficherErreur('Ce widget a besoin de lire la table liée pour proposer ses valeurs : accordez-lui la lecture de la table dans ses réglages.');
+        afficherErreur('Ce widget a besoin de lire la table de données pour proposer ses valeurs : dans le panneau de droite de ce widget, sous « Niveau d’accès », choisissez « Lire les données source sélectionnées ».');
     }
 });
 grist.onRecords(function (records, mappings) {
     masquerLoader();
     masquerErreur();
     try {
+        var etaitMultiple = modeMultiple;
         modeMultiple = !!(mappings && mappings.SelectionMultiple);
+        if (etaitMultiple && !modeMultiple && _derniereSelectionMulti !== null) {
+            _derniereSelectionMulti = null;
+            if (typeof grist.setSelectedRows === 'function') {
+                Promise.resolve(grist.setSelectedRows(null)).catch(function (e) { logSecurite('AVERTISSEMENT', 'Sélection des vues liées non retirée', e); });
+            }
+        }
         basculerMode();
         if (!records || records.length === 0) {
             if (modeMultiple) {
@@ -327,7 +354,7 @@ grist.onRecords(function (records, mappings) {
         afficherErreur('Erreur lors du chargement des options.', err);
     }
 });
-grist.onRecord(function (record) {
+function surCurseur(record) {
     if (record && record.id !== undefined) {
         _dernierCurseur = record.id;
     }
@@ -335,22 +362,28 @@ grist.onRecord(function (record) {
         return;
     }
     var mapped = grist.mapColumnNames(record);
-    if (!mapped || mapped.OptionsToSelect == null || !selecteur) {
+    if (!mapped || !selecteur) {
         return;
     }
-    var valeur = String(mapped.OptionsToSelect);
-    for (var i = 0; i < selecteur.options.length; i++) {
+    var valeur = mapped.OptionsToSelect == null ? '' : String(mapped.OptionsToSelect);
+    for (var i = 1; i < selecteur.options.length; i++) {
         if (selecteur.options[i].value === valeur) {
-            selecteur.value = valeur;
+            selecteur.selectedIndex = i;
             memoriserSelection(valeur);
             return;
         }
     }
+}
+grist.on('message', function (msg) {
+    if (!msg || !msg.tableId || !msg.rowId || msg.rowId === 'new' || msg.dataChange) {
+        return;
+    }
+    Promise.resolve(grist.fetchSelectedRecord(msg.rowId)).then(surCurseur, function (e) { logSecurite('AVERTISSEMENT', 'Ligne du curseur non lue', e); });
 });
 if (selecteur) {
     selecteur.addEventListener('change', function () {
         var valeur = this.value;
-        var uniques = optionsUniques;
+        var uniques = this.selectedIndex > 0 ? optionsUniques : [];
         var match = uniques.filter(function (u) { return u.valeur === valeur; })[0];
         if (match) {
             placerCurseur(match.rowId);
@@ -358,7 +391,7 @@ if (selecteur) {
         else {
             placerCurseur('new');
         }
-        memoriserSelection(valeur);
+        memoriserSelection(this.selectedIndex > 0 ? valeur : null);
     });
 }
 function basculerMode() {
@@ -385,11 +418,11 @@ function remplirMulti(records, mapped) {
     for (var i = 0; i < (mapped || []).length; i++) {
         var val = mapped[i].OptionsToSelect;
         if (val == null) {
-            continue;
+            val = '';
         }
         var cle = String(val);
         if (!index[cle]) {
-            index[cle] = { texte: texteOption(val) || '(vide)', tri: val instanceof Date ? val.getTime() : null, valeur: cle, rowIds: [] };
+            index[cle] = { texte: texteOption(val) || '(vide)', tri: valeurTri(val), valeur: cle, rowIds: [] };
             liste.push(index[cle]);
         }
         index[cle].rowIds.push(records[i].id);
@@ -424,6 +457,9 @@ function afficherMulti() {
         return;
     }
     var filtre = normaliser(champ ? champ.value : '').trim();
+    var actif = document.activeElement;
+    var valeurActive = actif && actif.type === 'checkbox' && conteneur.contains(actif) ? actif.value : null;
+    var aFocaliser = null;
     conteneur.textContent = '';
     var visibles = valeursMulti.filter(function (v) { return !filtre || normaliser(v.texte).indexOf(filtre) !== -1; });
     if (!valeursMulti.length || !visibles.length) {
@@ -439,6 +475,10 @@ function afficherMulti() {
         cb.type = 'checkbox';
         cb.autocomplete = 'off';
         cb.checked = !!selectionMulti[v.valeur];
+        cb.value = v.valeur;
+        if (valeurActive !== null && v.valeur === valeurActive) {
+            aFocaliser = cb;
+        }
         cb.addEventListener('change', function () {
             if (cb.checked) {
                 selectionMulti[v.valeur] = true;
@@ -453,6 +493,9 @@ function afficherMulti() {
         lab.appendChild(document.createTextNode(v.texte));
         conteneur.appendChild(lab);
     });
+    if (aFocaliser) {
+        aFocaliser.focus();
+    }
     afficherEtiquettes();
 }
 function afficherEtiquettes() {
@@ -469,7 +512,6 @@ function afficherEtiquettes() {
         btn.type = 'button';
         btn.className = 'w-multi__retirer fr-icon-close-line fr-icon--sm';
         btn.setAttribute('aria-label', 'Retirer ' + v.texte);
-        btn.title = 'Retirer ' + v.texte;
         btn.addEventListener('click', function () {
             delete selectionMulti[v.valeur];
             afficherMulti();
