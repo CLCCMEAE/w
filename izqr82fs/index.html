@@ -65,7 +65,7 @@
   </main>
 </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.3.5';
+var VERSION_WIDGET = '1.3.6';
 var HOMOLOGUE = false;
 function logSecurite(niveau, message, details) {
     var ligne = '[' + new Date().toISOString() + '] [' + niveau + '] ' + message;
@@ -202,7 +202,7 @@ function texteOption(val) {
         return String(val).replace('.', ',');
     }
     if (Array.isArray(val)) {
-        return (val[0] === 'L' ? val.slice(1) : val).map(function (x) { return x == null ? '' : texteOption(x); }).filter(function (x) { return x !== ''; }).join(', ');
+        return val.map(function (x) { return x == null ? '' : texteOption(x); }).filter(function (x) { return x !== ''; }).join(', ');
     }
     return String(val);
 }
@@ -217,6 +217,24 @@ function valeurTri(val) {
         return val.rowId;
     }
     return null;
+}
+function valeursDe(val) {
+    if (val == null) {
+        return [''];
+    }
+    if (!Array.isArray(val)) {
+        return [val];
+    }
+    var vues = Object.create(null);
+    var liste = val.filter(function (x) {
+        var c = x == null ? '' : String(x);
+        if (c === '' || vues[c]) {
+            return false;
+        }
+        vues[c] = true;
+        return true;
+    });
+    return liste.length ? liste : [''];
 }
 function comparerOptions(a, b) {
     if (typeof a.tri === 'number' && typeof b.tri === 'number') {
@@ -243,23 +261,23 @@ function remplirDropdown(records, mapped) {
     var dejaVu = Object.create(null);
     var uniques = [];
     for (var i = 0; i < mapped.length; i++) {
-        var val = mapped[i].OptionsToSelect;
-        if (val == null) {
-            val = '';
+        var vals = valeursDe(mapped[i].OptionsToSelect);
+        for (var k = 0; k < vals.length; k++) {
+            var val = vals[k];
+            var cle = String(val);
+            if (dejaVu[cle]) {
+                dejaVu[cle].rowIds.push(records[i].id);
+                continue;
+            }
+            dejaVu[cle] = {
+                texte: texteOption(val) || '(vide)',
+                tri: valeurTri(val),
+                valeur: cle,
+                rowId: records[i].id,
+                rowIds: [records[i].id]
+            };
+            uniques.push(dejaVu[cle]);
         }
-        var cle = String(val);
-        if (dejaVu[cle]) {
-            dejaVu[cle].rowIds.push(records[i].id);
-            continue;
-        }
-        dejaVu[cle] = {
-            texte: texteOption(val) || '(vide)',
-            tri: valeurTri(val),
-            valeur: cle,
-            rowId: records[i].id,
-            rowIds: [records[i].id]
-        };
-        uniques.push(dejaVu[cle]);
     }
     uniques.sort(comparerOptions);
     optionsUniques = uniques;
@@ -365,7 +383,11 @@ function surCurseur(record) {
     if (!mapped || !selecteur) {
         return;
     }
-    var valeur = mapped.OptionsToSelect == null ? '' : String(mapped.OptionsToSelect);
+    var cles = valeursDe(mapped.OptionsToSelect).map(String);
+    if (selecteur.selectedIndex > 0 && cles.indexOf(selecteur.value) !== -1) {
+        return;
+    }
+    var valeur = cles[0];
     for (var i = 1; i < selecteur.options.length; i++) {
         if (selecteur.options[i].value === valeur) {
             selecteur.selectedIndex = i;
@@ -416,16 +438,16 @@ function remplirMulti(records, mapped) {
     var index = Object.create(null);
     var liste = [];
     for (var i = 0; i < (mapped || []).length; i++) {
-        var val = mapped[i].OptionsToSelect;
-        if (val == null) {
-            val = '';
+        var vals = valeursDe(mapped[i].OptionsToSelect);
+        for (var k = 0; k < vals.length; k++) {
+            var val = vals[k];
+            var cle = String(val);
+            if (!index[cle]) {
+                index[cle] = { texte: texteOption(val) || '(vide)', tri: valeurTri(val), valeur: cle, rowIds: [] };
+                liste.push(index[cle]);
+            }
+            index[cle].rowIds.push(records[i].id);
         }
-        var cle = String(val);
-        if (!index[cle]) {
-            index[cle] = { texte: texteOption(val) || '(vide)', tri: valeurTri(val), valeur: cle, rowIds: [] };
-            liste.push(index[cle]);
-        }
-        index[cle].rowIds.push(records[i].id);
     }
     liste.sort(comparerOptions);
     valeursMulti = liste;
@@ -544,7 +566,11 @@ function appliquerMulti(memoriser) {
     var ids = null;
     if (choisies.length) {
         ids = [];
-        choisies.forEach(function (v) { ids = ids.concat(v.rowIds); });
+        var dejaPris = Object.create(null);
+        choisies.forEach(function (v) { v.rowIds.forEach(function (id) { if (!dejaPris[id]) {
+            dejaPris[id] = true;
+            ids.push(id);
+        } }); });
     }
     var cle = ids ? ids.join(',') : 'tous';
     if (cle === _derniereSelectionMulti) {
