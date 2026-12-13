@@ -1,10 +1,5 @@
 <!DOCTYPE html>
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
-<!--
-  Widget : WuitFAQ
-  Version : 1.0.11 - 11/12/2026
-  Description : foire aux questions, avec questions des utilisateurs et réponses.
--->
 <head>
 <meta name="robots" content="noindex, nofollow">
 <meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/>
@@ -167,6 +162,8 @@ body {margin:0;font-family:"Marianne",Arial,sans-serif;background:var(--backgrou
 .w-confirm-box {background:var(--background-default-grey);color:var(--text-default-grey);border:1px solid var(--border-default-grey);max-width:28rem;width:90%;padding:1.5rem;border-radius:0}
 .w-confirm-msg {margin:0 0 1.25rem;font-size:.875rem;line-height:1.5;color:var(--text-default-grey)}
 .w-confirm-actions {display:flex;justify-content:flex-end;gap:.75rem}
+.w-btn-danger {background-color:var(--background-action-high-error);color:var(--text-inverted-error)}
+.w-btn-danger:hover {background-color:var(--background-action-high-error-hover)}
 .w-mention {color:var(--text-mention-grey);font-size:.8125rem;margin:0}
 .w-texte {font-size:.875rem;line-height:1.55;margin:0;color:var(--text-default-grey)}
 /* !important : surcharge nécessaire d'une règle DSFR ou d'un style posé en ligne, plus spécifique */
@@ -490,7 +487,7 @@ body {margin:0;font-family:"Marianne",Arial,sans-serif;background:var(--backgrou
   </div>
 </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.0.11';
+var VERSION_WIDGET = '1.0.12';
 function plierRecherche(t) { return String(t === null || t === undefined ? '' : t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\u0153/g, 'oe').replace(/\u00e6/g, 'ae').replace(/\u00df/g, 'ss').replace(/\u03c2/g, '\u03c3').replace(/[\u2018\u2019\u02bc`]/g, "'").replace(/[\u00a0\u202f]/g, ' '); }
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
@@ -636,8 +633,14 @@ function ecrireDocument(actions) {
         logSecurite('AVERTISSEMENT', 'Écriture refusée : accès complet non accordé au widget (niveau : ' + _niveauAcces + ')');
         return Promise.reject(new Error('Accès complet non accordé au widget : not allowed'));
     }
-    return grist.docApi.applyUserActions(actions);
+    var minut = null;
+    var delai = new Promise(function (_, rejeter) { minut = setTimeout(function () { rejeter(new Error('Délai dépassé')); }, DELAI_ECRITURE_MS); });
+    return Promise.race([grist.docApi.applyUserActions(actions), delai]).finally(function () { clearTimeout(minut); });
 }
+var DELAI_ECRITURE_MS = 120000;
+var MSG_NON_CONFIRME = 'L\'enregistrement n\'a pas pu être confirmé : vérifiez avant de recommencer.';
+function estDelaiDepasse(e) { return /Délai dépassé/.test(String((e && e.message) || e || '')); }
+function estLectureSeule(e) { return /no write access|read.?only|viewer/i.test(String((e && e.message) || e || '')); }
 function relayer(promesse, quoi) {
     if (promesse && typeof promesse.catch === 'function') {
         promesse.catch(function (e) { logSecurite('AVERTISSEMENT', quoi, e); });
@@ -1007,14 +1010,17 @@ function _fermerConfirm(v) {
 }
 ecouter('wConfirmOui', 'click', function () { _fermerConfirm(true); });
 ecouter('wConfirmNon', 'click', function () { _fermerConfirm(false); });
-function confirmerAction(msg) {
+function confirmerAction(msg, danger) {
     return new Promise(function (resolve) {
         _confirmResolve = resolve;
         var texte = $('wConfirmMsg');
         if (texte)
             texte.textContent = msg;
+        var oui = $('wConfirmOui');
+        if (oui)
+            oui.className = 'fr-btn' + (danger ? ' w-btn-danger' : '');
         try {
-            ouvrirModale('wConfirmOverlay', 'wConfirmOui');
+            ouvrirModale('wConfirmOverlay', danger ? 'wConfirmNon' : 'wConfirmOui');
         }
         catch (e) {
             logSecurite('AVERTISSEMENT', 'Ouverture du dialogue de confirmation impossible', e);
@@ -1096,14 +1102,16 @@ function estNouvelleReponse(r) {
     return ecoule >= 0 && ecoule < JOURS_NOUVELLE_REPONSE * 86400;
 }
 function formaterDate(ts) {
-    if (!ts)
+    if (typeof ts !== 'number' || !ts)
         return '';
     var d = new Date(ts * 1000);
+    if (isNaN(d))
+        return '';
     return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
 }
 var CLE_COPIE = 'COPIE', ID_OWNER = 'ADMIN_ONLY', ID_OWNER_ANCIEN = 'OWNER_ONLY', TITRE_OWNER = '❌ ADMIN ONLY ⚡';
 var _protRepliee = true;
-var _badge = null, _pages = {}, _cfgPage = null, _nomsPages = {}, _nomsVues = [], _pageProtegee = false, _editionPage = null, _actionPage = false, _faqChargee = false;
+var _badge = null, _pages = {}, _cfgPage = null, _nomsPages = {}, _pagesLues = false, _nomsVues = [], _pageProtegee = false, _editionPage = null, _actionPage = false, _faqChargee = false;
 function badgeValide(v) { return typeof v === 'string' && /^[a-z0-9]{6,16}$/.test(v) ? v : null; }
 function nouveauBadge() {
     var a = new Uint32Array(2);
@@ -1151,7 +1159,7 @@ function lirePages() {
         _cfgPage = null;
         return;
     }
-    if (!p && records.some(function (r) { return r.STATUT === 'PARAM' && r.QUESTION === 'accesAdmin'; })) {
+    if (!p && records.some(function (r) { return r.STATUT === 'PARAM' && r.QUESTION === 'accesAdmin' && estLigneDuWidget(r.WIDGET); })) {
         logSecurite('AVERTISSEMENT', 'Réglage de page introuvable sur une page de propriétaire : console rétablie');
         _cfgPage = null;
         return;
@@ -1179,7 +1187,7 @@ function appliquerModePage() {
     var cons = !!_cfgPage;
     var bt = $('bandeauTitre');
     if (bt) {
-        bt.textContent = _nomPage || (cons && _cfgPage.titre ? _cfgPage.titre : '❓ WuitFAQ');
+        bt.textContent = cons && _cfgPage.titre ? _cfgPage.titre : (_nomPage || '❓ WuitFAQ');
     }
     var aideBtn = $('bandeauAide');
     if (aideBtn) {
@@ -1210,7 +1218,7 @@ function appliquerModePage() {
         }
     }
     if (lc) {
-        lc.textContent = categoriesPage() ? 'Catégorie' : 'Catégorie';
+        lc.textContent = 'Catégorie';
     }
     renderEntetePage();
 }
@@ -1224,7 +1232,7 @@ function renderEntetePage() {
     if (!_cfgPage) {
         return;
     }
-    if (_cfgPage.nom && _cfgPage.nom.trim() !== String(_cfgPage.titre || '').trim()) {
+    if (_cfgPage.nom && _cfgPage.nom.trim() !== String(_cfgPage.titre || _nomPage || '').trim()) {
         z.appendChild(creer('h2', { classe: 'faq-page-titre', texte: _cfgPage.nom }));
     }
     if (_cfgPage.description) {
@@ -1353,6 +1361,7 @@ async function majPages() {
     _pageProtegee = false;
     _nomsPages = {};
     _nomsVues = [];
+    _pagesLues = false;
     if (_cfgPage) {
         return;
     }
@@ -1367,6 +1376,7 @@ async function majPages() {
                 _nomsPages[x] = String((v.name || [])[k] || '');
             }
         });
+        _pagesLues = true;
         var o = trouverOwner(await grist.docApi.fetchTable('_grist_Tables'));
         _protRepliee = true;
         if (!o) {
@@ -1496,7 +1506,7 @@ async function reserverPage() {
         if (ligne) {
             await apiDelete([ligne]).catch(function (eA) { logSecurite('AVERTISSEMENT', 'Réglage de page non retiré après échec', eA); });
         }
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier la structure du document.' : 'La page n\'a pas pu être cachée. Réessayez.', e);
+        afficherErreur(estDelaiDepasse(e) ? MSG_NON_CONFIRME : (estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier la structure du document.' : 'La page n\'a pas pu être cachée. Réessayez.'), e);
     }
     finally {
         _actionPage = false;
@@ -1543,6 +1553,10 @@ async function creerPageConsultation(ed, nom) {
     }
     catch (e) {
         masquerLoader();
+        if (estDelaiDepasse(e)) {
+            afficherErreur(MSG_NON_CONFIRME, e);
+            return;
+        }
         var annuler = [];
         if (vue) {
             annuler.push(['RemoveRecord', '_grist_Views', vue]);
@@ -1619,7 +1633,7 @@ async function enregistrerPage() {
         }
         catch (e) {
             masquerLoader();
-            afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier cette page.' : 'La page n\'a pas été enregistrée. Réessayez.', e);
+            afficherErreur(estDelaiDepasse(e) ? MSG_NON_CONFIRME : (estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier cette page.' : 'La page n\'a pas été enregistrée. Réessayez.'), e);
         }
     }
     finally {
@@ -1628,10 +1642,10 @@ async function enregistrerPage() {
 }
 async function supprimerPageConsultation(badge) {
     var nom = _nomsPages[badge] || '';
-    if (!await confirmerAction('Retirer la page « ' + nom + ' » ? La page disparaît du document. Les questions de la FAQ ne sont pas touchées.')) {
+    if (!await confirmerAction('Retirer la page « ' + nom + ' » ? La page disparaît du document. Les questions de la FAQ ne sont pas touchées.', true)) {
         return;
     }
-    afficherLoader('Suppression de la page…');
+    afficherLoader('Retrait de la page…');
     try {
         var d = await grist.docApi.fetchTable('_grist_Views_section');
         var vue = vueDuBadge(d, badge);
@@ -1643,12 +1657,12 @@ async function supprimerPageConsultation(badge) {
         await refreshFaq(true);
         await afficherPages();
         masquerLoader();
-        toast('La page « ' + nom + ' » est supprimée.', { type: 'succes' });
+        toast('La page « ' + nom + ' » est retirée.', { type: 'succes' });
         retourPagesLecteurs();
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de supprimer cette page.' : 'La page n\'a pas été supprimée. Réessayez.', e);
+        afficherErreur(estDelaiDepasse(e) ? MSG_NON_CONFIRME : (estRefusDroits(e) ? 'Vos droits ne permettent pas de retirer cette page.' : 'La page n\'a pas été retirée. Réessayez.'), e);
     }
 }
 function editerPage(badge) {
@@ -1701,12 +1715,12 @@ function formulairePage() {
     return [
         creer('div', { classe: 'fr-input-group' }, [creer('label', { classe: 'fr-label', texte: 'Nom de la page', attrs: { 'for': 'pfNom' } }), nom,
             creer('p', { classe: 'fr-error-text', id: 'pfNomErreur', attrs: { hidden: true } })]),
-        creer('div', { classe: 'fr-input-group' }, [creer('label', { classe: 'fr-label', attrs: { 'for': 'pfTitre' } }, ['Titre du bandeau ', creer('span', { classe: 'fr-hint-text', texte: 'Remplace « ❓ WuitFAQ » en haut de la page. Laissé vide, le bandeau garde ce nom.' })]), titre]),
+        creer('div', { classe: 'fr-input-group' }, [creer('label', { classe: 'fr-label', attrs: { 'for': 'pfTitre' } }, ['Titre du bandeau ', creer('span', { classe: 'fr-hint-text', texte: 'Affiché en haut de la page. Laissé vide, le bandeau montre le nom de la page.' })]), titre]),
         creer('div', { classe: 'fr-input-group' }, [creer('label', { classe: 'fr-label', attrs: { 'for': 'pfDesc' } }, ['Description ', creer('span', { classe: 'fr-hint-text', texte: 'Affichée sous le nom de la page.' })]), desc]),
         champs, options,
         creer('div', { classe: 'faq-form-page__actions' }, [
             bouton(ed.badge ? 'Annuler les modifications' : 'Annuler', 'secondaire', null, retourPagesLecteurs, { petit: true, id: 'pfAnnuler' }),
-            bouton(ed.badge ? 'Mettre à jour la page' : 'Publier la page', null, ed.badge ? 'refresh-line' : 'send-plane-line', enregistrerPage, { petit: true, id: 'pfValider' })
+            bouton(ed.badge ? 'Mettre à jour la page' : 'Partager la page', null, ed.badge ? 'refresh-line' : 'send-plane-line', enregistrerPage, { petit: true, id: 'pfValider' })
         ])
     ];
 }
@@ -1744,7 +1758,7 @@ function renderPagesZone() {
         existantes.forEach(function (x, k) {
             var courante = ed && ed.badge === x;
             z.appendChild(creer('div', { classe: 'w-page-publiee' + (courante ? ' w-page-publiee--courante' : '') }, [
-                creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--success fr-badge--no-icon', texte: 'Publiée' }),
+                creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--success fr-badge--no-icon', texte: 'Partagée' }),
                 creer('span', { classe: 'w-page-publiee__nom', texte: _nomsPages[x] }),
                 creer('span', { classe: 'w-pousse' }),
                 existantes.length > 1 && !courante ? bouton('Modifier', 'tertiaire', 'edit-line', function () { editerPage(x); renderPagesZone(); }, { petit: true, id: 'pageModif' + k }) : null,
@@ -1753,7 +1767,7 @@ function renderPagesZone() {
         });
     }
     else {
-        z.appendChild(creer('p', { classe: 'w-texte', texte: 'Publier crée une nouvelle page dans le document. Les utilisateurs y voient la FAQ publiée, sans l\'administration. Réglez la page ci-dessous, puis « Publier la page ».' }));
+        z.appendChild(creer('p', { classe: 'w-texte', texte: 'Partager crée une nouvelle page dans le document. Les utilisateurs y voient la FAQ publiée, sans l\'administration. Réglez la page ci-dessous, puis « Partager la page ».' }));
     }
     z.appendChild(creer('div', { classe: 'w-page-util-grille' }, [
         creer('div', { classe: 'w-page-util-grille__form card' }, formulairePage()),
@@ -1833,7 +1847,7 @@ function rendreReglages(zone) {
         { cle: 'questions', nom: 'Catégories et utilisateurs', titre: 'Catégories et utilisateurs', resume: knownCategories.length + (knownCategories.length > 1 ? ' catégories' : ' catégorie'), bloc: 'blocQuestions', rendre: function () {
                 renderCatGrid().catch(function (e) { logSecurite('AVERTISSEMENT', 'Affichage des catégories impossible', e); });
             } },
-        { cle: 'lecteurs', nom: 'Publier', resume: nbPages ? (nbPages > 1 ? nbPages + ' pages publiées' : 'Page publiée') : 'Brouillon : page non publiée', bloc: 'pagesZone', rendre: renderPagesZone }
+        { cle: 'lecteurs', nom: 'Partager', resume: nbPages ? (nbPages > 1 ? nbPages + ' pages partagées' : 'Page partagée') : 'Page non partagée', bloc: 'pagesZone', rendre: renderPagesZone }
     ];
     if (!sections.some(function (g) { return g.cle === _sectionReglages; })) {
         _sectionReglages = sections[0].cle;
@@ -1882,9 +1896,9 @@ function majApercuPage() {
     _cfgPage = cfgApercuPage();
     try {
         vider(z);
-        var titre = creer('p', { classe: 'w-apercu__bandeau', texte: _cfgPage.titre || '❓ WuitFAQ' });
+        var titre = creer('p', { classe: 'w-apercu__bandeau', texte: _cfgPage.titre || _cfgPage.nom || '❓ WuitFAQ' });
         var entete = creer('div', { classe: 'faq-page-entete' });
-        if (_cfgPage.nom && _cfgPage.nom.trim() !== String(_cfgPage.titre || '').trim()) {
+        if (_cfgPage.nom && _cfgPage.nom.trim() !== String(_cfgPage.titre || _cfgPage.nom).trim()) {
             entete.appendChild(creer('h2', { classe: 'faq-page-titre', texte: _cfgPage.nom }));
         }
         if (_cfgPage.description) {
@@ -2608,13 +2622,8 @@ async function refreshFaq(silent) {
         _aColonnePJ = Object.prototype.hasOwnProperty.call(res || {}, 'PIECES_JOINTES');
         if (!silent)
             masquerLoader();
-        records = tableToRecords(res).filter(function (r) {
-            if (estLigneDuWidget(r.WIDGET))
-                return true;
-            if (r.WIDGET)
-                return false;
-            return Boolean(r.QUESTION);
-        });
+        var lues = tableToRecords(res);
+        records = lues.filter(function (r) { return estLigneDuWidget(r.WIDGET); });
         records.sort(function (a, b) {
             function groupe(r) {
                 if (r.EPINGLEE === true || r.EPINGLEE === 1)
@@ -2631,6 +2640,7 @@ async function refreshFaq(silent) {
             return (b.CREE_LE || 0) - (a.CREE_LE || 0);
         });
         lirePages();
+        await majPages();
         await lireInfosPJ();
         try {
             metaCategories = await loadCategoriesFromMeta();
@@ -2640,7 +2650,16 @@ async function refreshFaq(silent) {
         }
         var paramCategories = records.find(function (r) { return r.STATUT === 'PARAM' && r.QUESTION === 'categoriesOrder'; });
         if (!paramCategories && !_cfgPage) {
-            metaCategories = CATEGORIES_PAR_DEFAUT.slice();
+            var ancienne = lues.filter(function (r) { return !r.WIDGET && r.STATUT === 'PARAM' && r.QUESTION === 'categoriesOrder'; })[0];
+            var reprises = null;
+            try {
+                reprises = ancienne ? JSON.parse(ancienne.REPONSE || '[]') : null;
+            }
+            catch (eP) {
+                reprises = null;
+            }
+            reprises = Array.isArray(reprises) ? reprises.filter(function (x) { return typeof x === 'string' && x.trim(); }).map(function (x) { return x.trim().slice(0, 80); }).slice(0, 50) : [];
+            metaCategories = reprises.length ? reprises : CATEGORIES_PAR_DEFAUT.slice();
             try {
                 await saveCategoriesChoices(metaCategories);
             }
@@ -3042,7 +3061,7 @@ function appliquerAccesAdmin() {
         majConsoleFaq(false);
         return;
     }
-    var temoin = records.find(function (r) { return r.STATUT === 'PARAM' && r.QUESTION === 'accesAdmin'; });
+    var temoin = records.find(function (r) { return r.STATUT === 'PARAM' && r.QUESTION === 'accesAdmin' && estLigneDuWidget(r.WIDGET); });
     majConsoleFaq(!!temoin);
     if (temoin) {
         return;
@@ -3424,62 +3443,51 @@ ecouter('searchCat', 'change', function () { renderConsultation(); });
 ecouter('togglePoser', 'change', function () {
     allowPoser = this.checked;
     $('btnPoser').style.display = allowPoser ? '' : 'none';
-    (async function () {
-        try {
-            var param = records.find(function (r) { return r.STATUT === 'PARAM' && r.QUESTION === 'allowPoser'; });
-            if (param) {
-                await apiUpdate(param.id, { REPONSE: allowPoser ? 'true' : 'false' });
-            }
-            else {
-                await apiAdd({ STATUT: 'PARAM', QUESTION: 'allowPoser', REPONSE: allowPoser ? 'true' : 'false' });
-            }
-            await refreshFaq(true);
-        }
-        catch (e) {
-            logSecurite('INFO', 'Sauvegarde paramètre impossible', e);
-        }
-    })();
+    var valeur = allowPoser ? 'true' : 'false';
+    ecrireParam('allowPoser', valeur).catch(function (e) {
+        logSecurite('INFO', 'Sauvegarde paramètre impossible', e);
+        if ((allowPoser ? 'true' : 'false') === valeur) { allowPoser = !allowPoser; $('togglePoser').checked = allowPoser; $('btnPoser').style.display = allowPoser ? '' : 'none'; }
+        afficherErreur(estDelaiDepasse(e) ? MSG_NON_CONFIRME : 'Le réglage n\'a pas été enregistré. Réessayez.', e);
+    });
 });
 ecouter('togglePending', 'change', function () {
     showPending = this.checked;
     renderConsultation();
-    (async function () {
-        try {
-            var param = records.find(function (r) { return r.STATUT === 'PARAM' && r.QUESTION === 'showPending'; });
-            if (param) {
-                await apiUpdate(param.id, { REPONSE: showPending ? 'true' : 'false' });
-            }
-            else {
-                await apiAdd({ STATUT: 'PARAM', QUESTION: 'showPending', REPONSE: showPending ? 'true' : 'false' });
-            }
-            await refreshFaq(true);
-        }
-        catch (e) {
-            logSecurite('INFO', 'Sauvegarde paramètre impossible', e);
-        }
-    })();
+    var valeur = showPending ? 'true' : 'false';
+    ecrireParam('showPending', valeur).catch(function (e) {
+        logSecurite('INFO', 'Sauvegarde paramètre impossible', e);
+        if ((showPending ? 'true' : 'false') === valeur) { showPending = !showPending; $('togglePending').checked = showPending; renderConsultation(); }
+        afficherErreur(estDelaiDepasse(e) ? MSG_NON_CONFIRME : 'Le réglage n\'a pas été enregistré. Réessayez.', e);
+    });
 });
 ecouter('toggleAlerte', 'change', function () {
     alertePage = this.checked;
-    (async function () {
-        try {
-            var param = records.find(function (r) { return r.STATUT === 'PARAM' && r.QUESTION === 'alertePage'; });
-            if (param) {
-                await apiUpdate(param.id, { REPONSE: alertePage ? 'true' : 'false' });
-            }
-            else {
-                await apiAdd({ STATUT: 'PARAM', QUESTION: 'alertePage', REPONSE: alertePage ? 'true' : 'false' });
-            }
-            _alerteRefusee = false;
-            await majAlertePage(true);
-            await refreshFaq(true);
-        }
-        catch (e) {
-            logSecurite('INFO', 'Sauvegarde paramètre impossible', e);
-        }
-    })();
+    var valeur = alertePage ? 'true' : 'false';
+    ecrireParam('alertePage', valeur).then(function () {
+        _alerteRefusee = false;
+        return majAlertePage(true);
+    }).catch(function (e) {
+        logSecurite('INFO', 'Sauvegarde paramètre impossible', e);
+        if ((alertePage ? 'true' : 'false') === valeur) { alertePage = !alertePage; $('toggleAlerte').checked = alertePage; }
+        afficherErreur(estDelaiDepasse(e) ? MSG_NON_CONFIRME : 'Le réglage n\'a pas été enregistré. Réessayez.', e);
+    });
 });
-var EMOJI_ALERTE = '🔔', _alerteRefusee = false, _alerteEnCours = false, _alerteRelancer = false;
+var _fileParam = Promise.resolve();
+function ecrireParam(question, valeur) {
+    var p = _fileParam.then(async function () {
+        var param = records.find(function (r) { return r.STATUT === 'PARAM' && r.QUESTION === question; });
+        if (param) {
+            await apiUpdate(param.id, { REPONSE: valeur });
+        }
+        else {
+            await apiAdd({ STATUT: 'PARAM', QUESTION: question, REPONSE: valeur });
+        }
+        await refreshFaq(true);
+    });
+    _fileParam = p.catch(function () { return null; });
+    return p;
+}
+var EMOJI_ALERTE = '🔔', _alerteRefusee = false, _alerteEnCours = false, _alerteRelancer = false, _alerteRelancerForce = false;
 function nomAvecAlerte(nom, actif) {
     var n = String(nom || '').split(EMOJI_ALERTE + '\uFE0F').join('').split(EMOJI_ALERTE).join('').replace(/\s{2,}/g, ' ').trim();
     if (!actif) {
@@ -3531,6 +3539,7 @@ async function majAlertePage(force) {
     }
     if (_alerteEnCours) {
         _alerteRelancer = true;
+        _alerteRelancerForce = _alerteRelancerForce || !!force;
         return;
     }
     if (_alerteRefusee && !force) {
@@ -3568,8 +3577,10 @@ async function majAlertePage(force) {
     finally {
         _alerteEnCours = false;
         if (_alerteRelancer) {
+            var forcer = _alerteRelancerForce;
             _alerteRelancer = false;
-            relayer(majAlertePage(), 'Alerte dans le nom de la page');
+            _alerteRelancerForce = false;
+            relayer(majAlertePage(forcer), 'Alerte dans le nom de la page');
         }
     }
 }
@@ -3640,7 +3651,7 @@ async function envoyerQUESTION() {
     }
     catch (e) {
         logSecurite('ERREUR', 'Envoi de la question impossible', e);
-        msg.textContent = estRefusDroits(e) ? 'Votre accès à ce document est en lecture seule : vous ne pouvez pas proposer de question.' : 'Erreur lors de l\'envoi.';
+        msg.textContent = estDelaiDepasse(e) ? MSG_NON_CONFIRME : (estLectureSeule(e) ? 'Votre accès à ce document est en lecture seule : vous ne pouvez pas proposer de question.' : (estRefusDroits(e) ? 'Vos droits ne permettent pas de proposer une question dans ce document.' : 'La question n\'a pas été envoyée. Réessayez.'));
         msg.className = 'addMsg fr-error-text';
     }
     finally {
@@ -3653,12 +3664,6 @@ ecouter('btnEnvoyerQ', 'click', function (e) {
     envoyerQUESTION().catch(function (err) {
         logSecurite('ERREUR', 'Envoi de la question impossible', err);
     });
-});
-ecouter('btnInfoAcl', 'click', function () {
-    var d = $('infoAclDetail'), ouvert = this.getAttribute('aria-expanded') === 'true';
-    this.setAttribute('aria-expanded', ouvert ? 'false' : 'true');
-    d.hidden = ouvert;
-    this.textContent = ouvert ? 'Voir la marche à suivre' : 'Masquer la marche à suivre';
 });
 ecouter('poserQuestion', 'input', function () {
     var n = this.value.length;
@@ -3687,8 +3692,15 @@ function publierReponse(r, btnPub, sStatut) {
         afficherErreur('Rédigez la réponse avant de la publier.');
         return;
     }
+    if (_publiEnCours[r.id]) {
+        return;
+    }
+    _publiEnCours[r.id] = true;
     apiUpdate(r.id, { STATUT: 'Publiée', PUBLIEE_LE: horodatagePublication() })
         .catch(function (e) {
+        if (!/PUBLIEE_LE/.test(String((e && e.message) || e || ''))) {
+            throw e;
+        }
         logSecurite('AVERTISSEMENT', 'Publication refusée avec la date de mise à disposition, nouvelle tentative sans ce champ', e);
         return apiUpdate(r.id, { STATUT: 'Publiée' });
     })
@@ -3701,9 +3713,11 @@ function publierReponse(r, btnPub, sStatut) {
         .then(function () { renderAdminList(); toast('Réponse publiée.', { type: 'succes' }); })
         .catch(function (e) {
         flashError(btnPub);
-        afficherErreur("La réponse n'a pas pu être publiée.", e);
-    });
+        afficherErreur(estDelaiDepasse(e) ? MSG_NON_CONFIRME : "La réponse n'a pas pu être publiée.", e);
+    })
+        .finally(function () { delete _publiEnCours[r.id]; });
 }
+var _publiEnCours = {};
 function depublierPourCorriger(r, btnPub, sStatut) {
     confirmerAction('Retirer cette question de la consultation le temps de la corriger ? Les utilisateurs ne la verront plus tant qu’elle n’est pas republiée.')
         .then(function (ok) {
@@ -4056,7 +4070,7 @@ function construireFicheQuestion(r, panel, actions, metaZone) {
     btnDel.textContent = 'Supprimer la question';
     btnDel.id = 'ficheSupprimer';
     btnDel.addEventListener('click', async function () {
-        if (!await confirmerAction('Supprimer cette question ?'))
+        if (!await confirmerAction('Supprimer cette question ?', true))
             return;
         apiDelete([r.id]).then(function () {
             return refreshFaq(true);
@@ -4065,7 +4079,7 @@ function construireFicheQuestion(r, panel, actions, metaZone) {
             renderAdminList();
             focaliserConteneur('adminList');
             toast('Question supprimée.', { type: 'succes' });
-        }).catch(function (e) { afficherErreur('Erreur.', e); });
+        }).catch(function (e) { afficherErreur(estDelaiDepasse(e) ? MSG_NON_CONFIRME : 'La question n\'a pas été supprimée. Réessayez.', e); });
     });
     actions.appendChild(btnDel);
     actions.appendChild(creerPousse());
@@ -4127,7 +4141,7 @@ async function ajouterQuestionAdmin(publier) {
             await apiAdd(data);
         }
         catch (eA) {
-            if (!data.PUBLIEE_LE) {
+            if (!data.PUBLIEE_LE || !/PUBLIEE_LE/.test(String((eA && eA.message) || eA || ''))) {
                 throw eA;
             }
             logSecurite('AVERTISSEMENT', 'Publication refusée avec la date de mise à disposition, nouvelle tentative sans ce champ', eA);
@@ -4141,7 +4155,7 @@ async function ajouterQuestionAdmin(publier) {
     }
     catch (e) {
         logSecurite('ERREUR', 'Ajout de la question impossible', e);
-        dire(estRefusDroits(e) ? 'Vos droits ne permettent pas d\'ajouter une question.' : 'La question n\'a pas pu être ajoutée. Réessayez.');
+        dire(estDelaiDepasse(e) ? MSG_NON_CONFIRME : (estRefusDroits(e) ? 'Vos droits ne permettent pas d\'ajouter une question.' : 'La question n\'a pas pu être ajoutée. Réessayez.'));
     }
     finally {
         _envoyerEnCours = false;
@@ -4241,7 +4255,7 @@ async function saveCategoriesChoices(choices) {
         await apiAdd({ STATUT: 'PARAM', QUESTION: 'categoriesOrder', REPONSE: val });
     }
 }
-var _catSortable = null;
+var _catSortable = null, _catEnCours = false;
 async function renderCatGrid() {
     var choices = await loadCategoriesFromMeta();
     var list = $('catList');
@@ -4281,14 +4295,33 @@ async function renderCatGrid() {
             del.setAttribute('aria-label', 'Supprimer la catégorie ' + c);
             del.addEventListener('click', async function (e) {
                 e.stopPropagation();
-                if (!await confirmerAction('Supprimer la catégorie "' + c + '" ?'))
+                var seules = Object.keys(_pages).filter(function (b) { var p = _pages[b]; return p.consultation && (_nomsPages[b] || !_pagesLues) && p.categories.length === 1 && p.categories[0] === c; });
+                if (seules.length) {
+                    afficherErreur('La page « ' + seules.map(function (b) { return _nomsPages[b] || _pages[b].nom; }).join(' », « ') + ' » ne montre que la catégorie « ' + c + ' » : changez d\'abord ses catégories, puis supprimez celle-ci.');
                     return;
-                var nl = choices.filter(function (x) { return x !== c; });
+                }
+                if (!await confirmerAction('Supprimer la catégorie « ' + c + ' » ? Ses questions passent dans « Autre ».', true))
+                    return;
+                if (_catEnCours) {
+                    toast('Un enregistrement des catégories est en cours : réessayez dans un instant.');
+                    return;
+                }
+                _catEnCours = true;
                 try {
+                    var nl = (await loadCategoriesFromMeta()).filter(function (x) { return x !== c; });
                     await saveCategoriesChoices(nl);
                     var affected = records.filter(function (r) { return r.CATEGORIE === c; });
                     if (affected.length > 0) {
                         await apiBulkUpdate(affected.map(function (r) { return r.id; }), { CATEGORIE: affected.map(function () { return ''; }) });
+                    }
+                    var copies = records.filter(function (r) { return r.STATUT === 'PARAM' && typeof r.CLE === 'string' && r.CLE.indexOf(CLE_COPIE + ':') === 0; });
+                    for (var iC = 0; iC < copies.length; iC++) {
+                        var o = null;
+                        try { o = JSON.parse(copies[iC].VALEUR || '{}'); } catch (eJ) { o = null; }
+                        if (o && Array.isArray(o.categories) && o.categories.indexOf(c) !== -1) {
+                            o.categories = o.categories.filter(function (x) { return x !== c; });
+                            await apiUpdate(copies[iC].id, { VALEUR: JSON.stringify(o) });
+                        }
                     }
                     await refreshFaq(true);
                     await renderCatGrid();
@@ -4297,7 +4330,10 @@ async function renderCatGrid() {
                     toast('Catégorie « ' + c + ' » supprimée.', { type: 'succes' });
                 }
                 catch (e2) {
-                    afficherErreur('Erreur.', e2);
+                    afficherErreur(estDelaiDepasse(e2) ? MSG_NON_CONFIRME : 'La catégorie n\'a pas été supprimée entièrement. Réessayez.', e2);
+                }
+                finally {
+                    _catEnCours = false;
                 }
             });
             li.appendChild(del);
@@ -4317,7 +4353,7 @@ async function renderCatGrid() {
                         renderAdminList();
                     }
                     catch (e) {
-                        afficherErreur('Erreur de sauvegarde.', e);
+                        afficherErreur(estDelaiDepasse(e) ? MSG_NON_CONFIRME : 'Le nouvel ordre des catégories n\'a pas été enregistré. Réessayez.', e);
                     }
                 } });
         }
@@ -4338,6 +4374,9 @@ ecouter('btnAddCat', 'click', async function () {
             msg.className = 'addMsg fr-error-text';
             return;
         }
+        if (_catEnCours) {
+            return;
+        }
         var choices = await loadCategoriesFromMeta();
         if (choices.indexOf(name) !== -1) {
             msg.textContent = 'Existe déjà.';
@@ -4345,7 +4384,13 @@ ecouter('btnAddCat', 'click', async function () {
             return;
         }
         choices.push(name);
-        await saveCategoriesChoices(choices);
+        _catEnCours = true;
+        try {
+            await saveCategoriesChoices(choices);
+        }
+        finally {
+            _catEnCours = false;
+        }
         input.value = '';
         msg.textContent = '';
         msg.className = 'addMsg';
@@ -4357,7 +4402,7 @@ ecouter('btnAddCat', 'click', async function () {
     catch (e) {
         logSecurite('ERREUR', 'Ajout catégorie - NOM_TABLE_CENTRALE=' + NOM_TABLE_CENTRALE, e);
         if (msg) {
-            msg.textContent = "La catégorie n'a pas pu être ajoutée.";
+            msg.textContent = estDelaiDepasse(e) ? MSG_NON_CONFIRME : "La catégorie n'a pas pu être ajoutée.";
             msg.className = 'addMsg fr-error-text';
         }
     }
@@ -4399,16 +4444,16 @@ async function demarrer() {
     }
 }
 ecouter('btnReessayer', 'click', function () { relayer(demarrer(), 'Nouvel essai de chargement'); });
-var ETAPES_AIDE = ['L\'écran', 'Répondre et publier', 'Les droits', 'Page des utilisateurs', 'Catégories et utilisateurs'];
+var ETAPES_AIDE = ['L\'écran', 'Répondre et publier', 'Les droits', 'Catégories et utilisateurs', 'Page des utilisateurs'];
 var AIDE = {
     resume: 'WuitFAQ rassemble les questions fréquentes de votre équipe et leurs réponses. Chacun consulte les réponses publiées et peut poser sa propre question ; les personnes qui gèrent la FAQ y répondent, puis publient la réponse.',
     fonctions: ['Chercher une question par mot-clé ou par catégorie', 'Poser une question, qui reste en attente jusqu\'à sa réponse',
         'Répondre, publier, épingler une question en tête de sa catégorie', 'Classer les questions par catégorie, dans l\'ordre de votre choix',
-        'Publier la FAQ sur une page des utilisateurs, sans administration, limitée si besoin à certaines catégories, avec son titre de bandeau'],
+        'Partager la FAQ sur une page des utilisateurs, sans administration, limitée si besoin à certaines catégories, avec son titre de bandeau'],
     avant: ['Rien à préparer : le widget crée lui-même ce dont il a besoin dans le document.',
         'Pour réserver l\'administration aux propriétaires du document, suivez la rubrique « Les droits ».'],
     etapes: {
-        'L\'écran': { titre: 'un seul écran pour les personnes qui gèrent la FAQ.', points: ['À gauche, quatre rubriques numérotées : répondre aux questions, les droits, la page des utilisateurs, les catégories et ce que les utilisateurs peuvent faire.',
+        'L\'écran': { titre: 'un seul écran pour les personnes qui gèrent la FAQ.', points: ['À gauche, quatre rubriques numérotées : répondre aux questions, les droits, les catégories et ce que les utilisateurs peuvent faire, puis le partage de la FAQ sur une page des utilisateurs.',
                 'À l\'arrivée, « Répondre aux questions » est ouverte, avec le nombre de questions en attente de réponse.',
                 'L\'étiquette « Admin » et cet écran n\'apparaissent qu\'aux personnes autorisées à gérer la FAQ.'] },
         'Répondre et publier': { titre: 'rubrique « Répondre aux questions », une question à la fois.', points: ['Ouvrez une question de la liste et rédigez la réponse : elle est gardée dès que vous quittez le champ.',
@@ -4420,10 +4465,10 @@ var AIDE = {
                 '« Afficher les questions en attente » montre aux utilisateurs les questions encore sans réponse, ce qui évite qu\'elles soient posées deux fois.',
                 'Ajoutez une catégorie dans « Ajouter ». Faites glisser une catégorie par sa poignée pour changer l\'ordre d\'affichage.',
                 'La croix supprime une catégorie ; ses questions passent dans « Autre ».'] },
-        'Page des utilisateurs': { titre: 'rubrique « Page des utilisateurs » : montrer la FAQ sans l\'administration.', points: ['Réglez la page dans la rubrique (nom, titre de bandeau, catégories, ce que les utilisateurs peuvent faire), puis « Publier » : le widget ajoute au document une page qui montre cette même FAQ aux utilisateurs, sans administration ni aide : ce n\'est pas une nouvelle FAQ.',
+        'Page des utilisateurs': { titre: 'rubrique « Partager » : montrer la FAQ sans l\'administration.', points: ['Réglez la page dans la rubrique (nom, titre de bandeau, catégories, ce que les utilisateurs peuvent faire), puis « Partager la page » : le widget ajoute au document une page qui montre cette même FAQ aux utilisateurs, sans administration ni aide : ce n\'est pas une nouvelle FAQ.',
                 'À droite, l\'aperçu montre la page telle que les utilisateurs la verront.',
-                'Une fois publiée, la page se modifie au même endroit (« Enregistrer ») ou se supprime (« Supprimer la page ») : une FAQ n\'a qu\'une page des utilisateurs.',
-                'Créez toujours la page des utilisateurs avec le bouton « Publier » de cette rubrique : un widget installé à la main sur une autre page empêche le widget de savoir quelle page cacher.'] },
+                'Une fois partagée, la page se modifie au même endroit (« Mettre à jour la page ») ou se retire (« Retirer la page »).',
+                'Créez toujours la page des utilisateurs avec le bouton « Partager la page » de cette rubrique : un widget installé à la main sur une autre page empêche le widget de savoir quelle page cacher.'] },
         'Les droits': { titre: 'rubrique « Les droits » : inviter les personnes, poser les règles d\'accès, cacher cette page.', points: ['« Inviter les personnes » : bouton « Partager », « Gérer les utilisateurs », un courriel et un rôle par personne.',
                 '« Poser les règles d\'accès » : chaque modèle reproduit la page des Permissions avancées ; copiez chaque condition, réglez les lettres, puis cliquez sur « Enregistrer ».',
                 '« Cacher cette page » cache la page d\'administration aux personnes qui ne peuvent pas lire la table ' + TITRE_OWNER + '. La page des utilisateurs n\'est pas touchée.',
