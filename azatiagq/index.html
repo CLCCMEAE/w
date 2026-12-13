@@ -32,22 +32,19 @@
     .w-avertissement__titre { margin: 0 0 .25rem; font-size: 1.125rem; line-height: 1.4; font-weight: 700; color: var(--text-default-info); }
     .w-avertissement__texte { margin: 0; font-size: 1rem; line-height: 1.6; }
     .w-etapes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
-    @media (min-width: 62em) { .w-etapes { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
-    .w-texte, .w-liste { max-width: 60rem; }
+    .w-texte { max-width: 60rem; }
     .w-etape { display: flex; gap: 1rem; align-items: flex-start; padding: 1.25rem 1.5rem; border: 1px solid var(--border-default-grey);
       background: var(--background-default-grey); }
     .w-etape__num { flex-shrink: 0; width: 2.25rem; height: 2.25rem; border-radius: 50%; display: flex; align-items: center; justify-content: center;
       background: var(--background-action-high-blue-france); color: var(--text-inverted-blue-france); font-weight: 700; font-size: 1rem; }
-    .w-etape .w-sous-etapes li { font-size: 1rem; line-height: 1.6; }
     .w-etape p + p { margin-top: .5rem; }
     .w-pc { max-width: 60rem; margin: 0 0 1.5rem; padding: 1.25rem 1.5rem; background: var(--background-alt-blue-france); }
     .w-pc__titre { font-size: 1.25rem; line-height: 1.4; font-weight: 700; margin: 0 0 .5rem; color: var(--text-title-grey); }
     .w-pc__liste { margin: 0 0 .75rem; padding-left: 1.5rem; font-size: 1rem; line-height: 1.6; }
     .w-pc .w-texte:last-child { margin-bottom: 0; }
     .w-question { font-size: 1.25rem; line-height: 1.4; font-weight: 700; margin: 0 0 .75rem; color: var(--text-title-grey); }
-      background: var(--background-default-grey); color: var(--text-default-grey); font: inherit; cursor: pointer; }
     .w-loader { margin: 0 0 1rem; font-size: .875rem; color: var(--text-mention-grey); }
-    .w-etapes--suite { grid-template-columns: minmax(0, 1fr) !important; max-width: 60rem; }
+    .w-etapes--suite { max-width: 60rem; }
     .w-etape__corps { flex: 1; min-width: 0; }
     .w-etape__titre { font-size: 1.125rem; line-height: 1.4; font-weight: 700; margin: .25rem 0 .5rem; color: var(--text-title-grey); }
     .w-etape p, .w-etape li { font-size: 1rem; line-height: 1.6; margin: 0; }
@@ -67,10 +64,8 @@
     .w-succes { margin: 0 0 1.25rem; padding: 1rem 1.25rem; border-left: 4px solid var(--border-plain-success);
       background: var(--background-contrast-success); }
     .w-succes__titre { margin: 0 0 .25rem; font-size: 1.125rem; line-height: 1.4; font-weight: 700; color: var(--text-default-success); }
-    .w-attention { margin: 0 0 1.25rem; padding: 1rem 1.25rem; border-left: 4px solid var(--border-plain-warning);
-      background: var(--background-contrast-warning); }
     .w-texte { font-size: 1rem; line-height: 1.6; margin: 0 0 1rem; }
-    .w-succes .w-texte, .w-attention .w-texte { margin: 0; }
+    .w-succes .w-texte { margin: 0; }
 </style>
 </head>
 <body>
@@ -81,7 +76,7 @@
       <div class="w-bandeau__sep"></div>
       <h1 class="w-bandeau__titre">👋 Bienvenue</h1>
     </div>
-    <span class="w-bandeau__version" id="bandeauVersion">v1.2.6</span>
+    <span class="w-bandeau__version" id="bandeauVersion">v1.2.7</span>
   </div>
   <main class="w-contenu" id="contenu" tabindex="-1">
     <div class="w-page">
@@ -160,10 +155,9 @@
   </main>
 <script>
 'use strict';
-var VERSION_WIDGET = '1.2.6';
-var DELAI_API_MS = 30000;
+var VERSION_WIDGET = '1.2.7';
 var VUES = ['vueVisiteur', 'vueCopie', 'vueAgent'];
-var etat = { niveauAcces: '', docId: '', bacASable: false, roleDoc: '', typeDoc: undefined };
+var etat = { niveauAcces: '', bacASable: false, roleDoc: '', typeDoc: undefined };
 
 function logSecurite(niveau, message, erreur) {
     var t = '[' + new Date().toISOString() + '] [' + niveau + '] ' + message;
@@ -188,22 +182,16 @@ function afficherErreur(message, erreur) {
 function masquerErreur() {
     document.getElementById('wErreur').hidden = true;
 }
-/* Ce widget n'écrit rien et ne touche à aucune règle d'accès : il affiche le mode
-   d'emploi. L'écran des visiteurs est affiché d'emblée, sans attendre la plateforme,
-   pour que tout le monde le voie, connecté ou non. Il n'est remplacé que lorsque le
-   widget sait avec certitude qu'il est sur une copie (document qui n'est pas un modèle). */
 function idDepuisUrl(url) {
     var m = /\/api\/docs\/([^/?#]+)/.exec(String(url || ''));
     return m ? decodeURIComponent(m[1]) : '';
 }
-/* Rôle de la personne et type du document, lus sur la fiche du document. */
 async function lireFicheDocument() {
     if (etat.niveauAcces !== 'full') {
         return;
     }
     var j = await gristAvecTimeout(grist.docApi.getAccessToken({ readOnly: true }), 10000);
     var id = idDepuisUrl(j && j.baseUrl);
-    etat.docId = id.split('~')[0];
     etat.bacASable = id.indexOf('~') !== -1;
     if (!(j && j.token && /^https:\/\//i.test(String(j.baseUrl || '')))) {
         return;
@@ -218,10 +206,6 @@ async function lireFicheDocument() {
         etat.typeDoc = fiche.type || '';
     }
 }
-/* visiteur : modèle, bac à sable, ou situation incertaine (choix par défaut) ;
-   modeleProprietaire : propriétaire sur le modèle lui-même ;
-   copie : propriétaire d'un document qui n'est pas un modèle ;
-   agent : autre personne sur un document qui n'est pas un modèle. */
 function modeCourant() {
     if (etat.bacASable || etat.typeDoc === undefined || !etat.roleDoc) {
         return 'visiteur';
@@ -239,7 +223,6 @@ function rendre() {
     document.getElementById('noteProprietaireModele').hidden = mode !== 'modeleProprietaire';
     afficherVue({ visiteur: 'vueVisiteur', modeleProprietaire: 'vueVisiteur', copie: 'vueCopie', agent: 'vueAgent' }[mode]);
 }
-/* Indication discrète pendant la lecture de la fiche : l'écran des visiteurs reste lisible. */
 function afficherLoader() {
     document.getElementById('loader').hidden = false;
 }
@@ -270,8 +253,14 @@ document.getElementById('wErreurFermer').addEventListener('click', masquerErreur
 afficherVue('vueVisiteur');
 try {
     grist.ready({ requiredAccess: 'full' });
-    var _lance = false;
+    var _lance = false, _lanceAvecAcces = false;
     var lancer = function () {
+        if (etat.niveauAcces === 'full' && !_lanceAvecAcces) {
+            _lanceAvecAcces = true;
+            _lance = true;
+            initialiser();
+            return;
+        }
         if (!_lance) {
             _lance = true;
             initialiser();
