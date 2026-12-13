@@ -157,6 +157,7 @@
     .w-corps { flex: 1; min-height: 0; display: flex; }
     .w-corps > .w-contenu { flex: 1 1 auto; min-width: 0; }
     .w-bandeau__aide { margin-left: auto; flex-shrink: 0; }
+    @media (max-width: 62em) { .w-bandeau__aide-suite { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; } }
     .w-panneau-aide { flex: 0 0 24rem; width: 24rem; min-height: 0; display: flex; flex-direction: column;
       background: var(--background-contrast-yellow-tournesol); color: var(--text-default-grey); border-left: 1px solid var(--border-default-grey); }
     .w-panneau-aide[hidden] { display: none; }
@@ -682,16 +683,16 @@
       <h1 class="w-bandeau__titre" id="bandeauTitre">🌐 WuitVerse</h1><span class="fr-badge fr-badge--sm fr-badge--no-icon w-bandeau__role" id="bandeauRole" hidden></span><span class="fr-badge fr-badge--success fr-badge--sm w-bandeau__homologue" id="bandeauHomologue" hidden><span class="fr-sr-only">Version homologuée</span></span>
     </div>
     <div class="w-bandeau__outils" id="bandeauOutils"></div>
-    <div class="w-bandeau__aide-bloc"><span class="w-bandeau__version" id="bandeauVersion"></span><button type="button" class="fr-btn fr-btn--secondary fr-btn--sm fr-icon-question-line fr-btn--icon-left w-bandeau__aide" id="bandeauAide" aria-expanded="false" aria-controls="wPanneauAide">Aide</button></div>
+    <div class="w-bandeau__aide-bloc"><span class="w-bandeau__version" id="bandeauVersion"></span><button type="button" class="fr-btn fr-btn--secondary fr-btn--sm fr-icon-book-2-line fr-btn--icon-left w-bandeau__aide" id="bandeauAide" aria-expanded="false" aria-controls="wPanneauAide">Guide<span class="w-bandeau__aide-suite">&nbsp;d'utilisation</span></button></div>
   </div>
   <div class="w-toast fr-alert fr-alert--sm fr-alert--info" id="wToast" role="status" aria-live="polite" hidden><p class="w-toast__message" id="wToastMsg"></p><span class="w-toast__action" id="wToastAction"></span><button type="button" class="fr-btn fr-btn--tertiary-no-outline fr-btn--sm fr-btn--icon-only fr-icon-close-line w-infobulle" id="wToastFermer" aria-label="Fermer le message" data-infobulle="Fermer"><span class="fr-sr-only">Fermer le message</span></button></div>
   <p class="fr-sr-only" id="annonce" role="status" aria-live="polite"></p>
   <div class="w-corps">
     <main class="w-contenu" id="contenu" tabindex="-1"></main>
-    <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Aide" hidden></aside>
+    <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '3.6.12';
+var VERSION_WIDGET = '3.6.13';
 var HOMOLOGUE = false;
 /* Couleurs des choix définies dans Grist (fond, texte, gras, italique, souligné, barré) */
 function couleurChoixSure(v) {
@@ -1529,7 +1530,48 @@ function lireTable(tid) {
 }
 function estRefusDroits(e) {
     var m = String((e && (e.message || e)) || '');
-    return /blocked by|access rules|acl_deny|permission|not allowed|insufficient|read.?only|viewer/i.test(m);
+    return /blocked by|access rules|acl_deny|permission|not allowed|insufficient|no write access|read.?only|viewer/i.test(m);
+}
+function estRefusGlobal(e) {
+    var m = String((e && (e.message || e)) || '');
+    return /no write access|read.?only|viewer|accès complet non accordé/i.test(m);
+}
+function estRefusStructure(e) {
+    return /structure/i.test(String((e && (e.message || e)) || ''));
+}
+function estDelai(e) {
+    return /délai dépassé/i.test(String((e && (e.message || e)) || ''));
+}
+var TEXTE_NON_CONFIRME = 'L\'enregistrement n\'a pas pu être confirmé : vérifiez avant de recommencer.';
+function messageEchec(e, refus, echec) {
+    if (estRefusDroits(e)) {
+        return refus;
+    }
+    return estDelai(e) ? TEXTE_NON_CONFIRME : echec;
+}
+function messageCreation(e, quoi, echec, apresTable) {
+    if (estRefusDroits(e)) {
+        if (estRefusStructure(e)) {
+            return 'Vos droits ne permettent pas de créer des tables dans ce document.';
+        }
+        return apresTable ? apresTable : 'Vos droits ne permettent pas d\'enregistrer ' + quoi + '.';
+    }
+    return estDelai(e) ? TEXTE_NON_CONFIRME : echec;
+}
+var _actionsEnCours = {};
+function uneFois(nom, fn) {
+    return async function () {
+        if (_actionsEnCours[nom]) {
+            return;
+        }
+        _actionsEnCours[nom] = true;
+        try {
+            return await fn.apply(this, arguments);
+        }
+        finally {
+            _actionsEnCours[nom] = false;
+        }
+    };
 }
 async function agir(actions) {
     if (etat.niveauAcces !== 'full') {
@@ -1539,10 +1581,13 @@ async function agir(actions) {
         return await gristAvecTimeout(grist.docApi.applyUserActions(actions), DELAI_API_MS);
     }
     catch (e) {
-        if (estRefusDroits(e) && etat.peutModifier && !enParametrage()) {
+        if (estRefusGlobal(e) && etat.peutModifier && !enParametrage()) {
             etat.peutModifier = false;
             etat.peutParametrer = false;
             logSecurite('INFO', 'Écriture refusée : passage en lecture seule', e);
+        }
+        else if (estRefusDroits(e)) {
+            logSecurite('INFO', 'Écriture refusée par une règle d\'accès : le reste reste modifiable', e);
         }
         throw e;
     }
@@ -2194,7 +2239,7 @@ async function migrerBibliotheque() {
     var regles = null;
     try {
         var r = await lireTable('_grist_ACLResources');
-        regles = (r.tableId || []).filter(function (t) { return t === ancienne; }).length;
+        regles = r.id && r.id.length ? (r.tableId || []).filter(function (t) { return t === ancienne; }).length : null;
     }
     catch (e) {
         logSecurite('INFO', 'Règles d\'accès illisibles : ancienne bibliothèque conservée', e);
@@ -2668,7 +2713,7 @@ function panneauAide() {
     var courant = ongletAide(ctx);
     p.appendChild(creer('div', { classe: 'w-panneau-aide__tete' }, [
         creer('span', { classe: 'fr-icon-question-line w-panneau-aide__icone', attrs: { 'aria-hidden': 'true' } }),
-        creer('h2', { classe: 'w-panneau-aide__titre', id: 'wAideTitre', texte: 'Aide', attrs: { tabindex: '-1' } }),
+        creer('h2', { classe: 'w-panneau-aide__titre', id: 'wAideTitre', texte: 'Guide d\'utilisation', attrs: { tabindex: '-1' } }),
         bouton('Fermer', 'discret', 'close-line', function () { basculerAide(false); }, { petit: true, id: 'wAideFermer', aria: 'Fermer l\'aide' })
     ]));
     var liste = creer('ul', { classe: 'w-panneau-aide__onglets', attrs: { role: 'tablist', 'aria-label': 'Rubriques de l\'aide' } });
@@ -4290,7 +4335,7 @@ function funChampsReglages(c) {
         c.fun = { actif: true, decor: true, plante: true, chien: true, fetes: true };
     }
     var F = c.fun, fs = creer('fieldset', { classe: 'fr-fieldset fr-mt-2w' }, [creer('legend', { classe: 'fr-fieldset__legend', texte: '✨ Petits extras' })]);
-    fs.appendChild(caseChoix('dvFun', 'Petits extras', 'De petites touches qui rendent le bureau vivant. Rien n\'est écrit dans vos tables.', F.actif !== false, function (v) { F.actif = v; redessiner('dvFun'); }));
+    fs.appendChild(caseChoix('dvFun', 'Petits extras', 'De petites touches qui rendent le bureau vivant. Seul leur état du jour (plante, chien, trophées) est noté dans la bibliothèque des réglages, jamais dans vos tables.', F.actif !== false, function (v) { F.actif = v; redessiner('dvFun'); }));
     [['decor', 'Le décor au fil du jour et des saisons', 'Le jour et la nuit à l\'heure du document, la neige, les feuilles d\'automne, les fleurs du printemps, et un parasol le vendredi après-midi.'],
         ['plante', 'La plante commune', 'Une plante partagée dans le coin lecture de la bibliothèque des projets (à l\'accueil sans cette pièce) : chacun peut l\'arroser une fois par jour, et elle grandit au fil des semaines.'],
         ['chien', 'Chien de bureau', NOM_CHIEN + ', un chiot labrador beige, se promène à l\'accueil, fait la sieste près des bureaux et attend sa gamelle. Elle vit dans le premier verse, sauf si vous l\'invitez ici.'],
@@ -5237,7 +5282,7 @@ async function funFaireGeste(o, id, moi) {
     }
     catch (e) {
         FUN.geste = false;
-        afficherErreur(estRefusDroits(e) ? o.refus : o.echec, e);
+        afficherErreur(messageEchec(e, o.refus, o.echec), e);
         return;
     }
     FUN.geste = false;
@@ -7540,7 +7585,7 @@ async function cacherPage() {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier la structure du document.' : 'La page n\'a pas pu être cachée. Réessayez.', e);
+        afficherErreur(messageEchec(e, 'Vos droits ne permettent pas de modifier la structure du document.', 'La page n\'a pas pu être cachée. Réessayez.'), e);
     }
 }
 
@@ -7714,10 +7759,16 @@ function etapesDroitsGenerique() {
         etapes.push(propre);
     }
     else if (typeof CLE_ACCES_PARAMETRAGE !== 'undefined') {
-        etapes.push({ titre: 'Protéger les réglages du widget', texte: 'La deuxième ligne rend la ligne témoin illisible : c\'est ainsi que le widget sait qui est propriétaire. Laissez « Tous les autres » sans réglage : la table sert aussi aux autres widgets.', modele: modeleAcl(biblio, [{ colonnes: 'Toutes', regles: [proprio,
-            { condition: 'rec.CLE == "' + CLE_ACCES_PARAMETRAGE + '"' + duW, droits: tout(false) },
+        var idsJeu = (etat.verses || []).map(function (v) { return v.id; }).concat([etat.idVerse || 'DIPLOVERSE']).filter(function (x, i, t) { return x && t.indexOf(x) === i; });
+        var clesJeu = idsJeu.map(function (id) { return [CLE_PLANTE, CLE_CHIEN, CLE_TROPHEES].map(function (k) { return '"' + k + ':' + id + '"'; }).join(', '); }).join(', ');
+        var anciennesJeu = [CLE_PLANTE, CLE_CHIEN, CLE_TROPHEES].map(function (k) { return '"' + k + '"'; }).join(', ');
+        var duN = centrale ? ' and newRec.WIDGET == "' + NOM_WIDGET + '"' : '';
+        etapes.push({ titre: 'Protéger les réglages du widget', texte: 'La deuxième ligne rend la ligne témoin illisible : c\'est ainsi que le widget sait qui est propriétaire.' + (clesJeu ? ' La troisième et la quatrième laissent chacun arroser la plante, nourrir le chien et recevoir les trophées du jour ; après la création d\'un nouveau verse, reprenez-les.' : '') + ' Laissez « Tous les autres » sans réglage : la table sert aussi aux autres widgets.', modele: modeleAcl(biblio, [{ colonnes: 'Toutes', regles: [proprio,
+            { condition: 'rec.CLE == "' + CLE_ACCES_PARAMETRAGE + '"' + duW, droits: tout(false) }].concat(clesJeu ? [
+            { condition: 'rec.CLE in [' + clesJeu + ', ' + anciennesJeu + ']' + duW + ' and newRec.CLE in [' + clesJeu + ']' + duN, droits: { U: true } },
+            { condition: 'newRec.CLE in [' + clesJeu + ']' + duN, droits: { C: true } }] : []).concat([
             { condition: centrale ? 'rec.WIDGET == "' + NOM_WIDGET + '" or newRec.WIDGET == "' + NOM_WIDGET + '"' : 'user.Access != OWNER', droits: { R: true, U: false, C: false, D: false } },
-            { note: 'laisser sans réglage' }] }], 'aAclB') });
+            { note: 'laisser sans réglage' }]) }], 'aAclB') });
     }
     (propre && propre.sansTables ? [] : tablesDuWidget()).forEach(function (t, k) {
         etapes.push({ titre: 'La table ' + libelleTable(t), texte: 'À adapter à votre besoin. Pour que les éditeurs la modifient, laissez « Tous les autres » sans réglage ; pour la lecture seule, réglez-la comme ci-dessous.', modele: modeleAcl(libelleTable(t), [{ colonnes: 'Toutes', regles: [proprio, { droits: { R: true, U: false, C: false, D: false } }] }], 'aAclT' + k) });
@@ -7772,7 +7823,7 @@ function guideDroitsDg(o) {
         { titre: 'Ouvrir le partage', texte: 'Bouton « Partager », en haut à droite du document, puis « Gérer les utilisateurs ».' },
         { titre: 'Ajouter les personnes', texte: 'Saisissez l\'adresse e-mail professionnelle de chaque personne, une par une ou plusieurs à la suite.' },
         { titre: 'Choisir le rôle', texte: 'À côté de chaque personne, choisissez Propriétaire, Éditeur ou Lecteur (voir la partie 2).' },
-        { titre: 'Confirmer', texte: 'Cliquez sur « Confirmer ». Diplotable n\'envoie aucun message : prévenez vous-même chaque personne et donnez-lui le lien du document.' },
+        { titre: 'Confirmer', texte: 'Cliquez sur « Confirmer ». Le document n\'envoie aucun message : prévenez vous-même chaque personne et donnez-lui le lien du document.' },
         { titre: 'Garder l\'accès public désactivé', texte: 'Dans la même fenêtre, l\'accès public doit rester désactivé : seules les personnes invitées entrent dans le document.' }
     ].map(function (x, k) { return sousEtape(x, k); }));
     var roles = creer('table', { classe: 's-roles' }, [
@@ -7813,7 +7864,7 @@ function guideDroitsDg(o) {
         ['Un éditeur voit encore la page Admin', 'Vérifiez que vous avez cliqué sur « Enregistrer » (étape « Enregistrer » de la partie 3), puis que la ligne « Tous les autres » de la table ' + titreOwner() + ' est entièrement en rouge barré.'],
         ['Un éditeur ne peut plus saisir', 'Une ligne « Tous les autres » refuse trop. Sur les tables de données, laissez « Tous les autres » sans réglage, sauf si vous voulez la lecture seule.'],
         ['J\'ai quitté les Permissions avancées sans enregistrer', 'Les règles posées sont perdues. Reprenez la partie 3, puis cliquez sur « Enregistrer » avant de quitter la page.'],
-        ['Une personne ajoutée n\'arrive pas à ouvrir le document', 'Vérifiez son adresse dans « Partager », « Gérer les utilisateurs ». Diplotable ne la prévient pas : envoyez-lui vous-même le lien du document.']
+        ['Une personne ajoutée n\'arrive pas à ouvrir le document', 'Vérifiez son adresse dans « Partager », « Gérer les utilisateurs ». Le document ne la prévient pas : envoyez-lui vous-même le lien du document.']
     ]).map(function (q) { return creer('details', { classe: 's-dg__q' }, [creer('summary', { texte: q[0] }), creer('p', { classe: 's-droits__texte', texte: q[1] })]); }));
     return creer('div', { classe: 'w-general s-droits-page s-dg' + (o.classe ? ' ' + o.classe : '') }, [
         creer('div', { classe: 's-droits__entete s-dg__entete' }, [creer('p', { classe: 's-dg__intro', texte: 'Marche à suivre pour ouvrir le document aux bonnes personnes, avec les bons droits.' }),
@@ -8054,14 +8105,14 @@ function calculerPlan(jourDemande) {
     return { sites: sites, batiments: sites.concat([{ type: 'commun' }]), ou: ou };
 }
 function texteEntree(m, lieu) {
-    if (lieuDu(m, jourVu()) !== lieu) {
+    if (lieuDu(m, jourVu()) !== lieu && peutEditer()) {
         return 'Entrée : déclarer ' + (lieu === LIEU_TELETRAVAIL ? 'en télétravail' : (lieu === LIEU_ABSENT ? 'absent' : 'au bureau')) + ' le ' + libelleJour(jourVu(), true);
     }
     return 'Entrée : ouvrir son bureau';
 }
 function surPlace(m, lieu) {
     return function () {
-        if (lieuDu(m, jourVu()) === lieu) {
+        if (lieuDu(m, jourVu()) === lieu || (accesComplet() && !peutEditer())) {
             ouvrirBureau(m);
             return;
         }
@@ -8071,6 +8122,13 @@ function surPlace(m, lieu) {
 async function declarerIci(m, lieu) {
     if (!accesComplet()) {
         afficherErreur('Consultation seule : le widget n\'a pas l\'accès complet au document.');
+        return;
+    }
+    if (!peutEditer()) {
+        ouvrirBureau(m);
+        return;
+    }
+    if (etat.enRoute) {
         return;
     }
     funRetenirMoi(m);
@@ -8093,7 +8151,7 @@ async function declarerIci(m, lieu) {
         etat.enRoute = null;
         await animation;
         afficherVue('plan');
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de déclarer cette présence.' : 'L\'enregistrement n\'a pas abouti.', e);
+        afficherErreur(messageEchec(e, 'Vos droits ne permettent pas de déclarer cette présence.', 'L\'enregistrement n\'a pas abouti.'), e);
         return;
     }
     noterPresence(m, jour, lieu, dj, resultat);
@@ -8514,7 +8572,7 @@ async function declarer(m, jour, lieu) {
     }
     catch (e) {
         statut('La présence n\'a pas été enregistrée.', true);
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de déclarer cette présence.' : 'L\'enregistrement n\'a pas abouti.', e);
+        afficherErreur(messageEchec(e, 'Vos droits ne permettent pas de déclarer cette présence.', 'L\'enregistrement n\'a pas abouti.'), e);
         return;
     }
     noterPresence(m, jour, lieu, dj, resultat);
@@ -8542,7 +8600,7 @@ async function declarerPeriode(m, du, au, lieu) {
         await agir([['AddRecord', etat.config.presences, null, versColonnes('presences', { PERSONNE: m.id, DU: d1, AU: d2, LIEU: lieu })]]);
     }
     catch (e) {
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de déclarer cette période.' : 'L\'enregistrement n\'a pas abouti.', e);
+        afficherErreur(messageEchec(e, 'Vos droits ne permettent pas de déclarer cette période.', 'L\'enregistrement n\'a pas abouti.'), e);
         return;
     }
     await chargerDonnees();
@@ -8563,7 +8621,7 @@ async function terminerTache(m, t, fini) {
         await agir([['UpdateRecord', tc.table, t.id, champs]]);
     }
     catch (e) {
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier cette tâche.' : 'La tâche n\'a pas été modifiée.', e);
+        afficherErreur(messageEchec(e, 'Vos droits ne permettent pas de modifier cette tâche.', 'La tâche n\'a pas été modifiée.'), e);
         rafraichirTaches(m);
         return;
     }
@@ -8629,7 +8687,7 @@ async function ajouterTache(m, texte) {
             await agir([['AddRecord', tc.table, null, champs]]);
         }
         catch (e) {
-            afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas d\'ajouter une tâche.' : 'La tâche n\'a pas été ajoutée.', e);
+            afficherErreur(messageEchec(e, 'Vos droits ne permettent pas d\'ajouter une tâche.', 'La tâche n\'a pas été ajoutée.'), e);
             return;
         }
         await chargerDonnees();
@@ -9009,8 +9067,11 @@ function ongletActivites(z, m, modifiable) {
     var tid = etat.config.activites && etat.meta.tables[etat.config.activites] ? etat.config.activites : null;
     if (!tid) {
         z.appendChild(creer('p', { classe: 'w-texte', texte: '🗂️ Chacun déclare ici, jour par jour, le temps passé sur chaque projet, en heures. Il faut d\'abord créer la table des activités.' }));
-        if (peutEditer()) {
+        if (peutEditer() && etat.peutParametrer) {
             z.appendChild(bouton('Créer la table des activités', null, 'add-line', function () { return creerTableActivites(m); }, { id: 'dvCreerActivites' }));
+        }
+        else if (peutEditer()) {
+            z.appendChild(alerte('info', null, 'La table des activités n\'existe pas encore : un propriétaire du document peut la créer.'));
         }
         else if (accesComplet()) {
             z.appendChild(alerte('info', null, 'Vos droits sur ce document permettent la consultation seulement : la table des activités ne peut pas être créée.'));
@@ -9177,7 +9238,7 @@ async function ajouterActivite(m, jour, choix, heures, precision) {
         }
         catch (e) {
             statut('L\'activité n\'a pas été enregistrée.', true);
-            afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas d\'ajouter cette activité.' : 'L\'activité n\'a pas été enregistrée.', e);
+            afficherErreur(messageEchec(e, 'Vos droits ne permettent pas d\'ajouter cette activité.', 'L\'activité n\'a pas été enregistrée.'), e);
             return;
         }
         await chargerDonnees();
@@ -9464,6 +9525,7 @@ function imprimerReleve(m) {
 }
 async function recreerTablePresences() {
     afficherLoader('Création de la table des présences…');
+    var etapeP = 'table';
     try {
         await chargerMeta();
         var tE = etat.config.equipe;
@@ -9509,6 +9571,7 @@ async function recreerTablePresences() {
             var ids = await renommerTables([[tid, titreP]]);
             tid = ids[tid] || tid;
         }
+        etapeP = 'reglages';
         var c = JSON.parse(JSON.stringify(etat.config));
         c.presences = tid;
         if (c.colonnesFixes) {
@@ -9524,11 +9587,12 @@ async function recreerTablePresences() {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de créer des tables dans ce document.' : 'La table des présences n\'a pas pu être créée.' + ' Réessayez.', e);
+        afficherErreur(messageCreation(e, 'la table des présences', 'La table des présences n\'a pas pu être créée. Réessayez.', etapeP === 'reglages' ? 'La table des présences est créée, mais vos droits ne permettent pas d\'enregistrer les réglages de WuitVerse. Demandez à un propriétaire du document.' : null), e);
     }
 }
 async function creerTableActivites(m) {
     afficherLoader('Création de la table des activités…');
+    var etapeA = 'table';
     try {
         await chargerMeta();
         var tP = tableProjets();
@@ -9582,6 +9646,7 @@ async function creerTableActivites(m) {
             var ids = await renommerTables([[tid, titreA]]);
             tid = ids[tid] || tid;
         }
+        etapeA = 'reglages';
         var c = JSON.parse(JSON.stringify(etat.config));
         c.activites = tid;
         await ecrireConfig(c);
@@ -9593,7 +9658,7 @@ async function creerTableActivites(m) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de créer des tables dans ce document.' : 'La table des activités n\'a pas pu être créée.' + ' Réessayez.', e);
+        afficherErreur(messageCreation(e, 'la table des activités', 'La table des activités n\'a pas pu être créée. Réessayez.', etapeA === 'reglages' ? 'La table des activités est créée, mais vos droits ne permettent pas d\'enregistrer les réglages de WuitVerse. Demandez à un propriétaire du document.' : null), e);
     }
 }
 function ouvrirPaperboard(site) {
@@ -9879,12 +9944,26 @@ async function enregistrer(actions, quoi, apresRefus) {
         return { ok: true, res: await agir(actions) };
     }
     catch (e) {
-        var refus = estRefusDroits(e) || !accesComplet();
-        afficherErreur(refus ? 'Vos droits ne permettent pas de ' + quoi + '. WuitVerse passe en consultation seule.' : 'Impossible de ' + quoi + '.' + ' Réessayez.', e);
-        if (refus && apresRefus) {
-            apresRefus();
+        var global = estRefusGlobal(e) || !accesComplet();
+        if (global) {
+            afficherErreur('Vos droits ne permettent pas de ' + quoi + '. WuitVerse passe en consultation seule.', e);
+            if (apresRefus) {
+                apresRefus();
+            }
+            statut('Consultation seule : rien n\'a été enregistré.', true);
         }
-        statut(refus ? 'Consultation seule : rien n\'a été enregistré.' : 'Rien n\'a été enregistré.', true);
+        else if (estRefusDroits(e)) {
+            afficherErreur('Vos droits ne permettent pas de ' + quoi + '. Rien n\'a été enregistré.', e);
+            statut('Rien n\'a été enregistré.', true);
+        }
+        else if (estDelai(e)) {
+            afficherErreur(TEXTE_NON_CONFIRME, e);
+            statut('Enregistrement non confirmé.', true);
+        }
+        else {
+            afficherErreur('Impossible de ' + quoi + '. Réessayez.', e);
+            statut('Rien n\'a été enregistré.', true);
+        }
         return { ok: false };
     }
 }
@@ -9944,11 +10023,14 @@ async function retablirLignes(o, copie) {
             await agir([['BulkAddRecord', o.table, copie.ids, copie.valeurs]]);
         }
         catch (e) {
+            if (estRefusDroits(e) || estDelai(e)) {
+                throw e;
+            }
             await agir([['BulkAddRecord', o.table, copie.ids.map(function () { return null; }), copie.valeurs]]);
         }
     }
     catch (e2) {
-        afficherErreur(estRefusDroits(e2) ? 'Vos droits ne permettent pas d\'annuler la suppression.' : 'La suppression n\'a pas pu être annulée.', e2);
+        afficherErreur(messageEchec(e2, 'Vos droits ne permettent pas d\'annuler la suppression.', 'La suppression n\'a pas pu être annulée.'), e2);
         return;
     }
     await chargerDonnees(o.lourdes ? { lourdes: true } : {});
@@ -10655,13 +10737,14 @@ async function formulairePersonne(m, retour) {
                 pl.nom = neuf.nom;
                 delete pl.qui;
             }
-            var reglagesOk = true;
+            var reglagesOk = true, texteReglages = '';
             if (JSON.stringify([c.montures || {}, c.amenagements || {}]) !== avant && etat.cleLigne) {
                 try {
                     await ecrireReglagesPersonne(c);
                 }
                 catch (e) {
                     reglagesOk = false;
+                    texteReglages = estDelai(e) ? 'L\'enregistrement de la monture et du bureau n\'a pas pu être confirmé : vérifiez avant de recommencer.' : messageEchec(e, 'La monture et le bureau n\'ont pas été enregistrés : les réglages sont réservés aux propriétaires du document.', 'La monture et le bureau n\'ont pas été enregistrés. Réessayez.');
                     logSecurite('AVERTISSEMENT', 'Monture ou bureau non enregistrés', e);
                 }
             }
@@ -10675,9 +10758,9 @@ async function formulairePersonne(m, retour) {
                 retourAccueil(['dvAccMembre' + id, 'dvAjoutMembre']);
             }
             var texte = '✓ ' + (nouveau ? nomAccessible(nouveau) : v.nom) + (m ? ' : enregistré' : ' : ajouté à l\'équipe');
-            statut(reglagesOk ? texte : texte + '. La monture et le bureau n\'ont pas été enregistrés : les réglages sont réservés aux propriétaires du document.', !reglagesOk);
+            statut(reglagesOk ? texte : texte + '. ' + texteReglages, !reglagesOk);
             if (!reglagesOk) {
-                afficherErreur('La monture et le bureau n\'ont pas été enregistrés : les réglages sont réservés aux propriétaires du document.');
+                afficherErreur(texteReglages);
             }
         } });
 }
@@ -11644,7 +11727,7 @@ async function supprimerVerse() {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits d\'accès ne permettent pas de supprimer ce verse.' : 'Le verse n\'a pas pu être supprimé.', e);
+        afficherErreur(messageEchec(e, 'Vos droits d\'accès ne permettent pas de supprimer ce verse.', 'Le verse n\'a pas pu être supprimé.'), e);
     }
 }
 function allerEtape(n) {
@@ -12276,7 +12359,7 @@ async function creerEquipe(b) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de créer des tables dans ce document.' : 'La création de l\'équipe n\'a pas abouti à l\'étape « ' + etape + ' ».' + ' Réessayez.', e);
+        afficherErreur(messageCreation(e, 'l\'équipe', 'La création de l\'équipe n\'a pas abouti à l\'étape « ' + etape + ' ». Réessayez.', 'Vos droits ne permettent pas de terminer l\'étape « ' + etape + ' ».'), e);
     }
 }
 function choixTable(id, libelle, valeur, surChange) {
@@ -12468,6 +12551,10 @@ function completerReunions(sec, p) {
     }
     if (!p.colVisio && accesComplet()) {
         sec.appendChild(bouton('Ajouter une colonne « Lien visio » à cette table', 'tertiaire', 'add-line', async function () {
+            if (_actionsEnCours.visio) {
+                return;
+            }
+            _actionsEnCours.visio = true;
             try {
                 p.colVisio = await ajouterColonne(p.table, 'LIEN_VISIO', 'Text');
                 await chargerMeta();
@@ -12475,7 +12562,10 @@ function completerReunions(sec, p) {
                 afficherSucces('Colonne « Lien visio » ajoutée : collez-y le lien de chaque réunion.');
             }
             catch (e) {
-                afficherErreur('La colonne n\'a pas pu être ajoutée.', e);
+                afficherErreur(messageEchec(e, estRefusStructure(e) ? 'Vos droits ne permettent pas d\'ajouter une colonne à cette table.' : 'Vos droits ne permettent pas de modifier cette table.', 'La colonne n\'a pas pu être ajoutée.'), e);
+            }
+            finally {
+                _actionsEnCours.visio = false;
             }
         }, { petit: true, id: 'dvAjoutVisio' }));
     }
@@ -12643,7 +12733,7 @@ async function terminerAssistant() {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de terminer le paramétrage (création de tables ou réglages).' : 'Le paramétrage n\'a pas abouti à l\'étape « ' + e.etapeDv + ' ».' + ' Réessayez.', e);
+        afficherErreur(messageCreation(e, 'le paramétrage', 'Le paramétrage n\'a pas abouti à l\'étape « ' + e.etapeDv + ' ». Réessayez.', 'Vos droits ne permettent pas de terminer l\'étape « ' + e.etapeDv + ' ».'), e);
         return;
     }
     masquerLoader();
@@ -12723,7 +12813,7 @@ async function sauvegarderBrouillon() {
     }
     catch (e) {
         statutSauvegarde('L\'enregistrement n\'a pas abouti.', true);
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas d\'enregistrer les réglages.' : 'L\'enregistrement automatique n\'a pas abouti.', e);
+        afficherErreur(messageEchec(e, 'Vos droits ne permettent pas d\'enregistrer les réglages.', 'L\'enregistrement automatique n\'a pas abouti.'), e);
     }
     b.enCours = false;
     if (b.encore && etat.brouillon === b) {
@@ -12755,8 +12845,14 @@ async function sortirParametrages(afficher) {
             }
             catch (e) {
                 masquerLoader();
-                afficherErreur('Les tables n\'ont pas pu être créées (étape « ' + e.etapeDv + ' »).' + ' Réessayez.', e);
-                return false;
+                var sansTable = piecesACreer(b).map(function (k) { return TABLES_PIECES[k].titre; });
+                if (!estRefusDroits(e) || !estRefusStructure(e) || !sansTable.length) {
+                    afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de terminer l\'étape « ' + e.etapeDv + ' ».' : (estDelai(e) ? TEXTE_NON_CONFIRME : 'Les tables n\'ont pas pu être créées (étape « ' + e.etapeDv + ' »). Réessayez.'), e);
+                    return false;
+                }
+                if (!(await confirmerAction('Quitter sans créer les tables ?', 'Vos droits ne permettent pas de créer ' + (sansTable.length > 1 ? 'les tables de ces pièces : ' : 'la table de cette pièce : ') + sansTable.join(', ') + (sansTable.length > 1 ? '. Elles resteront sans table ; un propriétaire du document pourra les créer plus tard.' : '. Elle restera sans table ; un propriétaire du document pourra la créer plus tard.'), 'Quitter'))) {
+                    return false;
+                }
             }
         }
     }
@@ -13183,6 +13279,13 @@ relayer(initialiser(), 'Initialisation');
     marquer();
     new MutationObserver(marquer).observe(cible, { childList: true, characterData: true, subtree: true });
 })();
+declarer = uneFois('declarer', declarer);
+declarerPeriode = uneFois('declarerPeriode', declarerPeriode);
+declarerIci = uneFois('declarerIci', declarerIci);
+recreerTablePresences = uneFois('recreerTablePresences', recreerTablePresences);
+creerTableActivites = uneFois('creerTableActivites', creerTableActivites);
+creerEquipe = uneFois('creerEquipe', creerEquipe);
+terminerAssistant = uneFois('terminerAssistant', terminerAssistant);
 </script>
 </body>
 </html>
