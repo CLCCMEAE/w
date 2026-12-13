@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitAdmin
-  Version : 1.4.19 - 13/12/2026
+  Version : 1.4.20 - 13/12/2026
   Description : page d'accueil des admins : mise en route et publication des services pour les agents.
 -->
 <head>
@@ -365,7 +365,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.4.19';
+var VERSION_WIDGET = '1.4.20';
 var HOMOLOGUE = false;
 /* Couleurs des choix définies dans Grist (fond, texte, gras, italique, souligné, barré) */
 var TAILLE_MAX_SVG = 200000;
@@ -701,7 +701,7 @@ function toast(message, opts) {
     vider(act);
     if (opts.action) {
         var a = opts.action;
-        act.appendChild(bouton(a.libelle, 'secondaire', 'arrow-go-back-line', function () { fermerToast(false); return a.fn(); }, { petit: true, id: 'wToastBouton' }));
+        act.appendChild(bouton(a.libelle, 'secondaire', a.icone || 'arrow-go-back-line', function () { fermerToast(false); return a.fn(); }, { petit: true, id: 'wToastBouton' }));
     }
     _toast.surFermeture = opts.surFermeture || null;
     z.hidden = false;
@@ -1050,8 +1050,19 @@ function bouton(libelle, variante, icone, clic, o) {
     }
     if (clic) {
         b.addEventListener('click', function (e) {
+            if (b.getAttribute('data-en-cours') === 'oui') {
+                e.preventDefault();
+                return;
+            }
             var r = clic(e);
             if (r && typeof r.then === 'function') {
+                b.setAttribute('data-en-cours', 'oui');
+                b.setAttribute('aria-busy', 'true');
+                var fin = function () {
+                    b.removeAttribute('data-en-cours');
+                    b.removeAttribute('aria-busy');
+                };
+                r.then(fin, fin);
                 relayer(r, 'Action : ' + libelle);
             }
         });
@@ -1904,11 +1915,32 @@ async function nePasProposer(cle) {
     }
     var vuesT = (r.traitements || []).filter(function (v) { return etat.vues[v]; });
     if (!r.pages.length && !vuesT.length) {
-        etat.cfg.non[cle] = { pages: [] };
-        delete etat.cfg.publies[cle];
-        await ecrireConfig();
-        await recharger();
-        afficherSucces('Le service n\'est pas proposé.');
+        afficherLoader('Enregistrement…');
+        var nonAvant = etat.cfg.non[cle], publieAvant = etat.cfg.publies[cle], ecrit = false;
+        try {
+            etat.cfg.non[cle] = { pages: [] };
+            delete etat.cfg.publies[cle];
+            await ecrireConfig();
+            ecrit = true;
+            await recharger();
+            masquerLoader();
+            afficherSucces('Le service n\'est pas proposé.');
+        }
+        catch (e0) {
+            masquerLoader();
+            if (!ecrit) {
+                if (nonAvant === undefined) {
+                    delete etat.cfg.non[cle];
+                }
+                else {
+                    etat.cfg.non[cle] = nonAvant;
+                }
+                if (publieAvant) {
+                    etat.cfg.publies[cle] = publieAvant;
+                }
+            }
+            afficherErreur(/Délai dépassé/.test(String(e0 && e0.message)) ? 'L\'enregistrement n\'a pas pu être confirmé : vérifiez avant de recommencer.' : estRefusDroits(e0) ? 'Vos droits ne permettent pas d\'enregistrer ce réglage.' : 'Le réglage n\'a pas été enregistré. Réessayez.', e0);
+        }
         return;
     }
     var noms = r.pages.map(function (p) { return '« ' + p.nom + ' »'; }).concat(vuesT.map(function (v) { return '« ' + etat.vues[v] + ' »'; })).join(', ');
@@ -1916,6 +1948,7 @@ async function nePasProposer(cle) {
         return;
     }
     afficherLoader('Suppression du service…');
+    var pagesRetirees = false;
     try {
         var garde = [];
         var actions = [];
@@ -1930,15 +1963,22 @@ async function nePasProposer(cle) {
             actions.unshift(['RemoveRecord', '_grist_Views', p.vue]);
         });
         vuesT.forEach(function (v) { actions.unshift(['RemoveRecord', '_grist_Views', v]); });
+        await agir(actions);
+        pagesRetirees = true;
         etat.cfg.non[cle] = { pages: garde };
         delete etat.cfg.publies[cle];
         await ecrireConfig();
-        await agir(actions);
         await recharger();
         masquerLoader();
         afficherSucces('Le service est supprimé. Les demandes déjà faites sont gardées.');
     }
     catch (e) {
+        if (pagesRetirees) {
+            await recharger().catch(function (eR) { logSecurite('AVERTISSEMENT', 'Relecture après la suppression du service', eR); });
+            masquerLoader();
+            afficherErreur('Les pages du service sont supprimées, mais l\'enregistrement du réglage n\'a pas pu être confirmé. Si le service n\'apparaît pas « Non proposé », cliquez de nouveau sur « Supprimer le service ».', e);
+            return;
+        }
         masquerLoader();
         afficherErreur(estRefusDroits(e) ? ('Vos droits ne permettent pas de supprimer une page.' + conseilStructure()) : 'Le service n\'a pas été supprimé. Réessayez.', e);
     }
@@ -2024,7 +2064,7 @@ async function rangerPage(vue, motif) {
         return false;
     }
 }
-async function creerPageTraitement(r, console0) {
+async function creerPageTraitement(r, console0, copiesEssai, vuesEssai) {
     var t = r.def.traitement;
     if (!t || (r.traitements || []).length) {
         return '';
@@ -2040,13 +2080,19 @@ async function creerPageTraitement(r, console0) {
             return '';
         }
         var badge = nouveauBadge();
-        await agir([['AddRecord', etat.biblio, null, { WIDGET: r.def.widgets[0], CLE: 'COPIE:' + badge, VALEUR: JSON.stringify({ consultation: true, gestion: true, plans: [cleP] }), VERSION_CREATION: VERSION_WIDGET, VERSION_MODIF: VERSION_WIDGET }]]);
+        var ajoutT = await agir([['AddRecord', etat.biblio, null, { WIDGET: r.def.widgets[0], CLE: 'COPIE:' + badge, VALEUR: JSON.stringify({ consultation: true, gestion: true, plans: [cleP] }), VERSION_CREATION: VERSION_WIDGET, VERSION_MODIF: VERSION_WIDGET }]]);
+        if (copiesEssai && ajoutT && ajoutT.retValues && typeof ajoutT.retValues[0] === 'number') {
+            copiesEssai.push(ajoutT.retValues[0]);
+        }
         cv.widgetOptions = { copie: badge };
     }
     var res = await agir([['CreateViewSection', console0.table, 0, 'custom', null, null]]);
     var rv = res && res.retValues ? res.retValues[0] || {} : {};
     if (!rv.viewRef || !rv.sectionRef) {
         throw new Error('Page de traitement non créée');
+    }
+    if (vuesEssai) {
+        vuesEssai.push(rv.viewRef);
     }
     await agir([['UpdateRecord', '_grist_Views', rv.viewRef, { name: t.nom }],
         ['UpdateRecord', '_grist_Views_section', rv.sectionRef, { title: sansEmoji(t.nom), options: JSON.stringify({ customView: JSON.stringify(cv) }) }]]);
@@ -2072,7 +2118,7 @@ async function creerPageAgents(cle) {
     }
     var prevues = etat.cfg.non[cle] && etat.cfg.non[cle].pages.length ? etat.cfg.non[cle].pages : [{ nom: r.def.nomDefaut }];
     afficherLoader('Création de la page…');
-    var vues = [];
+    var vues = [], copies = [], enregistre = false;
     try {
         await assurerOwner();
         for (var i = 0; i < prevues.length; i++) {
@@ -2091,7 +2137,10 @@ async function creerPageAgents(cle) {
                 ['STATUT', 'QUESTION', 'NOM', 'DESCRIPTIF'].forEach(function (k) { if (c[k] && infoColonne(etat.biblio, k)) {
                     champs[k] = c[k];
                 } });
-                await agir([['AddRecord', etat.biblio, null, champs]]);
+                var ajout = await agir([['AddRecord', etat.biblio, null, champs]]);
+                if (ajout && ajout.retValues && typeof ajout.retValues[0] === 'number') {
+                    copies.push(ajout.retValues[0]);
+                }
                 cv.widgetOptions = { copie: String(c.CLE).slice(6) };
             }
             var res = await agir([['CreateViewSection', console0.table, 0, 'custom', null, null]]);
@@ -2107,18 +2156,26 @@ async function creerPageAgents(cle) {
         for (var j = 0; j < vues.length; j++) {
             await rangerPage(vues[j], /accueil/i);
         }
-        var nomT = await creerPageTraitement(r, console0);
+        var nomT = await creerPageTraitement(r, console0, copies, vues);
         delete etat.cfg.non[cle];
         delete etat.cfg.publies[cle];
         await ecrireConfig();
+        enregistre = true;
         await recharger();
         masquerLoader();
         afficherSucces('La page « ' + prevues.map(function (x) { return x.nom; }).join(' », « ') + ' » est créée, cachée aux agents : « Publier » quand le service est prêt.' + (nomT ? ' La page « ' + nomT + ' » est créée aussi, pour les gestionnaires.' : ''));
     }
     catch (e) {
         masquerLoader();
+        if (enregistre) {
+            afficherErreur('La page est créée, mais l\'affichage n\'a pas pu être mis à jour : rechargez la page.', e);
+            return;
+        }
         if (vues.length) {
             await agir(vues.map(function (v) { return ['RemoveRecord', '_grist_Views', v]; })).catch(function (eA) { logSecurite('AVERTISSEMENT', 'Création de page non annulée', eA); });
+        }
+        if (copies.length) {
+            await agir(copies.map(function (id) { return ['RemoveRecord', etat.biblio, id]; })).catch(function (eB) { logSecurite('AVERTISSEMENT', 'Réglage de page non retiré après échec', eB); });
         }
         afficherErreur(estRefusDroits(e) ? ('Vos droits ne permettent pas de créer une page.' + conseilStructure()) : 'La page n\'a pas été créée. Réessayez.', e);
     }
@@ -2779,6 +2836,8 @@ function afficherVue(vue, garderFocus) {
     etat.vue = vue;
     majBandeauRole();
     var zone = contenu();
+    var actif = document.activeElement;
+    var idFocus = garderFocus && actif && actif.id && zone.contains(actif) ? (/^(aAccD_|aDemNon)/.test(actif.id) ? 'titreVue' : actif.id) : null;
     vider(zone);
     if (vue === 'admin') {
         rendreAdmin(zone);
@@ -2799,6 +2858,23 @@ function afficherVue(vue, garderFocus) {
         var t = document.getElementById('titreVue');
         if (t) {
             t.focus();
+        }
+    }
+    else if (idFocus && (!document.activeElement || document.activeElement === document.body)) {
+        var redonner = function () {
+            if (document.activeElement && document.activeElement !== document.body) {
+                return;
+            }
+            var f = document.getElementById(idFocus) || document.getElementById('titreVue');
+            if (f) {
+                f.focus();
+            }
+        };
+        if (document.getElementById(idFocus)) {
+            redonner();
+        }
+        else {
+            setTimeout(redonner, 0);
         }
     }
     panneauAide();
@@ -3106,9 +3182,19 @@ function maFiche() {
     var m = String(etat.moi || moiMemorise()).toLowerCase();
     return m ? (etat.pp.lignes || []).filter(function (p) { return String(p.EMAIL || '').toLowerCase() === m; })[0] || null : null;
 }
-async function quiSuisJe() {
+var _quiSuisJeEnCours = null;
+function quiSuisJe() {
+    if (!_quiSuisJeEnCours) {
+        _quiSuisJeEnCours = quiSuisJeCorps();
+        var fin = function () { _quiSuisJeEnCours = null; };
+        _quiSuisJeEnCours.then(fin, fin);
+    }
+    return _quiSuisJeEnCours;
+}
+async function quiSuisJeCorps() {
     var b = etat.biblio;
-    var l = etat.lignes.filter(function (x) { return x.WIDGET === 'WuitAdmin' && x.CLE === 'STRUCTURE'; })[0];
+    _donnees[b] = null;
+    var l = enLignes(await lireTable(b)).filter(function (x) { return x.WIDGET === 'WuitAdmin' && x.CLE === 'STRUCTURE'; })[0];
     var v = { VALEUR: JSON.stringify({ demande: Date.now() }) };
     await agir([l ? ['UpdateRecord', b, l.id, v] : ['AddRecord', b, null, Object.assign({ WIDGET: 'WuitAdmin', CLE: 'STRUCTURE' }, v)]]);
     _donnees[b] = null;
@@ -3612,6 +3698,12 @@ async function basculerAcces(p, on, inp) {
     }
     if (await majPersonne(p.id, { INACTIF: !on }, nomP(p) + (on ? ' : accès ouvert.' : ' : accès coupé.'))) {
         remplirPersonnes();
+        if (!document.activeElement || document.activeElement === document.body) {
+            var fA = document.getElementById(inp.id) || document.getElementById('titreVue');
+            if (fA) {
+                fA.focus();
+            }
+        }
     }
     else {
         inp.checked = !on;
@@ -3722,7 +3814,7 @@ async function accepterDemande(d, b, inp, sv) {
         await lirePersonnesPoste();
         masquerLoader();
         afficherVue('admin', true);
-        toast(nom + ' : accès ouvert. Ajoutez aussi son adresse dans « Partager », en Éditeur, et prévenez-la vous-même.', { type: 'succes', duree: 20000, action: { libelle: 'Copier l\'adresse', icone: 'file-copy-line', id: 'aCopierAdr', fn: function () { return copierTexte(email); } } });
+        toast(nom + ' : accès ouvert. Ajoutez aussi son adresse dans « Partager », en Éditeur, et prévenez-la vous-même.', { type: 'succes', duree: 20000, action: { libelle: 'Copier l\'adresse', icone: 'file-copy-line', id: 'aCopierAdr', fn: function () { return copierTexte(email, null, 'Adresse copiée.'); } } });
     }
     catch (e) {
         masquerLoader();
@@ -3885,7 +3977,7 @@ function ouvrirFichePersonne(p, demande) {
             afficherVue('admin', true);
             var niveau = estAdmin ? 'Propriétaire' : 'Éditeur';
             toast(neuf ? nomP(v) + ' est ajoutée. Ajoutez aussi son adresse dans « Partager », en ' + niveau + ', et prévenez-la vous-même.'
-                : adminChange ? 'Fiche de ' + nomP(v) + ' enregistrée. Changez aussi son niveau dans « Partager » : ' + niveau + '.' : 'Fiche de ' + nomP(v) + ' enregistrée.', neuf ? { type: 'succes', duree: 20000, action: { libelle: 'Copier l\'adresse', icone: 'file-copy-line', id: 'aCopierAdr', fn: function () { return copierTexte(email); } } } : { type: 'succes' });
+                : adminChange ? 'Fiche de ' + nomP(v) + ' enregistrée. Changez aussi son niveau dans « Partager » : ' + niveau + '.' : 'Fiche de ' + nomP(v) + ' enregistrée.', neuf ? { type: 'succes', duree: 20000, action: { libelle: 'Copier l\'adresse', icone: 'file-copy-line', id: 'aCopierAdr', fn: function () { return copierTexte(email, null, 'Adresse copiée.'); } } } : { type: 'succes' });
         }
         catch (e) {
             masquerLoader();
