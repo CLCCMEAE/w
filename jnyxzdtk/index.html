@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitFormulaire
-  Version : 1.2.1 - 12/12/2026
+  Version : 1.2.2 - 13/12/2026
   Description : formulaires avec logique conditionnelle, réponses et instruction de dossiers.
 -->
 <head>
@@ -972,7 +972,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.1';
+var VERSION_WIDGET = '1.2.2';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -6809,7 +6809,7 @@ function redessinerParam(sel) {
     }
 }
 function pagesDuFormulaire(id) {
-    return Object.keys(etat.copies || {}).filter(function (x) { return etat.copies[x].consultation && etat.copies[x].formulaires.indexOf(id) !== -1 && etat.nomsPages && etat.nomsPages[x]; });
+    return Object.keys(etat.copies || {}).filter(function (x) { var c = etat.copies[x]; return c && c.consultation && !c.admin && (c.formulaires || []).indexOf(id) !== -1 && etat.nomsPages && etat.nomsPages[x]; });
 }
 function resumePage(x) {
     var p = etat.copies[x];
@@ -9127,7 +9127,13 @@ function badgeStatutFo(cle, long) {
         return creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon fr-badge--warning', texte: 'Fermé' });
     }
     var n = pagesDuFormulaire(cle).length;
-    return creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon ' + (n ? 'fr-badge--success' : 'w-badge-brouillon'), texte: n ? (long ? 'Publié · ' + n + (n > 1 ? ' pages' : ' page') : 'Publié') : 'Brouillon' });
+    if (!fo || !fo.def.reglages || fo.def.reglages.statut !== 'publie') {
+        return creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon w-badge-brouillon', texte: 'Brouillon' });
+    }
+    if (!n) {
+        return creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon fr-badge--warning', texte: 'Sans page' });
+    }
+    return creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon fr-badge--success', texte: long ? 'Publié · ' + n + (n > 1 ? ' pages' : ' page') : 'Publié' });
 }
 function carteVideFo(id, titre, texte, action) {
     var b = bouton('Commencer', null, 'arrow-right-line', action, { petit: true, id: id, iconeDroite: true });
@@ -9156,7 +9162,9 @@ function listeMesFo(objets, ouvrir) {
     var ul = creer('ul', { classe: 'w-acc__liste' });
     objets.forEach(function (t, k) {
         var pages = pagesDuFormulaire(t.cle).map(function (x) { return etat.nomsPages[x]; }).filter(Boolean);
-        var b = bouton(pages.length ? 'Modifier' : 'Modifier mon brouillon', 'secondaire', 'arrow-right-line', function () { return ouvrir(t.cle); }, { petit: true, id: 'fOuvrir' + k, iconeDroite: true });
+        var foT = etat.formulaires.filter(function (x) { return x.def.id === t.cle; })[0];
+        var brouillonT = !foT || !foT.def.reglages || !foT.def.reglages.statut || foT.def.reglages.statut === 'brouillon';
+        var b = bouton(brouillonT ? 'Modifier mon brouillon' : 'Modifier', 'secondaire', 'arrow-right-line', function () { return ouvrir(t.cle); }, { petit: true, id: 'fOuvrir' + k, iconeDroite: true });
         var li = creer('li', { classe: 'w-acc__ligne w-acc__ligne--clic' }, [
             creer('span', { classe: 'w-acc__ligne-ico fr-icon-file-text-line', attrs: { 'aria-hidden': 'true' } }),
             creer('div', { classe: 'w-pages-liste__texte' }, [creer('strong', { texte: t.config.nom || 'Sans nom' }),
@@ -15111,7 +15119,7 @@ async function inscrireSuivant(def, attente) {
     }
 }
 var _verif = { faite: false, lisibles: [], nombre: 0, erreur: '', ancienLien: false };
-function pagesDuFormulaire(def) {
+function pagesPubliquesDuFormulaire(def) {
     return Object.keys(etat.copies || {}).filter(function (b) {
         var c = etat.copies[b];
         return c && c.consultation && !c.admin && (c.formulaires || []).indexOf(def.id) !== -1 && etat.nomsPages && etat.nomsPages[b] !== undefined;
@@ -15125,7 +15133,7 @@ function etapePublic(n, titre, fait, enfants) {
 }
 function blocPublic(def) {
     var z = creer('div', { classe: 'w-pile', id: 'pZonePublic' });
-    var pages = pagesDuFormulaire(def);
+    var pages = pagesPubliquesDuFormulaire(def);
     var protege = _verif.faite && !_verif.lisibles.length && !_verif.erreur && !!def.reglages.cleLien;
     z.appendChild(creer('p', { classe: 'w-texte', texte: 'Quatre étapes, et vous aurez l\'adresse à envoyer aux répondants.' }));
     var e1 = pages.length ? [creer('p', { texte: (pages.length > 1 ? 'Pages : ' : 'Page : ') + pages.map(function (x) { return '« ' + x.nom + ' »'; }).join(', ') + '.' })]
