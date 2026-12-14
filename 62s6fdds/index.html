@@ -32,6 +32,10 @@
     .w-bandeau__sep{width:1px;align-self:stretch;margin:.25rem 0;background:var(--border-default-grey);flex-shrink:0; color: var(--text-default-grey); }
     .w-bandeau__titre{font-size:2rem;font-weight:600;color:var(--text-title-blue-france);white-space:nowrap;margin:0;line-height:1}
     .w-bandeau__aide-bloc {position:relative;flex-shrink:0;margin-left:auto}
+    .w-bandeau__fuseau { display: inline-flex; align-items: center; gap: .25rem; margin-right: .75rem; font-size: .75rem; line-height: 1.5; color: var(--text-mention-grey); white-space: nowrap; vertical-align: middle; }
+    .w-bandeau__fuseau-court { display: none; }
+    @media (max-width: 75em) { .w-bandeau__fuseau-nom { display: none; } .w-bandeau__fuseau-court { display: inline; } }
+    @media (max-width: 30em) { .w-bandeau__fuseau-pre { display: none; } }
     .w-bandeau__version {position:absolute;right:0;bottom:100%;margin-bottom:.125rem;font-size:.75rem;line-height:1;color:var(--text-mention-grey);font-weight:400;white-space:nowrap}
     .w-bandeau__homologue{margin-left:.5rem;white-space:nowrap}
     .w-bandeau__homologue[hidden]{display:none}
@@ -787,7 +791,7 @@
       <div class="w-bandeau__sep"></div>
       <h1 class="w-bandeau__titre" id="bandeauTitre">🗂️ WuitKanban</h1><span class="fr-badge fr-badge--sm fr-badge--no-icon w-bandeau__role" id="bandeauRole" hidden></span><span class="fr-badge fr-badge--success fr-badge--sm w-bandeau__homologue" id="bandeauHomologue" hidden><span class="fr-sr-only">Version homologuée</span></span>
     </div>
-    <div class="w-bandeau__aide-bloc"><span class="w-bandeau__version" id="bandeauVersion"></span><button type="button" class="fr-btn fr-btn--secondary fr-btn--sm fr-icon-book-2-line fr-btn--icon-left w-bandeau__aide" id="bandeauAide" aria-expanded="false" aria-controls="wPanneauAide">Guide<span class="w-bandeau__aide-suite">&nbsp;d'utilisation</span></button></div>
+    <div class="w-bandeau__aide-bloc"><span class="w-bandeau__version" id="bandeauVersion"></span><span class="w-bandeau__fuseau" id="bandeauFuseau" hidden></span><button type="button" class="fr-btn fr-btn--secondary fr-btn--sm fr-icon-book-2-line fr-btn--icon-left w-bandeau__aide" id="bandeauAide" aria-expanded="false" aria-controls="wPanneauAide">Guide<span class="w-bandeau__aide-suite">&nbsp;d'utilisation</span></button></div>
   </div>
   <div class="w-toast fr-alert fr-alert--sm fr-alert--info" id="wToast" role="status" aria-live="polite" hidden><p class="w-toast__message" id="wToastMsg"></p><span class="w-toast__action" id="wToastAction"></span><button type="button" class="fr-btn fr-btn--tertiary-no-outline fr-btn--sm fr-btn--icon-only fr-icon-close-line w-infobulle" id="wToastFermer" aria-label="Fermer le message" data-infobulle="Fermer"><span class="fr-sr-only">Fermer le message</span></button></div>
   <p class="fr-sr-only" id="annonce" role="status" aria-live="polite"></p>
@@ -796,7 +800,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.3.8';
+var VERSION_WIDGET = '1.3.9';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -2669,6 +2673,54 @@ function partiesDansFuseau(sec, fuseau) {
     var parts = {};
     formateurFuseau(fuseau).formatToParts(new Date(sec * 1000)).forEach(function (x) { parts[x.type] = x.value; });
     return { a: parseInt(parts.year, 10), m: parseInt(parts.month, 10), j: parseInt(parts.day, 10), h: parseInt(parts.hour, 10) % 24, mi: parseInt(parts.minute, 10) };
+}
+var _fuseauAffiche = null;
+function fuseauAffiche() {
+    if (_fuseauAffiche) {
+        return _fuseauAffiche;
+    }
+    try {
+        var f = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (f) {
+            formateurFuseau(f);
+            _fuseauAffiche = f;
+            return f;
+        }
+    }
+    catch (e) {
+        logSecurite('INFO', 'Fuseau de l\'ordinateur illisible', e);
+    }
+    _fuseauAffiche = 'Europe/Paris';
+    return _fuseauAffiche;
+}
+function nomFuseau(style) {
+    try {
+        var p = new Intl.DateTimeFormat('fr-FR', { timeZone: fuseauAffiche(), timeZoneName: style }).formatToParts(new Date()).filter(function (x) { return x.type === 'timeZoneName'; })[0];
+        return p ? p.value : '';
+    }
+    catch (e) {
+        return '';
+    }
+}
+function afficherFuseau() {
+    var z = document.getElementById('bandeauFuseau');
+    if (!z) {
+        return;
+    }
+    var nom = nomFuseau('longGeneric') || fuseauAffiche(), decalage = nomFuseau('shortOffset');
+    vider(z);
+    z.appendChild(creer('span', { classe: 'fr-icon-time-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }));
+    z.appendChild(creer('span', { classe: 'fr-sr-only', texte: 'Heures de l\'activité et des commentaires affichées à l\'heure de votre ordinateur : ' + nom + (decalage ? ', ' + decalage : '') + '.' }));
+    z.appendChild(creer('span', { classe: 'w-bandeau__fuseau-nom', texte: 'Heures affichées : ' + nom + (decalage ? ' (' + decalage + ')' : ''), attrs: { 'aria-hidden': 'true' } }));
+    z.appendChild(creer('span', { classe: 'w-bandeau__fuseau-court', attrs: { 'aria-hidden': 'true' } }, [creer('span', { classe: 'w-bandeau__fuseau-pre', texte: 'Heures : ' }), decalage || nom]));
+    z.hidden = false;
+}
+function mentionFuseau(fuseau) {
+    var ordi = fuseauAffiche();
+    if (!fuseau || fuseau === ordi) {
+        return '';
+    }
+    return fuseau === 'UTC' ? ' (UTC)' : ' (heure de ' + fuseau.split('/').pop().replace(/_/g, ' ') + ')';
 }
 function formaterDateHeure(sec, fuseau) {
     if (typeof sec !== 'number' || !sec) {
@@ -9469,7 +9521,7 @@ function blocCourriel() {
         annoncer('« ' + ajout + ' » inséré dans ' + (cible === inObjet ? 'l\'objet' : 'le texte') + '.');
     }, { petit: true, id: 'kCourrielInserer' });
     corps.appendChild(groupeChamp('Destinataire lu dans l\'information', selDest, 'Les adresses électroniques trouvées dans cette information de la carte, même si elle n\'est ni sur la carte ni dans la fiche.'));
-    corps.appendChild(groupeChamp('Autres destinataires', inAdr, 'Adresses fixes, séparées par des virgules. Par exemple : secretariat@diplomatie.gouv.fr'));
+    corps.appendChild(groupeChamp('Autres destinataires', inAdr, 'Adresses fixes, séparées par des virgules. Par exemple : secretariat@exemple.fr'));
     corps.appendChild(groupeChamp('Copie', inCc, 'Adresses en copie, séparées par des virgules.'));
     corps.appendChild(groupeChamp('Objet', inObjet));
     corps.appendChild(groupeChamp('Texte', inTexte, 'Les informations entre accolades, par exemple {Titre}, sont remplacées par celles de la carte.'));
@@ -9489,7 +9541,7 @@ function apercuCourriel() {
     v[normaliser('Colonne')] = col ? col.nom.trim() : 'À faire';
     actives.forEach(function (i) { v[normaliser(i.libelle)] = valeurExemple(i); });
     var dest = m.destUid ? infoParUid(m.destUid) : null;
-    var p = preparerCourriel(m, v, dest ? ['prenom.nom@diplomatie.gouv.fr'] : []);
+    var p = preparerCourriel(m, v, dest ? ['prenom.nom@exemple.fr'] : []);
     var ligne = function (dt, dd) { return [creer('dt', { texte: dt }), creer('dd', { texte: dd })]; };
     var dl = creer('dl', null, ligne('À', p.a.length ? p.a.join(', ') + (dest ? ' (exemple lu dans « ' + dest.libelle + ' »)' : '') : 'À compléter dans la messagerie')
         .concat(p.cc.length ? ligne('Copie', p.cc.join(', ')) : [])
@@ -9555,6 +9607,9 @@ function rendreCarte(x) {
         var g = genreDe(col, ch);
         var v = x.valeurs[ch.col];
         var t = texteValeur(ch.col, v);
+        if (g === 'dateheure' && t && typeof v === 'number' && !estValeurInvalide(g, v)) {
+            t += mentionFuseau(fuseauDe(col));
+        }
         var lib = libelleChamp(ch);
         if (!t && g !== 'oui_non') {
             if (noms) {
@@ -10667,7 +10722,7 @@ function editeurChamp(ch, carte, idx, prerempli) {
     }
     if (!estModifiable(col, g)) {
         return { noeud: creer('div', { classe: 'fr-input-group' }, [creer('p', { classe: 'fr-label fr-mb-0', texte: lib }),
-                creer('p', { classe: 'w-texte' }, [valeurAvecCouleurs(col, v, texteValeur(ch.col, v) || 'Non renseigné')]),
+                creer('p', { classe: 'w-texte' }, [valeurAvecCouleurs(col, v, (texteValeur(ch.col, v) || 'Non renseigné') + (g === 'dateheure' && typeof v === 'number' && v && !estValeurInvalide(g, v) ? mentionFuseau(fuseauDe(col)) : ''))]),
                 creer('p', { classe: 'fr-hint-text w-lecture-seule' }, [creer('span', { classe: 'fr-icon-lock-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }),
                     'Non modifiable : ' + raisonLectureSeule(col, g).replace(/^./, function (x) { return x.toLowerCase(); })])]), lire: null };
     }
@@ -10905,6 +10960,12 @@ function dateEvenement(iso) {
         return '';
     }
     var mi = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(String(iso || ''));
+    var instant = mi && /(Z|[+-]\d{2}:?\d{2})$/.test(iso.trim()) ? Date.parse(iso.trim().replace(/(\.\d{3})\d+/, '$1')) : NaN;
+    if (isFinite(instant)) {
+        var po = partiesDansFuseau(instant / 1000, fuseauAffiche());
+        var d2 = function (n) { return (n < 10 ? '0' : '') + n; };
+        return 'le ' + d2(po.j) + '/' + d2(po.m) + '/' + po.a + ' à ' + d2(po.h) + ' h ' + d2(po.mi);
+    }
     if (mi) {
         return 'le ' + mi[3] + '/' + mi[2] + '/' + mi[1] + ' à ' + mi[4] + ' h ' + mi[5];
     }
@@ -11116,7 +11177,7 @@ function ouvrirCarte(carte, cleEtape, prerempli, opts) {
             return '';
         }
         var col = colonneCartes(colId);
-        var p = partiesDansFuseau(v, col && String(col.type).indexOf('DateTime') === 0 ? fuseauDe(col) : 'UTC');
+        var p = partiesDansFuseau(v, col && String(col.type).indexOf('DateTime') === 0 ? fuseauAffiche() : 'UTC');
         return p.j + ' ' + MOIS_COURTS[p.m - 1] + ' ' + p.a;
     };
     var creeLe = carte ? jourMeta('CREE_LE', carte.valeurs.CREE_LE) : '';
@@ -11220,9 +11281,14 @@ function ouvrirCarte(carte, cleEtape, prerempli, opts) {
                 }
             }
         };
+        var boutonAjouter = bouton('Ajouter la carte', null, 'check-line', ajouter);
+        inTitre.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.isComposing) {
+            e.preventDefault();
+            boutonAjouter.click();
+        } });
         ouvrirModale({ titre: 'Nouvelle carte', laterale: true, corps: [fiche], focus: 'fcTitre',
             pied: [creer('span', { classe: 'w-pousse' }), bouton('Annuler', 'secondaire', null, fermerModale),
-                bouton('Ajouter la carte', null, 'check-line', ajouter)] });
+                boutonAjouter] });
         return;
     }
     var statut = creer('p', { classe: 'w-mention w-fiche__statut', id: 'wFicheStatut', texte: '', attrs: { role: 'status' } });
@@ -11930,6 +11996,7 @@ async function initialiser() {
     }
 }
 document.getElementById('bandeauVersion').textContent = 'v' + VERSION_WIDGET + (ESSAI_WIDGET ? ' · essai ' + ESSAI_WIDGET : '');
+afficherFuseau();
 (function () { var badge = document.getElementById('bandeauHomologue'); if (badge) {
     badge.hidden = !HOMOLOGUE;
 } })();
