@@ -40,6 +40,10 @@
     .w-bandeau__homologue{margin-left:.5rem;white-space:nowrap}
     .w-bandeau__homologue[hidden]{display:none}
     .w-bandeau .fr-logo::after{display:none}
+    .w-bandeau__fuseau { display: inline-flex; align-items: center; gap: .25rem; margin-right: .75rem; font-size: .75rem; line-height: 1.5; color: var(--text-mention-grey); white-space: nowrap; vertical-align: middle; }
+    .w-bandeau__fuseau-court { display: none; }
+    @media (max-width: 75em) { .w-bandeau__fuseau-nom { display: none; } .w-bandeau__fuseau-court { display: inline; } }
+    @media (max-width: 30em) { .w-bandeau__fuseau-pre { display: none; } }
     .w-loader { display: none; position: fixed; inset: 0; z-index: 9998;
       background: rgba(0,0,0,.5); color: var(--text-inverted-grey); flex-direction: column; align-items: center; justify-content: center; gap: .75rem; }
     .w-loader.actif { display: flex; }
@@ -788,7 +792,7 @@
       <div class="w-bandeau__sep"></div>
       <h1 class="w-bandeau__titre" id="bandeauTitre">📅 WuitGantt</h1><span class="fr-badge fr-badge--sm fr-badge--no-icon w-bandeau__role" id="bandeauRole" hidden></span><span class="fr-badge fr-badge--success fr-badge--sm w-bandeau__homologue" id="bandeauHomologue" hidden><span class="fr-sr-only">Version homologuée</span></span>
     </div>
-    <div class="w-bandeau__aide-bloc"><span class="w-bandeau__version" id="bandeauVersion"></span><button type="button" class="fr-btn fr-btn--secondary fr-btn--sm fr-icon-book-2-line fr-btn--icon-left w-bandeau__aide" id="bandeauAide" aria-expanded="false" aria-controls="wPanneauAide">Guide<span class="w-bandeau__aide-suite">&nbsp;d'utilisation</span></button></div>
+    <div class="w-bandeau__aide-bloc"><span class="w-bandeau__version" id="bandeauVersion"></span><span class="w-bandeau__fuseau" id="bandeauFuseau" hidden></span><button type="button" class="fr-btn fr-btn--secondary fr-btn--sm fr-icon-book-2-line fr-btn--icon-left w-bandeau__aide" id="bandeauAide" aria-expanded="false" aria-controls="wPanneauAide">Guide<span class="w-bandeau__aide-suite">&nbsp;d'utilisation</span></button></div>
   </div>
   <div class="w-toast fr-alert fr-alert--sm fr-alert--info" id="wToast" role="status" aria-live="polite" hidden><p class="w-toast__message" id="wToastMsg"></p><span class="w-toast__action" id="wToastAction"></span><button type="button" class="fr-btn fr-btn--tertiary-no-outline fr-btn--sm fr-btn--icon-only fr-icon-close-line w-infobulle" id="wToastFermer" aria-label="Fermer le message" data-infobulle="Fermer"><span class="fr-sr-only">Fermer le message</span></button></div>
   <p class="fr-sr-only" id="annonce" role="status" aria-live="polite"></p>
@@ -798,7 +802,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.10.3';
+var VERSION_WIDGET = '1.10.4';
 function couleurChoixSure(v) {
     var x = String(v || '').trim();
     return /^#[0-9a-f]{3,8}$/i.test(x) ? x : '';
@@ -2557,6 +2561,54 @@ function normalizer(s) {
 }
 var _fuseauDoc = null, _docInfoLu = false;
 function fuseauDoc() { return _fuseauDoc || FUSEAU_DEFAUT; }
+var _fuseauAffiche = null;
+function fuseauAffiche() {
+    if (_fuseauAffiche) {
+        return _fuseauAffiche;
+    }
+    try {
+        var f = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (f) {
+            new Intl.DateTimeFormat('fr-FR', { timeZone: f });
+            _fuseauAffiche = f;
+            return f;
+        }
+    }
+    catch (e) {
+        logSecurite('INFO', 'Fuseau de l\'ordinateur illisible : fuseau du document', e);
+    }
+    return fuseauDoc();
+}
+function nomFuseau(style) {
+    try {
+        var p = new Intl.DateTimeFormat('fr-FR', { timeZone: fuseauAffiche(), timeZoneName: style }).formatToParts(new Date()).filter(function (x) { return x.type === 'timeZoneName'; })[0];
+        return p ? p.value : '';
+    }
+    catch (e) {
+        return '';
+    }
+}
+function afficherFuseau() {
+    var z = document.getElementById('bandeauFuseau');
+    if (!z) {
+        return;
+    }
+    if (!(etat.vue === 'plan' && etat.config && colonnesUtiles(etat.config.table).some(estDateTime))) {
+        z.hidden = true;
+        return;
+    }
+    if (z.firstChild) {
+        z.hidden = false;
+        return;
+    }
+    var nom = nomFuseau('longGeneric') || fuseauAffiche(), decalage = nomFuseau('shortOffset');
+    vider(z);
+    z.appendChild(creer('span', { classe: 'fr-icon-time-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }));
+    z.appendChild(creer('span', { classe: 'fr-sr-only', texte: 'Dates et heures affichées à l\'heure de votre ordinateur : ' + nom + (decalage ? ', ' + decalage : '') + '.' }));
+    z.appendChild(creer('span', { classe: 'w-bandeau__fuseau-nom', texte: 'Heures affichées : ' + nom + (decalage ? ' (' + decalage + ')' : ''), attrs: { 'aria-hidden': 'true' } }));
+    z.appendChild(creer('span', { classe: 'w-bandeau__fuseau-court', attrs: { 'aria-hidden': 'true' } }, [creer('span', { classe: 'w-bandeau__fuseau-pre', texte: 'Heures : ' }), decalage || nom]));
+    z.hidden = false;
+}
 function localeDoc() { return 'fr-FR'; }
 function localeNombre() { return 'fr-FR'; }
 function deviseDoc() { return DEVISE_DEFAUT; }
@@ -2630,6 +2682,9 @@ function saisieVersDate(texte) {
 }
 var _fuseauxValides = {};
 function fuseauDe(col) {
+    if (estDateTime(col)) {
+        return fuseauAffiche();
+    }
     var t = col && col.type ? String(col.type) : '';
     var f = t.indexOf('DateTime:') === 0 ? t.slice(9) : '';
     var cle = f || fuseauDoc();
@@ -5271,8 +5326,7 @@ function valeurDeMur(w, col) {
     return Math.floor(w / JOUR) * JOUR;
 }
 function fuseauPlan(cfg) {
-    var c = cfg ? infoColonne(cfg.table, cfg.colStart) : null;
-    return estDateTime(c) ? fuseauDe(c) : fuseauDoc();
+    return fuseauAffiche();
 }
 function planDateHeure(cfg) { return estDateTime(infoColonne(cfg.table, cfg.colStart)); }
 function maintenantMur(tz) { var n = Date.now() / 1000; return n + decalageTz(n, tz); }
@@ -7726,6 +7780,7 @@ function afficherVue(vue, garderFocus) {
     if (_aide.ouvert) {
         panneauAide();
     }
+    afficherFuseau();
 }
 function enCreation() { return etat.vue === 'assistant' && !!etat.brouillon && etat.brouillon.mode === 'creation'; }
 function creationCommencee() { return enCreation() && (!!etat.brouillon.cfg || !!etat.brouillon.tablesCreees); }
@@ -8179,7 +8234,7 @@ function majPrincipal() {
     majCompteurs(compteurs);
     var p = document.getElementById('pImpression');
     if (p) {
-        p.textContent = (c.name || 'Gantt') + ' · ' + pluriel(visibles.length, 'élément') + (res.s !== null ? ' · ' + textePeriode(res.s, res.e) : '') + ' · Imprimé le ' + texteMur(aujourdhuiMur(fuseauDoc()), false);
+        p.textContent = (c.name || 'Gantt') + ' · ' + pluriel(visibles.length, 'élément') + (res.s !== null ? ' · ' + textePeriode(res.s, res.e) : '') + ' · Imprimé le ' + texteMur(aujourdhuiMur(fuseauAffiche()), false);
     }
     dessinerLegende();
     var notes = document.getElementById('pNotes');
@@ -11293,7 +11348,7 @@ function etapeDates() {
     var colS = infoColonne(t, c.colStart);
     var notes = [];
     if (colS && estDateTime(colS)) {
-        notes.push('Les dates et heures sont montrées dans le fuseau horaire de la colonne : ' + fuseauDe(colS).replace(/_/g, ' ') + '.');
+        notes.push('Les heures sont montrées et saisies à l\'heure de l\'ordinateur de chaque personne (ici : ' + fuseauAffiche().replace(/_/g, ' ') + ') ; le fuseau est rappelé en haut du widget.');
     }
     var colE = c.dateMode === 'range' ? infoColonne(t, c.colEnd) : null;
     if (colS && colE && estDateTime(colS) !== estDateTime(colE)) {
