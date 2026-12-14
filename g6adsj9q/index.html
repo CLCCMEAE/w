@@ -716,7 +716,7 @@
   </div>
 </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.0.11';
+var VERSION_WIDGET = '1.0.12';
 function plierRecherche(t) { return String(t === null || t === undefined ? '' : t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\u0153/g, 'oe').replace(/\u00e6/g, 'ae').replace(/\u00df/g, 'ss').replace(/\u03c2/g, '\u03c3').replace(/[\u2018\u2019\u02bc`]/g, "'").replace(/[\u00a0\u202f]/g, ' '); }
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
@@ -2237,7 +2237,7 @@ async function startScan() {
         S.keepRecordChoices[gi] = ligneGardeeParDefaut(g.records);
         S.excludedRecords[gi] = new Set();
         S.allColumns.forEach(col => {
-            S.mergeSelections[gi][col.id] = choisirSourceParDefaut(g.records, col.id);
+            S.mergeSelections[gi][col.id] = choisirSourceParDefaut(g.records, col.id, S.keepRecordChoices[gi]);
             S.cumulateSelections[gi][col.id] = new Set();
         });
     });
@@ -2286,8 +2286,11 @@ function appliquerPolitiqueGarde() {
     S.duplicateGroups.forEach((g, gi) => {
         const excl = S.excludedRecords[gi] || new Set();
         const actifs = g.records.filter(r => !excl.has(r.id));
-        if (actifs.length)
+        if (actifs.length) {
+            const ancien = S.keepRecordChoices[gi];
             S.keepRecordChoices[gi] = ligneGardeeParDefaut(actifs);
+            suivreLigneGardee(gi, ancien);
+        }
     });
     if (S.duplicateGroups.length && S.currentStep === 3 && !S.enBilan)
         renderGroup();
@@ -2361,7 +2364,7 @@ function renderGroup() {
         const pied = $('footerInfo');
         viderEl(pied);
         pied.appendChild(picto('ligne'));
-        pied.appendChild(document.createTextNode(phraseConservation(gi, actRecs)));
+        pied.appendChild(document.createTextNode(_lecteur ? TEXTE_LECTEUR : phraseConservation(gi, actRecs)));
     }
     catch (e) {
         logSecurite('ERREUR', 'Rendu du groupe ' + gi + ' échoué', e);
@@ -2510,6 +2513,9 @@ function construireGrille(gi, cols, actRecs, excRecs) {
                 bv.addEventListener('click', () => {
                     ensureGroupState(gi);
                     S.mergeSelections[gi][col.id] = rec.id;
+                    if (!_choixManuels.has(S.mergeSelections[gi]))
+                        _choixManuels.set(S.mergeSelections[gi], new Set());
+                    _choixManuels.get(S.mergeSelections[gi]).add(col.id);
                     const curCumSet = S.cumulateSelections[gi][col.id];
                     if (curCumSet)
                         curCumSet.delete(rec.id);
@@ -2723,7 +2729,21 @@ function computePreview(gi, fid, recs) {
         return { value: '', cum: false };
     return { value: src ? displayValue(fid, src[fid]) : '', cum: false };
 }
-function choisirSourceParDefaut(recs, colId) {
+function estRemplie(colId, v) {
+    const t = S.colMeta[colId] ? S.colMeta[colId].type : 'Text';
+    if (v == null || v === '' || estValeurEnErreur(v))
+        return false;
+    return !(v === 0 && t.indexOf('Ref:') === 0);
+}
+function estListe(t) {
+    return t === 'ChoiceList' || t === 'Attachments' || t.indexOf('RefList:') === 0;
+}
+function choisirSourceParDefaut(recs, colId, gardeId) {
+    if (S.colMeta[colId] && S.colMeta[colId].type !== 'Text' && !estListe(S.colMeta[colId].type)) {
+        const garde = recs.find(r => r.id === gardeId);
+        if (garde && estRemplie(colId, garde[colId]))
+            return garde.id;
+    }
     let bestId = recs[0].id, bestLen = -1;
     recs.forEach(r => {
         if (estValeurEnErreur(r[colId]))
@@ -2752,7 +2772,7 @@ function purgerSelectionsExclues(gi) {
         if (cs)
             exclus.forEach(id => cs.delete(id));
         if (sel[col.id] != null && exclus.has(sel[col.id])) {
-            sel[col.id] = choisirSourceParDefaut(actifs, col.id);
+            sel[col.id] = choisirSourceParDefaut(actifs, col.id, S.keepRecordChoices[gi]);
             reportees++;
         }
     });
@@ -2761,11 +2781,29 @@ function purgerSelectionsExclues(gi) {
     }
     return reportees;
 }
+const _choixManuels = new WeakMap();
+function suivreLigneGardee(gi, ancienId) {
+    const grp = S.duplicateGroups[gi];
+    const sel = S.mergeSelections[gi];
+    if (!grp || !sel || ancienId === S.keepRecordChoices[gi])
+        return;
+    const manuels = _choixManuels.get(sel) || new Set();
+    const exclus = S.excludedRecords[gi] || new Set();
+    const actifs = grp.records.filter(r => !exclus.has(r.id));
+    if (!actifs.length)
+        return;
+    S.allColumns.forEach(col => {
+        if (!manuels.has(col.id) && sel[col.id] != null && sel[col.id] === choisirSourceParDefaut(actifs, col.id, ancienId))
+            sel[col.id] = choisirSourceParDefaut(actifs, col.id, S.keepRecordChoices[gi]);
+    });
+}
 function handleCardAction(gi, rid, act) {
     ensureGroupState(gi);
     const set = S.excludedRecords[gi];
     if (act === 'primary') {
+        const ancien = S.keepRecordChoices[gi];
         S.keepRecordChoices[gi] = rid;
+        suivreLigneGardee(gi, ancien);
     }
     else if (act === 'exclude') {
         set.add(rid);
@@ -2851,7 +2889,7 @@ function ensureGroupState(gi) {
     const actifsInit = grp.records.filter(r => !S.excludedRecords[gi].has(r.id));
     S.allColumns.forEach(col => {
         if (S.mergeSelections[gi][col.id] == null) {
-            S.mergeSelections[gi][col.id] = choisirSourceParDefaut(actifsInit.length ? actifsInit : grp.records, col.id);
+            S.mergeSelections[gi][col.id] = choisirSourceParDefaut(actifsInit.length ? actifsInit : grp.records, col.id, S.keepRecordChoices[gi]);
         }
         if (!S.cumulateSelections[gi][col.id]) {
             S.cumulateSelections[gi][col.id] = new Set();
@@ -2866,7 +2904,7 @@ function ensureGroupState(gi) {
 }
 var _fusionEnCours = false;
 async function mergeGroup(gi) {
-    if (_fusionEnCours)
+    if (_fusionEnCours || _lecteur)
         return 'ignore';
     _fusionEnCours = true;
     try {
@@ -3324,7 +3362,7 @@ function reinitialiserGroupe(gi) {
     S.keepRecordChoices[gi] = ligneGardeeParDefaut(g.records);
     S.excludedRecords[gi] = new Set();
     S.allColumns.forEach(col => {
-        S.mergeSelections[gi][col.id] = choisirSourceParDefaut(g.records, col.id);
+        S.mergeSelections[gi][col.id] = choisirSourceParDefaut(g.records, col.id, S.keepRecordChoices[gi]);
         S.cumulateSelections[gi][col.id] = new Set();
     });
     renderGroup();
@@ -3547,6 +3585,52 @@ function fermerToast() {
     }
 }
 var _niveauAcces = null;
+var _lecteur = false;
+var TEXTE_LECTEUR = 'Vous consultez ce document sans pouvoir le modifier : vous pouvez chercher les doublons, pas les fusionner.';
+function contenuJeton(jeton) {
+    var p = String(jeton || '').split('.')[1];
+    if (!p) {
+        return null;
+    }
+    p = p.replace(/-/g, '+').replace(/_/g, '/');
+    while (p.length % 4) {
+        p += '=';
+    }
+    var bin = atob(p);
+    var octets = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) {
+        octets[i] = bin.charCodeAt(i);
+    }
+    return JSON.parse(new TextDecoder().decode(octets));
+}
+async function sonderEcriture() {
+    try {
+        var j = await avecDelai(grist.docApi.getAccessToken({ readOnly: false }), 10000);
+        var c = contenuJeton(j && j.token);
+        if (c && typeof c.readOnly === 'boolean') {
+            return !c.readOnly;
+        }
+        logSecurite('AVERTISSEMENT', 'Jeton d\'accès sans indication de droits');
+    }
+    catch (e) {
+        logSecurite('AVERTISSEMENT', 'Droits d\'écriture non déterminés', e);
+    }
+    return true;
+}
+async function reconnaitreLecteur() {
+    var lecteur = accesComplet() ? !(await sonderEcriture()) : false;
+    if (lecteur === _lecteur) {
+        return;
+    }
+    _lecteur = lecteur;
+    var b = document.getElementById('mergeBtn');
+    if (b) {
+        b.hidden = _lecteur;
+    }
+    if (S.duplicateGroups.length && S.currentStep === 3 && !S.enBilan) {
+        renderGroup();
+    }
+}
 var _accesRecu = null;
 var _promesseAcces = new Promise(function (ok) { _accesRecu = ok; });
 function accesComplet() { return !_niveauAcces || _niveauAcces === 'full'; }
@@ -5041,6 +5125,7 @@ async function demarrer() {
         return;
     }
     afficherEcranAcces(false);
+    relayer(reconnaitreLecteur(), 'Reconnaissance du lecteur');
     initGrist();
 }
 suivreAcces(function () { demarrer(); });
