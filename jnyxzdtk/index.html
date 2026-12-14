@@ -32,6 +32,10 @@
     .w-bandeau__titre{font-size:2rem;font-weight:600;color:var(--text-title-blue-france);white-space:nowrap;margin:0;line-height:1}
     .w-bandeau__aide-bloc {position:relative;flex-shrink:0;margin-left:auto}
     .w-bandeau__version {position:absolute;right:0;bottom:100%;margin-bottom:.125rem;font-size:.75rem;line-height:1;color:var(--text-mention-grey);font-weight:400;white-space:nowrap}
+    .w-bandeau__fuseau { display: inline-flex; align-items: center; gap: .25rem; margin-right: .75rem; font-size: .75rem; line-height: 1.5; color: var(--text-mention-grey); white-space: nowrap; vertical-align: middle; }
+    .w-bandeau__fuseau-court { display: none; }
+    @media (max-width: 75em) { .w-bandeau__fuseau-nom { display: none; } .w-bandeau__fuseau-court { display: inline; } }
+    @media (max-width: 30em) { .w-bandeau__fuseau-pre { display: none; } }
     .w-bandeau__homologue{margin-left:.5rem;white-space:nowrap}
     .w-bandeau__homologue[hidden]{display:none}
     .w-bandeau .fr-logo::after{display:none}
@@ -956,7 +960,7 @@
       <div class="w-bandeau__sep"></div>
       <h1 class="w-bandeau__titre" id="bandeauTitre"><span aria-hidden="true">📝 </span>WuitFormulaire</h1><span class="fr-badge fr-badge--sm fr-badge--no-icon w-bandeau__role" id="bandeauRole" hidden></span><span class="fr-badge fr-badge--success fr-badge--sm w-bandeau__homologue" id="bandeauHomologue" hidden><span class="fr-sr-only">Version homologuée</span></span>
     </div>
-    <div class="w-bandeau__aide-bloc"><span class="w-bandeau__version" id="bandeauVersion"></span><button type="button" class="fr-btn fr-btn--secondary fr-btn--sm fr-icon-book-2-line fr-btn--icon-left w-bandeau__aide" id="bandeauAide" aria-expanded="false" aria-controls="wPanneauAide">Guide<span class="w-bandeau__aide-suite">&nbsp;d'utilisation</span></button></div>
+    <div class="w-bandeau__aide-bloc"><span class="w-bandeau__version" id="bandeauVersion"></span><span class="w-bandeau__fuseau" id="bandeauFuseau" hidden></span><button type="button" class="fr-btn fr-btn--secondary fr-btn--sm fr-icon-book-2-line fr-btn--icon-left w-bandeau__aide" id="bandeauAide" aria-expanded="false" aria-controls="wPanneauAide">Guide<span class="w-bandeau__aide-suite">&nbsp;d'utilisation</span></button></div>
   </div>
   <div class="w-toast" id="wToast" role="status" aria-live="polite" hidden><p class="w-toast__message" id="wToastMsg"></p><span class="w-toast__action" id="wToastAction"></span><button type="button" class="fr-btn fr-btn--tertiary-no-outline fr-btn--sm fr-btn--icon-only fr-icon-close-line w-infobulle" id="wToastFermer" aria-label="Fermer le message" data-infobulle="Fermer"><span class="fr-sr-only">Fermer le message</span></button></div>
   <p class="fr-sr-only" id="annonce" role="status" aria-live="polite"></p>
@@ -965,7 +969,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.5';
+var VERSION_WIDGET = '1.2.6';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -1836,6 +1840,9 @@ DF.cond = (function () {
         var r;
         switch (src.source) {
             case 'question':
+                if (ctx.masquees && ctx.masquees[src.id]) {
+                    return undefined;
+                }
                 r = (ctx.reponses || {})[src.id];
                 if (src.ligne && r && typeof r === 'object') {
                     return r[src.ligne];
@@ -2370,7 +2377,36 @@ DF.calc = (function () {
         });
         return texte ? v : arrondir(v, c.decimales);
     }
+    function calculerMasquees(ctx) {
+        var m = {};
+        ctx.masquees = m;
+        for (var tour = 0; tour < 20 && ctx.def; tour++) {
+            var change = false;
+            (ctx.def.pages || []).forEach(function (p) {
+                var visiter = function (q, parent) {
+                    var cache = parent || (!!q.condition && !DF.cond.evaluer(q.condition, ctx));
+                    if (!!m[q.id] !== cache) {
+                        if (cache) {
+                            m[q.id] = true;
+                        }
+                        else {
+                            delete m[q.id];
+                        }
+                        change = true;
+                    }
+                    if (q.type === 'section') {
+                        (q.contenu || []).forEach(function (x) { visiter(x, cache); });
+                    }
+                };
+                (p.questions || []).forEach(function (q) { visiter(q, false); });
+            });
+            if (!change) {
+                break;
+            }
+        }
+    }
     function evaluerTout(ctx) {
+        calculerMasquees(ctx);
         ctx.calculs = ctx.calculs || {};
         ctx.score = DF.quiz ? DF.quiz.score(ctx.def, ctx.reponses, ctx.exclues).points : 0;
         (ctx.def.calculs || []).forEach(function (c) {
@@ -4009,6 +4045,7 @@ DF.colonnes = (function () {
         var lien = { id: 'DOSSIER', type: 'Ref:' + T, label: 'DOSSIER', refAffichage: 'N_DOSSIER', description: 'Dossier concerné.' };
         var acces = { id: 'ACCES_EMAILS', type: 'ChoiceList', label: 'ACCÈS INSTRUCTEURS', isFormula: true, formula: '$DOSSIER.ACCES_EMAILS', description: 'Recopie des accès du dossier ; lue par les règles d\'accès.' };
         var compte = { id: 'COMPTE_DOSSIER', type: 'Text', label: 'COMPTE DOSSIER', isFormula: true, formula: '$DOSSIER.EMAIL_COMPTE', description: 'Compte du répondant du dossier ; lu par les règles d\'accès.' };
+        var statut = { id: 'STATUT_DOSSIER', type: 'Text', label: 'STATUT DOSSIER', isFormula: true, formula: '$DOSSIER.STATUT_DOSSIER', description: 'Statut du dossier ; lu par les règles d\'accès.' };
         var proprio = { id: 'EMAIL_COMPTE', type: 'Text', label: 'EMAIL COMPTE', formula: 'user.Email', recalcWhen: 0, declencheur: true, description: 'Compte qui a créé la ligne ; lu par les règles d\'accès.' };
         var specs = [];
         DF.schema.toutesQuestions(def).forEach(function (x) {
@@ -4016,7 +4053,7 @@ DF.colonnes = (function () {
             if (q.type !== 'tableau' || !q.colonne || q.enregistrer === false) {
                 return;
             }
-            var cols = [lien, { id: 'N_LIGNE', type: 'Int', label: 'N° LIGNE', description: 'Ordre de la ligne dans le tableau.' }, proprio, compte];
+            var cols = [lien, { id: 'N_LIGNE', type: 'Int', label: 'N° LIGNE', description: 'Ordre de la ligne dans le tableau.' }, proprio, compte, statut];
             if (def.instruction && def.instruction.actif) {
                 cols.push(acces);
             }
@@ -4257,7 +4294,11 @@ DF.acces = (function () {
             }
             L.push(r('not newRec.COMPTE_DOSSIER == user.Email', '-C', 'une ligne de tableau s\'ajoute seulement à son propre dossier.'));
             L.push(rg.public ? r(ANON, '+C-RUD', 'un visiteur sans compte peut seulement envoyer une réponse.') : r(ANON, 'none', 'ce formulaire demande une connexion.'));
-            L.push(r('rec.COMPTE_DOSSIER == user.Email and newRec.COMPTE_DOSSIER == user.Email', '+CRUD', 'lignes du répondant.'));
+            var avecStatut = (params.tableauxStatut || []).indexOf(tt) !== -1, ouverts = '[' + ['Brouillon', 'Déposé', 'À corriger'].map(py).join(', ') + ']';
+            L.push(r('rec.COMPTE_DOSSIER == user.Email and newRec.COMPTE_DOSSIER == user.Email' + (avecStatut ? ' and rec.STATUT_DOSSIER in ' + ouverts + ' and newRec.STATUT_DOSSIER in ' + ouverts : ''), '+CRUD', 'lignes du répondant.'));
+            if (avecStatut) {
+                L.push(r('rec.COMPTE_DOSSIER == user.Email', '+R-CUD', 'ce dossier est en instruction : ses lignes ne peuvent plus être modifiées.'));
+            }
             L.push(r('', '+C-RUD', 'vous ne voyez que vos propres réponses.'));
             res.push({ tableId: tt, colIds: '*', regles: L });
         });
@@ -8281,11 +8322,13 @@ function paramsAcces(def) {
     var t = (def.instruction && def.instruction.tables) || {};
     var instr = !!(def.instruction && def.instruction.actif);
     var u = parametreBiblio('UTILISATEURS');
+    var tableaux = DF.schema.toutesQuestions(def).filter(function (x) { return x.q.type === 'tableau' && x.q.tableLiee; }).map(function (x) { return trouverTable(x.q.tableLiee); }).filter(Boolean);
     return {
         def: def,
+        tableauxStatut: tableaux.filter(function (tt) { var m = tableMeta(tt); return !!(m && m.colonnes && m.colonnes.STATUT_DOSSIER && m.colonnes.STATUT_DOSSIER.isFormula && m.colonnes.STATUT_DOSSIER.formula === '$DOSSIER.STATUT_DOSSIER'); }),
         tables: {
             reponses: trouverTable(def.table),
-            tableaux: DF.schema.toutesQuestions(def).filter(function (x) { return x.q.type === 'tableau' && x.q.tableLiee; }).map(function (x) { return trouverTable(x.q.tableLiee); }).filter(Boolean),
+            tableaux: tableaux,
             historique: instr ? trouverTable(t.historique) : '', messages: instr ? trouverTable(t.messages) : '', avis: instr ? trouverTable(t.avis) : '',
             bibliotheque: etat.biblio, groupes: trouverGroupes(),
             utilisateurs: u && u.valeur ? trouverTable(u.valeur.table) : '', utilisateursCrees: !!(u && u.valeur && u.valeur.cree),
@@ -12782,6 +12825,53 @@ function fuseauNavigateur() {
         return DF.schema.FUSEAU_DEFAUT;
     }
 }
+var _fuseauAffiche = null;
+function fuseauAffiche() {
+    if (_fuseauAffiche) {
+        return _fuseauAffiche;
+    }
+    try {
+        var f = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (f && DF.schema.fuseauValide(f)) {
+            _fuseauAffiche = f;
+            return f;
+        }
+    }
+    catch (e) {
+        logSecurite('INFO', 'Fuseau de l\'ordinateur illisible', e);
+    }
+    return '';
+}
+function nomFuseau(style) {
+    if (!fuseauAffiche()) {
+        return '';
+    }
+    try {
+        var p = new Intl.DateTimeFormat('fr-FR', { timeZone: fuseauAffiche(), timeZoneName: style }).formatToParts(new Date()).filter(function (x) { return x.type === 'timeZoneName'; })[0];
+        return p ? p.value : '';
+    }
+    catch (e) {
+        return '';
+    }
+}
+function decalageOrdinateur() {
+    var m = -new Date().getTimezoneOffset(), a = Math.abs(m);
+    return 'UTC' + (m ? (m < 0 ? '\u2212' : '+') + Math.floor(a / 60) + (a % 60 ? ':' + String(a % 60).padStart(2, '0') : '') : '');
+}
+function afficherFuseau() {
+    var z = document.getElementById('bandeauFuseau');
+    if (!z) {
+        return;
+    }
+    var decalage = nomFuseau('shortOffset') || decalageOrdinateur(), nom = nomFuseau('longGeneric') || fuseauAffiche() || decalage;
+    var suite = decalage && decalage !== nom ? decalage : '';
+    vider(z);
+    z.appendChild(creer('span', { classe: 'fr-icon-time-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }));
+    z.appendChild(creer('span', { classe: 'fr-sr-only', texte: 'Dates et heures affichées à l\'heure de votre ordinateur : ' + nom + (suite ? ', ' + suite : '') + '.' }));
+    z.appendChild(creer('span', { classe: 'w-bandeau__fuseau-nom', texte: 'Heures affichées : ' + nom + (suite ? ' (' + suite + ')' : ''), attrs: { 'aria-hidden': 'true' } }));
+    z.appendChild(creer('span', { classe: 'w-bandeau__fuseau-court', attrs: { 'aria-hidden': 'true' } }, [creer('span', { classe: 'w-bandeau__fuseau-pre', texte: 'Heures : ' }), decalage || nom]));
+    z.hidden = false;
+}
 function fuseauRepondant() {
     if (!etat.fuseauRepondant) {
         var p = lirePref('fuseau', '');
@@ -13423,6 +13513,14 @@ async function envoyer(s, fin) {
     var def = s.def;
     DF.calc.evaluerTout(s.ctx);
     var rep = DF.parcours.reponsesAEnregistrer(def, s.parcours, s.ctx);
+    if (s.dossierId) {
+        DF.schema.toutesQuestions(def).forEach(function (x) {
+            var q = x.q;
+            if (q.colonne && !q.horsFormulaire && q.enregistrer !== false && q.type !== 'cache' && q.type !== 'calcul' && DF.schema.produitValeur(q) && !Object.prototype.hasOwnProperty.call(rep, q.id)) {
+                rep[q.id] = null;
+            }
+        });
+    }
     var maint = maintenant();
     var recu = { numero: '', date: maint, fin: fin, score: DF.quiz.score(def, s.ctx.reponses, s.ctx.exclues) };
     if (s.mode === 'apercu') {
@@ -15570,6 +15668,7 @@ async function demarrerWidget() {
     if (h) {
         h.hidden = !HOMOLOGUE;
     }
+    afficherFuseau();
     brancherSocle();
     brancherAide();
     if (typeof grist === 'undefined') {
