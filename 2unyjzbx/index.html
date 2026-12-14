@@ -723,7 +723,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.9.13';
+var VERSION_WIDGET = '1.9.14';
 var HOMOLOGUE = false;
 function couleurChoixSure(v) {
     var x = String(v || '').trim();
@@ -862,14 +862,14 @@ function pageLecteurs() {
     }
     if (!_orphelineSignalee) {
         _orphelineSignalee = true;
-        logSecurite('AVERTISSEMENT', 'Réglage de cette page introuvable : consultation de toutes les villes');
+        logSecurite('AVERTISSEMENT', 'Réglage de cette page introuvable : aucune ville montrée');
     }
     return Object.assign({ ligne: null, orpheline: true }, pageValide({ consultation: true, lectureSeule: true }));
 }
 function villesDeLaPage(l) {
     var p = etat.page;
     if (!p.villes.length) {
-        return p.orpheline ? l : [];
+        return [];
     }
     return p.villes.map(function (cle) { return l.filter(function (t) { return t.cle === cle; })[0]; }).filter(Boolean);
 }
@@ -1018,14 +1018,13 @@ function blocPageVolet() {
         return null;
     }
     var e = etiquettesPage(etat.page, etat.config);
-    if (!e.length && !etat.page.orpheline) {
+    if (!e.length) {
         return null;
     }
     return creer('section', { classe: 'w-volet__bloc', attrs: { 'aria-labelledby': 'vVoletPage' } }, [
         titreVolet('eye-line', 'Cette page montre', 'vVoletPage', null),
         e.length ? creer('ul', { classe: 'w-filtres-page__liste', id: 'vPageConditions', attrs: { 'aria-label': 'Réglages fixés par cette page' } },
-            e.map(function (x) { return creer('li', {}, [creer('p', { classe: 'fr-tag fr-tag--sm', texte: x })]); })) : null,
-        etat.page.orpheline ? creer('p', { classe: 'w-mention', texte: 'Le réglage de cette page est introuvable : elle montre toutes les villes, en consultation seule.' }) : null
+            e.map(function (x) { return creer('li', {}, [creer('p', { classe: 'fr-tag fr-tag--sm', texte: x })]); })) : null
     ]);
 }
 function redessinerParam(sel) { redessinerEtape(sel ? sel.replace(/^#/, '') : null); }
@@ -2324,6 +2323,35 @@ function jourCivil(sec, col) {
         return Date.UTC(p.a, p.m - 1, p.j) / 1000;
     }
     return Math.floor(sec / 86400) * 86400;
+}
+var _fuseauOrdinateur = null;
+var _nomsFuseau = Object.create(null);
+function nomFuseau(fuseau, style, quand) {
+    try {
+        var fmt = _nomsFuseau[fuseau + '|' + style] || (_nomsFuseau[fuseau + '|' + style] = new Intl.DateTimeFormat('fr-FR', { timeZone: fuseau, timeZoneName: style }));
+        var p = fmt.formatToParts(quand).filter(function (x) { return x.type === 'timeZoneName'; })[0];
+        return p ? p.value : '';
+    }
+    catch (e) {
+        return '';
+    }
+}
+function heuresDeLaColonne(col, sec) {
+    if (_fuseauOrdinateur === null) {
+        try {
+            _fuseauOrdinateur = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+        }
+        catch (e) {
+            _fuseauOrdinateur = '';
+        }
+    }
+    var fuseau = fuseauDe(col);
+    if (fuseau === _fuseauOrdinateur) {
+        return '';
+    }
+    var quand = typeof sec === 'number' && sec ? new Date(sec * 1000) : new Date();
+    var nom = nomFuseau(fuseau, 'longGeneric', quand) || fuseau.replace(/_/g, ' '), decalage = nomFuseau(fuseau, 'shortOffset', quand);
+    return 'Heures affichées : ' + nom + (decalage && decalage !== nom ? ' (' + decalage + ')' : '');
 }
 function formaterDateHeure(sec, fuseau) {
     if (typeof sec !== 'number' || !sec) {
@@ -7414,7 +7442,7 @@ function rendreInvalide(zone) {
 function rendreAucun(zone) {
     if (etat.page) {
         zone.appendChild(creer('div', { classe: 'w-centre' }, [titreVue('Rien à afficher sur cette page'),
-            creer('p', { classe: 'w-texte', texte: 'La ville montrée par cette page a été supprimée. Une personne qui gère les villes peut modifier ou supprimer la page.' })]));
+            creer('p', { classe: 'w-texte', texte: etat.page.orpheline ? 'Le réglage de cette page est introuvable. Une personne qui gère les villes peut supprimer la page et la partager à nouveau.' : 'La ville montrée par cette page a été supprimée. Une personne qui gère les villes peut modifier ou supprimer la page.' })]));
         return;
     }
     zone.appendChild(creer('div', { classe: 'w-centre' }, [titreVue('Aucune ville pour l\'instant'),
@@ -9589,8 +9617,9 @@ function editeurChamp(p, colId) {
     if (!ecrivable) {
         var t = texteValeurCol(cfg.table, colId, v, src.refs);
         var raison = raisonLectureSeule(col, genre, p.id);
+        var heuresL = genre === 'dateheure' && t ? heuresDeLaColonne(col, v) : '';
         return creer('div', { classe: 'fr-input-group vl-lecture' }, [
-            creer('p', { classe: 'fr-label', texte: libelle }),
+            creer('p', { classe: 'fr-label' }, [libelle, heuresL ? creer('span', { classe: 'fr-hint-text', texte: heuresL }) : null]),
             creer('p', { classe: 'vl-valeur' }, [valeurAvecCouleurs(col, v, t || 'Non renseigné')]),
             creer('p', { classe: 'fr-hint-text', texte: raison })
         ]);
@@ -9769,7 +9798,17 @@ function editeurChamp(p, colId) {
         });
         relayer(fileV, 'Enregistrement de ' + colId);
     };
-    champ.addEventListener('change', enregistrer);
+    if (genre === 'date' || genre === 'dateheure') {
+        var dateModifiee = false;
+        champ.addEventListener('change', function () { dateModifiee = true; });
+        champ.addEventListener('blur', function () { if (dateModifiee) {
+            dateModifiee = false;
+            enregistrer();
+        } });
+    }
+    else {
+        champ.addEventListener('change', enregistrer);
+    }
     if (genre === 'oui_non') {
         return creer('div', { classe: 'fr-checkbox-group' }, [champ, creer('label', { classe: 'fr-label', attrs: { 'for': id }, texte: libelle })]);
     }
@@ -9778,7 +9817,7 @@ function editeurChamp(p, colId) {
         champ.insertBefore(creer('legend', { classe: 'fr-fieldset__legend fr-text--regular vl-legende-cases', texte: libelle }), champ.firstChild);
         return creer('div', { classe: 'fr-input-group' }, [champ]);
     }
-    return groupeChamp(libelle, champ, null, false);
+    return groupeChamp(libelle, champ, genre === 'dateheure' ? heuresDeLaColonne(col, v) || null : null, false);
 }
 async function enregistrerListe(id, colId, base, finale, libelle) {
     var cle = function (x) { return String(x); };
