@@ -1267,7 +1267,7 @@
   </div>
   <div id="pPrint" aria-hidden="true"></div>
 <script>'use strict';
-var VERSION_WIDGET = '1.8.1';
+var VERSION_WIDGET = '1.8.2';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -1639,6 +1639,34 @@ function estTableExclue(tid) {
     return false;
 }
 var TAILLE_MAX_SVG = 200000;
+function filtrerAttributSvg(noeud, donnee) {
+    var nom = String(donnee.attrName || '').toLowerCase();
+    var v = String(donnee.attrValue || '');
+    var garder;
+    if (v.indexOf('\\') !== -1) {
+        garder = false;
+    }
+    else if (/^xmlns(:|$)/.test(nom)) {
+        garder = /^http:\/\/www\.w3\.org\/[\w\/.-]*$/.test(v);
+    }
+    else if (/(^|:)href$/.test(nom)) {
+        garder = v.charAt(0) === '#' && !/^(image|feimage)$/i.test(String(noeud.nodeName || ''));
+    }
+    else if (/^(id|class|title|lang|role|d|points|viewbox|preserveaspectratio|aria-[a-z-]+|data-[\w.-]+)$/.test(nom)) {
+        garder = true;
+    }
+    else {
+        garder = !/@import|expression|image-set/i.test(v) && (nom === 'style' || !/^(\/\/|[a-z][a-z0-9+.-]*:)/i.test(v));
+        var re = /([a-z_-][\w-]*)?\s*\((?=\s*['"]?\s*(.?))/gi, f;
+        while (garder && (f = re.exec(v)) !== null) {
+            var fn = String(f[1] || '').toLowerCase();
+            garder = fn === 'url' ? f[2] === '#' : /^(|rgba?|hsla?|calc|matrix|translate[xy]?|scale[xy]?|rotate|skew[xy])$/.test(fn);
+        }
+    }
+    if (!garder) {
+        donnee.keepAttr = false;
+    }
+}
 function purifierHTML(contenu, usage) {
     if (typeof DOMPurify === 'undefined' || !DOMPurify.isSupported) {
         logSecurite('AVERTISSEMENT', 'Bibliotheque d assainissement indisponible : contenu enrichi non insere');
@@ -1647,10 +1675,13 @@ function purifierHTML(contenu, usage) {
     if (usage !== 'svg') {
         return null;
     }
-    return DOMPurify.sanitize(String(contenu), {
+    DOMPurify.addHook('uponSanitizeAttribute', filtrerAttributSvg);
+    var sortie = DOMPurify.sanitize(String(contenu), {
         USE_PROFILES: { svg: true },
         FORBID_TAGS: ['style', 'foreignObject', 'image', 'use', 'a', 'animate', 'animateTransform', 'animateMotion', 'set']
     });
+    DOMPurify.removeHook('uponSanitizeAttribute', filtrerAttributSvg);
+    return sortie;
 }
 function injecterSvgSecurise(container, svgTexte) {
     container.textContent = '';
@@ -4308,7 +4339,7 @@ function compacterChoixTable(racine) {
             return;
         }
         var lib = (n ? n.textContent.trim() : '') + (s && r.id !== 'pDonneeExemple' ? ' · ' + s.textContent.split('·')[0].trim() : '');
-        var op = creer('option', { texte: r.id === 'pDonneeExemple' ? 'Créer une nouvelle liste (vide)' : lib, attrs: { value: r.id } });
+        var op = creer('option', { texte: r.id === 'pDonneeExemple' ? 'Créer une nouvelle table de données (vide)' : lib, attrs: { value: r.id } });
         if (s && r.id !== 'pDonneeExemple' && typeof MutationObserver === 'function') {
             new MutationObserver(function () { op.textContent = (n ? n.textContent.trim() : '') + ' · ' + s.textContent.split('·')[0].trim(); }).observe(s, { childList: true, characterData: true, subtree: true });
         }
@@ -5616,42 +5647,57 @@ var AIDE = {
         'Créer ou paramétrer un modèle demande le droit de modifier le document.'
     ],
     etapes: {
-        'Accueil': { titre: 'tous vos documents', points: ['« Les documents » : tous vos documents. « ← Accueil », au-dessus de l\'aperçu, ramène ici.', '« Modifier » ouvre le paramétrage : l\'aperçu au centre, les étapes à droite.', '« Je n\'ai pas encore de données » : « Utiliser ce modèle » crée sa table, vide, et le document ; « Un document vierge » : une page blanche, une fiche ou un document Word, sur une de vos tables.', '« Mes données sont dans ce document » : une fiche par table, ou « Choisir une table moi-même » ; « Les droits » : inviter les personnes et poser les règles d\'accès.'] },
-        'Vos données': { titre: 'la liste dont chaque ligne donne un document.', points: [
-                'Les listes qui conviennent au type de document viennent en premier ; celles des autres widgets sont rangées à part.',
-                '« Quelle colonne pour chaque information » : vérifiez la colonne de chaque information, elle se change ici.',
-                'L\'aperçu montre le document avec une ligne de la liste.'
+        'Accueil': { titre: 'tous vos documents', points: [
+                '« Les documents » : tous vos documents. Le bouton « Accueil », au-dessus du document, ramène ici.',
+                '« Modifier » ouvre le paramétrage : le document au centre, les étapes à droite.',
+                '« Je n\'ai pas encore de données » : « Utiliser ce modèle » crée sa table, vide, et le document ; « Un document vierge » : une page blanche, une fiche ou un document Word, sur une de vos tables.',
+                '« Mes données sont dans ce document » : une fiche par table, ou « Choisir une table moi-même » ; « Les droits » : inviter les personnes et poser les règles d\'accès.'
             ] },
-        'La mise en page': { titre: 'le papier, l\'allure et les logos.', points: [
-                'Format, orientation et marges ; police, couleur et cadre ; logos du document.',
-                'L\'aperçu suit chaque changement.'
+        'Nom et description': { titre: 'comment le document s\'appelle.', points: [
+                '« Nom du document » : obligatoire, affiché sur l\'accueil et sur l\'onglet des utilisateurs.',
+                '« Description de ce document » : affichée sous le nom, dans la liste des documents.',
+                'Au centre, le document se modifie directement : cliquez dans la page pour écrire ; tapez « { » ou « # » pour insérer un champ.',
+                'Chaque réglage est enregistré dès que vous le changez. En bas du panneau, « Supprimer le document » : vos tables et leurs lignes restent.'
             ] },
-        'Le texte du document': { titre: 'écrivez sur la page, comme dans un traitement de texte.', points: [
-                'Cette étape s\'ouvre en pleine largeur ; « Retour au paramétrage », en haut, ramène au panneau.',
-                'Les colonnes de la liste sont des pastilles, remplacées par les valeurs de chaque ligne : tapez « { » ou « # », « Insérer une colonne de la liste » dans le bandeau, ou cliquez une colonne à gauche.',
-                'Un clic sur un élément de la page le choisit : ses réglages s\'ouvrent à gauche, et une barre au-dessus de lui le monte, le descend, le duplique ou le supprime.',
-                '« Insérer » ajoute un tableau, une image, un encadré, des colonnes… à l\'endroit du curseur.',
-                'Ctrl+B, Ctrl+I, Ctrl+U pour la mise en forme ; Ctrl+Z et Ctrl+Y pour annuler et rétablir ; Alt+F10 pour la barre d\'outils.',
-                '« Voir avec les données » montre le document tel qu\'il sera imprimé.',
-                '« Liste des éléments » montre le document élément par élément, avec l\'aperçu à droite.'
+        'Les données': { titre: 'la table dont chaque ligne donne un document.', points: [
+                '« Table » : la table utilisée ; pour un document tiré d\'un modèle, « Créer une nouvelle table de données (vide) » en ajoute une.',
+                'Si une information du modèle n\'a pas de colonne, choisissez celle qui la donne, ou « Aucune » si le document s\'en passe.',
+                '« Lignes désignées par » : la colonne qui nomme chaque ligne, dans le choix de la ligne et dans le nom des fichiers.'
             ] },
-        'Pour les utilisateurs': { titre: 'ce que les utilisateurs peuvent faire de leurs documents.', points: [
-                'Les lignes qui donnent un document, le nom des fichiers, la numérotation automatique et le marquage « imprimé ».'
+        'Les filtres': { titre: 'les lignes qui reçoivent un document.', points: [
+                'Sans filtre, chaque ligne de la table reçoit son document.',
+                '« Ajouter un filtre » : une colonne, un filtre et une valeur ; « et » ou « ou » entre les filtres.',
+                '« Ajouter un groupe de filtres » pour combiner plusieurs filtres. Le nombre de lignes retenues s\'affiche en dessous.'
             ] },
-        'Partager': { titre: 'donner accès à ce document à d\'autres personnes, sur une page à part.', points: [
-                '« Partager la page » : une nouvelle page apparaît dans le document, avec ce document seul, rempli avec les données.',
-                '« Retirer la page » : la page disparaît ; le document et ses réglages restent, vous pouvez le partager de nouveau.'
+        'La page': { titre: 'le papier, l\'allure et les logos.', points: [
+                '« Papier » : format, orientation et marges.',
+                '« Allure » : police et cadre.',
+                '« Bloc-marque et logos » : bloc-marque de l\'État, logos et leur taille.',
+                '« En-tête, signature et pied de page », ou « Pied de page » selon le document : ils se modifient ensuite en cliquant dessus dans la page.'
             ] },
-        'Les droits': { titre: 'inviter les personnes, leur donner un rôle, poser les règles d\'accès.', points: [
+        'La numérotation': { titre: 'une référence attribuée à chaque nouvelle ligne.', points: [
+                'Rien n\'est numéroté par défaut : « Ajouter une numérotation automatique ».',
+                '« Format », « Prochain numéro » et « Le compteur repart à 1 », puis « Créer la numérotation ».',
+                'La référence reste modifiable à la main. Insérez ensuite son champ dans le document.'
+            ] },
+        'L\'impression': { titre: 'le nom des fichiers et le marquage des lignes imprimées.', points: [
+                '« Nom des documents » : obligatoire, fait de texte et de colonnes ; un exemple s\'affiche en dessous.',
+                '« Proposer de marquer les lignes comme imprimées » : choisissez la colonne à cocher ou à dater. Le widget ne crée pas cette colonne à votre place.'
+            ] },
+        'Vérifier': { titre: 'les points à corriger avant de partager.', points: [
+                'Le document est préparé pour chaque ligne retenue par les filtres.',
+                'Les points à corriger s\'affichent : colonnes vides, filtres incomplets, nom des documents à composer.',
+                'Le nombre de pages par document est indiqué.'
+            ] },
+        'Les droits': { titre: 'ce que les utilisateurs peuvent faire, et qui entre dans le document.', points: [
+                'Le premier réglage dit ce que les utilisateurs peuvent faire du document : pour un courrier, « Lecture seule » ou « Modification autorisée ».',
                 '« Inviter les personnes » : bouton « Partager », « Gérer les utilisateurs », un courriel et un rôle par personne.',
                 '« Poser les règles d\'accès » : chaque modèle reproduit la page des Permissions avancées ; copiez chaque condition, réglez les lettres, puis cliquez sur « Enregistrer ».',
                 '« Imprimer la marche à suivre » : pour l\'avoir sous les yeux pendant le réglage.'
             ] },
-        'Général': { titre: 'le nom du document.', points: [
-                '« Nom du document » : affiché sur l\'onglet des utilisateurs et sur l\'accueil.',
-                'Au centre, l\'aperçu du document avec vos données, en lecture seule ; les flèches au-dessus changent de ligne.',
-                'Chaque étape s\'ouvre dans le panneau de droite ; chaque réglage est enregistré dès que vous le changez.',
-                'En bas du panneau, « Supprimer le document » : vos tables et leurs lignes restent dans le document.'
+        'Partager': { titre: 'donner accès à ce document à d\'autres personnes, sur une page à part.', points: [
+                '« Partager la page » : une nouvelle page apparaît dans le document, avec ce document seul, rempli avec les données.',
+                '« Retirer la page » : la page disparaît ; le document et ses réglages restent, vous pouvez le partager de nouveau.'
             ] }
     },
     questions: [
