@@ -24,6 +24,10 @@ body{font-family:"Marianne",arial,sans-serif;background:var(--background-default
 .w-bandeau__sep{width:1px;align-self:stretch;margin:.25rem 0;background:var(--border-default-grey);flex-shrink:0}
 .w-bandeau__titre{font-size:2rem;font-weight:600;color:var(--text-title-blue-france);white-space:nowrap;margin:0;line-height:1}
 .w-bandeau__aide-bloc {position:relative;flex-shrink:0;margin-left:auto}
+    .w-bandeau__fuseau { display: inline-flex; align-items: center; gap: .25rem; margin-right: .75rem; font-size: .75rem; line-height: 1.5; color: var(--text-mention-grey); white-space: nowrap; vertical-align: middle; }
+    .w-bandeau__fuseau-court { display: none; }
+    @media (max-width: 75em) { .w-bandeau__fuseau-nom { display: none; } .w-bandeau__fuseau-court { display: inline; } }
+    @media (max-width: 30em) { .w-bandeau__fuseau-pre { display: none; } }
     .w-bandeau__version {position:absolute;right:0;bottom:100%;margin-bottom:.125rem;font-size:.75rem;line-height:1;color:var(--text-mention-grey);font-weight:400;white-space:nowrap}
 .w-bandeau__homologue{margin-left:.5rem;white-space:nowrap}
 .w-bandeau__spacer{flex:1}
@@ -472,7 +476,7 @@ body .fr-tag{min-height:unset;height:auto;padding:.2rem .6rem;font-size:.75rem;c
   </div>
   <span class="w-bandeau__pastille" id="completion-pastille" role="img" hidden></span>
   <div class="w-sorties" id="sortiesPage" role="group" aria-label="Imprimer et exporter" hidden><button type="button" class="fr-btn fr-btn--secondary fr-btn--sm fr-icon-printer-line fr-btn--icon-only w-infobulle" id="btnImprimerPage" aria-label="Imprimer" data-infobulle="Imprimer"><span class="fr-sr-only">Imprimer</span></button><button type="button" class="fr-btn fr-btn--secondary fr-btn--sm fr-icon-file-pdf-line fr-btn--icon-only w-infobulle" id="btnPdfPage" aria-label="Enregistrer en PDF" data-infobulle="Enregistrer en PDF"><span class="fr-sr-only">Enregistrer en PDF</span></button></div>
-  <div class="w-bandeau__aide-bloc"><span class="w-bandeau__version" id="bandeauVersion" hidden></span><button type="button" class="fr-btn fr-btn--secondary fr-btn--sm fr-icon-book-2-line fr-btn--icon-left w-bandeau__aide" id="bandeauAide" aria-expanded="false" aria-controls="wPanneauAide">Guide<span class="w-bandeau__aide-suite">&nbsp;d'utilisation</span></button></div>
+  <div class="w-bandeau__aide-bloc"><span class="w-bandeau__version" id="bandeauVersion" hidden></span><span class="w-bandeau__fuseau" id="bandeauFuseau" hidden></span><button type="button" class="fr-btn fr-btn--secondary fr-btn--sm fr-icon-book-2-line fr-btn--icon-left w-bandeau__aide" id="bandeauAide" aria-expanded="false" aria-controls="wPanneauAide">Guide<span class="w-bandeau__aide-suite">&nbsp;d'utilisation</span></button></div>
 </div>
   <div class="w-erreur fr-alert fr-alert--error fr-alert--sm" id="wErreur" role="alert"><p id="wErreurMsg"></p><button type="button" class="fr-btn fr-btn--sm fr-btn--tertiary fr-mt-1v" id="wErreurFermer">Fermer</button></div>
 <div class="w-corps">
@@ -694,7 +698,7 @@ body .fr-tag{min-height:unset;height:auto;padding:.2rem .6rem;font-size:.75rem;c
 </div>
 <div class="w-toast" id="wToast" role="status" aria-live="polite" hidden><p class="w-toast__message" id="wToastMsg"></p><span class="w-toast__action" id="wToastAction"></span><button type="button" class="fr-btn fr-btn--tertiary-no-outline fr-btn--sm fr-btn--icon-only fr-icon-close-line w-infobulle" id="wToastFermer" aria-label="Fermer le message" data-infobulle="Fermer"><span class="fr-sr-only">Fermer le message</span></button></div>
 <script>'use strict';
-var VERSION_WIDGET = '1.7.12';
+var VERSION_WIDGET = '1.7.13';
 var HOMOLOGUE = false;
 var TAILLE_MAX_SVG = 200000;
 function filtrerAttributSvg(noeud, donnee) {
@@ -1159,7 +1163,26 @@ function ecrireDocument(actions) {
         logSecurite('AVERTISSEMENT', 'Écriture refusée : accès complet non accordé au widget (niveau : ' + _niveauAcces + ')');
         return Promise.reject(new Error('Accès complet non accordé au widget : not allowed'));
     }
-    return grist.docApi.applyUserActions(actions);
+    return grist.docApi.applyUserActions(actions).catch(function (e) {
+        if (estRefusGlobal(e))
+            passerEnConsultation();
+        throw e;
+    });
+}
+var _consultationSeule = false;
+function passerEnConsultation() {
+    if (_consultationSeule || _cfgPage)
+        return;
+    _consultationSeule = true;
+    logSecurite('INFO', 'Écriture refusée sans droit de modification : la documentation passe en consultation');
+    var contenu = document.getElementById('contenu');
+    if (contenu && !contenu.hidden)
+        basculerModeAdmin(false);
+    ['btn-mode-admin', 'btn-composer-accueil', 'bandeauRole'].forEach(function (id) {
+        var e = document.getElementById(id);
+        if (e)
+            e.hidden = true;
+    });
 }
 var CLE_AIDE = NOM_WIDGET.toLowerCase() + ':aide';
 var ONGLETS_AIDE = [{ cle: 'resume', libelle: 'À quoi ça sert' }, { cle: 'pas', libelle: 'Pas à pas' }, { cle: 'questions', libelle: 'Questions' }];
@@ -1425,6 +1448,55 @@ function formaterDateHeure(d) {
     if (isNaN(dt.getTime()))
         return String(d);
     return formaterDate(dt) + ' à ' + String(dt.getHours()).padStart(2, '0') + 'h' + String(dt.getMinutes()).padStart(2, '0');
+}
+var _fuseauAffiche = null;
+function fuseauAffiche() {
+    if (_fuseauAffiche) {
+        return _fuseauAffiche;
+    }
+    try {
+        var f = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (f) {
+            new Intl.DateTimeFormat('fr-FR', { timeZone: f });
+            _fuseauAffiche = f;
+        }
+    }
+    catch (e) {
+        logSecurite('INFO', 'Fuseau de l\'ordinateur illisible', e);
+    }
+    return _fuseauAffiche || '';
+}
+function nomFuseau(style) {
+    try {
+        var o = { timeZoneName: style };
+        if (fuseauAffiche()) {
+            o.timeZone = fuseauAffiche();
+        }
+        var p = new Intl.DateTimeFormat('fr-FR', o).formatToParts(new Date()).filter(function (x) { return x.type === 'timeZoneName'; })[0];
+        return p ? p.value : '';
+    }
+    catch (e) {
+        return '';
+    }
+}
+function libelleFuseau() {
+    var nom = nomFuseau('longGeneric') || fuseauAffiche(), decalage = nomFuseau('shortOffset');
+    return nom ? nom + (decalage ? ' (' + decalage + ')' : '') : decalage;
+}
+function afficherFuseau() {
+    var z = document.getElementById('bandeauFuseau');
+    if (!z) {
+        return;
+    }
+    var nom = nomFuseau('longGeneric') || fuseauAffiche(), decalage = nomFuseau('shortOffset');
+    vider(z);
+    if (!nom && !decalage) {
+        return;
+    }
+    z.appendChild(creer('span', { classe: 'fr-icon-time-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }));
+    z.appendChild(creer('span', { classe: 'fr-sr-only', texte: 'Dates et heures affichées à l\'heure de votre ordinateur : ' + nom + (decalage ? ', ' + decalage : '') + '.' }));
+    z.appendChild(creer('span', { classe: 'w-bandeau__fuseau-nom', texte: 'Heures affichées : ' + nom + (decalage ? ' (' + decalage + ')' : ''), attrs: { 'aria-hidden': 'true' } }));
+    z.appendChild(creer('span', { classe: 'w-bandeau__fuseau-court', attrs: { 'aria-hidden': 'true' } }, [creer('span', { classe: 'w-bandeau__fuseau-pre', texte: 'Heures : ' }), decalage || nom]));
 }
 function formaterJourISO(v) {
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v || ''));
@@ -1710,13 +1782,13 @@ function renderDroitsPage(o) {
 }
 async function afficherDroitsDoc() {
     await majPages();
-    var w = 'rec.WIDGET in ["' + NOM_WIDGET + '", "' + NOM_WIDGET_ANCIEN + '", "' + NOM_WIDGET_ANCIEN_SPEC + '"]';
+    var w = '(rec.WIDGET in ["' + NOM_WIDGET + '", "' + NOM_WIDGET_ANCIEN + '", "' + NOM_WIDGET_ANCIEN_SPEC + '", ""] or rec.WIDGET == None)';
     renderDroitsPage({ zone: document.getElementById('droitsZone'), table: LABEL_TABLE_CENTRALE, protegee: _pageProtegee, repliee: _protRepliee, cacher: reserverPage,
         titreTable: 'Protéger la documentation',
         texteTable: 'La deuxième ligne cache la ligne témoin : une personne qui ne peut pas la lire voit la page d\'accueil à la place de la documentation. Les deux suivantes protègent les contenus : la dernière interdit aussi de créer une ligne de la documentation ou d\'en fabriquer une en modifiant une autre ligne. Les descriptions des tables, des colonnes et des pages sont écrites dans la structure : c\'est la case de l\'étape 1 qui les protège. Laissez « Tous les autres » sans réglage : la table sert aussi aux autres widgets.',
         regles: [{ condition: 'user.Access != OWNER and ' + w + ' and rec.TYPE == "ACCES_ADMIN"', droits: { R: false, U: false, C: false, D: false } },
             { condition: 'user.Access != OWNER and ' + w, droits: { U: false, D: false } },
-            { condition: 'user.Access != OWNER and ' + w.replace('rec.', 'newRec.'), droits: { U: false, C: false } }],
+            { condition: 'user.Access != OWNER and ' + w.replace(/rec\./g, 'newRec.'), droits: { U: false, C: false } }],
         roles: [['Propriétaire', 'Les administrateurs de la documentation', 'Tout : rédiger, partager les pages, voir cette page, gérer les droits.'],
             ['Éditeur', 'Les personnes qui travaillent dans le document', 'Saisir leurs données ; consulter la page d\'accueil et les pages de lecteurs.'],
             ['Lecteur', 'Les personnes qui consultent', 'Consulter, sans rien modifier.']],
@@ -2197,7 +2269,7 @@ function majCfgPage() {
 function modeDepart() {
     if (_cfgPage)
         return;
-    basculerModeAdmin(!!_docTableRowMap['ACCES_ADMIN']);
+    basculerModeAdmin(!!_docTableRowMap['ACCES_ADMIN'] && !_consultationSeule);
     setTimeout(function () { cacherAuto().catch(function (e) { logSecurite('INFO', 'Masquage automatique non fait', e); }); }, 300);
     ['btn-mode-admin', 'btn-composer-accueil'].forEach(function (id) {
         var e = document.getElementById(id);
@@ -2326,7 +2398,7 @@ function refTableDoc(meta) {
 async function majPages() {
     var role = document.getElementById('bandeauRole');
     if (role) {
-        role.hidden = !!_cfgPage;
+        role.hidden = !!_cfgPage || _consultationSeule;
     }
     _pageProtegee = false;
     _nomsPages = {};
@@ -2711,7 +2783,7 @@ function rendreDetailSpec() {
     titre.appendChild(document.createTextNode(nom));
     z.appendChild(creer('div', { classe: 'dp-detail__tete' }, [titre,
         nom === NOM_PAGE_ACCUEIL ? null : bouton('Renommer', 'tertiaire', 'edit-line', function () { renommerPageSpec(titre); }, { petit: true, id: 'dpRenommerSpec' }),
-        bouton('Supprimer la page', 'tertiaire', 'delete-line', function () { return supprimerPageSpec(); }, { petit: true, id: 'dpSupprimerSpec' })
+        nom === NOM_PAGE_ACCUEIL ? null : bouton('Supprimer la page', 'tertiaire', 'delete-line', function () { return supprimerPageSpec(); }, { petit: true, id: 'dpSupprimerSpec' })
     ]));
     z.appendChild(creer('section', { classe: 'dp-cadre', id: 'dpPublication', attrs: { 'aria-labelledby': 'dpSecConsult' } }));
     var corps = creer('div', { classe: 'dp-detail__contenu' });
@@ -2954,6 +3026,9 @@ function basculerModeAdmin(afficher) {
     var ver = document.getElementById('bandeauVersion');
     if (ver)
         ver.hidden = !afficher;
+    var fz = document.getElementById('bandeauFuseau');
+    if (fz)
+        fz.hidden = !afficher || !fz.firstChild;
     majTitreBandeau();
     var btnCompo = document.getElementById('btn-composer-accueil');
     if (btnCompo)
@@ -4713,7 +4788,7 @@ function valDOM(id) { var el = document.getElementById(id); return el ? el.value
 function genererContenuDoc() {
     var nom = valDOM('proj-nom') || 'Documentation';
     var inclCode = document.getElementById('opt-code-formules').checked;
-    var h = '<h1>' + echapperHTML(nom) + '</h1><p class="meta">Généré le ' + formaterDateHeure(new Date()) + '</p>';
+    var h = '<h1>' + echapperHTML(nom) + '</h1><p class="meta">Généré le ' + formaterDateHeure(new Date()) + (libelleFuseau() ? '. Heures affichées : ' + echapperHTML(libelleFuseau()) : '') + '</p>';
     h += '<h2>1. Fiche du projet</h2><table>';
     [['Nom', valDOM('proj-nom')], ['Statut', valDOM('proj-statut')], ['Commanditaire', valDOM('proj-commanditaire')], ['Chef de projet', valDOM('proj-chef')], ['Référent métier', valDOM('proj-referent')], ['Développeur(s)', valDOM('proj-dev')], ['Date MEP', formaterJourISO(valDOM('proj-date-mep'))], ['Volumétrie', valDOM('proj-volumetrie')]].forEach(function (c) { h += '<tr><th>' + echapperHTML(c[0]) + '</th><td>' + (c[1] ? echapperHTML(c[1]) : '<span class="warn">Non renseigné</span>') + '</td></tr>'; });
     h += '</table>';
@@ -4933,7 +5008,7 @@ function genererContenuDoc() {
         } h += '</tr>'; });
         h += '</table>';
     });
-    h += '<div class="footer">Document généré par WuitDocumentation - ' + formaterDateHeure(new Date()) + '</div>';
+    h += '<div class="footer">Document généré par WuitDocumentation - ' + formaterDateHeure(new Date()) + (nomFuseau('shortOffset') ? ' (' + echapperHTML(nomFuseau('shortOffset')) + ')' : '') + '</div>';
     return h;
 }
 function rendreApercu() {
@@ -6401,6 +6476,8 @@ function renommerPageSpec(titre) {
     input.addEventListener('blur', function () { setTimeout(valider, 200); });
 }
 async function supprimerPageSpec() {
+    if (_pageSpecActive === NOM_PAGE_ACCUEIL)
+        return;
     var blocs = getBlocsPage(_pageSpecActive);
     var suite = blocs.length === 0 ? '' : (blocs.length === 1 ? ' et son bloc' : ' et ses ' + blocs.length + ' blocs');
     var nbPub = pagesConsultationDe(_pageSpecActive).length;
@@ -9392,6 +9469,7 @@ async function initialiser() {
         await chargerDonneesBiblio();
         await detecterOuCreerTablePagesSpec();
         await chargerBlocsSpec();
+        afficherFuseau();
         try {
             await assurerPageSpeciale(NOM_PAGE_ACCUEIL);
         }
