@@ -692,7 +692,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '3.6.14';
+var VERSION_WIDGET = '3.6.15';
 var HOMOLOGUE = false;
 /* Couleurs des choix définies dans Grist (fond, texte, gras, italique, souligné, barré) */
 function couleurChoixSure(v) {
@@ -1125,10 +1125,30 @@ function filtrerAttributSvg(noeud, donnee) {
     }
     else {
         garder = !/@import|expression|image-set/i.test(v) && (nom === 'style' || !/^(\/\/|[a-z][a-z0-9+.-]*:)/i.test(v));
-        var re = /([a-z_-][\w-]*)?\s*\((?=\s*['"]?\s*(.?))/gi, f;
-        while (garder && (f = re.exec(v)) !== null) {
-            var fn = String(f[1] || '').toLowerCase();
-            garder = fn === 'url' ? f[2] === '#' : /^(|rgba?|hsla?|calc|matrix|translate[xy]?|scale[xy]?|rotate|skew[xy])$/.test(fn);
+        var i = -1, j, k, fn;
+        while (garder && (i = v.indexOf('(', i + 1)) !== -1) {
+            j = i;
+            while (j > 0 && /\s/.test(v.charAt(j - 1))) {
+                j--;
+            }
+            k = j;
+            while (k > 0 && /[\w-]/.test(v.charAt(k - 1))) {
+                k--;
+            }
+            fn = v.slice(k, j).replace(/^\d+/, '').toLowerCase();
+            if (fn === 'url') {
+                k = i + 1;
+                while (/[ \t\n\r\f]/.test(v.charAt(k))) {
+                    k++;
+                }
+                if (/["']/.test(v.charAt(k))) {
+                    k++;
+                }
+                garder = v.charAt(k) === '#';
+            }
+            else {
+                garder = /^(|rgba?|hsla?|calc|matrix|translate[xy]?|scale[xy]?|rotate|skew[xy])$/.test(fn);
+            }
         }
     }
     if (!garder) {
@@ -1144,12 +1164,15 @@ function purifierHTML(contenu, usage) {
         return null;
     }
     DOMPurify.addHook('uponSanitizeAttribute', filtrerAttributSvg);
-    var sortie = DOMPurify.sanitize(String(contenu), {
-        USE_PROFILES: { svg: true },
-        FORBID_TAGS: ['style', 'foreignObject', 'image', 'use', 'a', 'animate', 'animateTransform', 'animateMotion', 'set']
-    });
-    DOMPurify.removeHook('uponSanitizeAttribute', filtrerAttributSvg);
-    return sortie;
+    try {
+        return DOMPurify.sanitize(String(contenu), {
+            USE_PROFILES: { svg: true },
+            FORBID_TAGS: ['style', 'foreignObject', 'image', 'use', 'a', 'animate', 'animateTransform', 'animateMotion', 'set']
+        });
+    }
+    finally {
+        DOMPurify.removeHook('uponSanitizeAttribute', filtrerAttributSvg);
+    }
 }
 function injecterSvgSecurise(container, svgTexte) {
     container.textContent = '';

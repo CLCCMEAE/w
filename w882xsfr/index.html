@@ -883,7 +883,7 @@ function brancherSocle() {
 }
 </script>
 <script>'use strict';
-var VERSION_WIDGET = '1.1.9';
+var VERSION_WIDGET = '1.1.10';
 function plierRecherche(t) { return String(t === null || t === undefined ? '' : t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\u0153/g, 'oe').replace(/\u00e6/g, 'ae').replace(/\u00df/g, 'ss').replace(/\u03c2/g, '\u03c3').replace(/[\u2018\u2019\u02bc`]/g, "'").replace(/[\u00a0\u202f]/g, ' '); }
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
@@ -1127,10 +1127,30 @@ function filtrerAttributSvg(noeud, donnee) {
     }
     else {
         garder = !/@import|expression|image-set/i.test(v) && (nom === 'style' || !/^(\/\/|[a-z][a-z0-9+.-]*:)/i.test(v));
-        var re = /([a-z_-][\w-]*)?\s*\((?=\s*['"]?\s*(.?))/gi, f;
-        while (garder && (f = re.exec(v)) !== null) {
-            var fn = String(f[1] || '').toLowerCase();
-            garder = fn === 'url' ? f[2] === '#' : /^(|rgba?|hsla?|calc|matrix|translate[xy]?|scale[xy]?|rotate|skew[xy])$/.test(fn);
+        var i = -1, j, k, fn;
+        while (garder && (i = v.indexOf('(', i + 1)) !== -1) {
+            j = i;
+            while (j > 0 && /\s/.test(v.charAt(j - 1))) {
+                j--;
+            }
+            k = j;
+            while (k > 0 && /[\w-]/.test(v.charAt(k - 1))) {
+                k--;
+            }
+            fn = v.slice(k, j).replace(/^\d+/, '').toLowerCase();
+            if (fn === 'url') {
+                k = i + 1;
+                while (/[ \t\n\r\f]/.test(v.charAt(k))) {
+                    k++;
+                }
+                if (/["']/.test(v.charAt(k))) {
+                    k++;
+                }
+                garder = v.charAt(k) === '#';
+            }
+            else {
+                garder = /^(|rgba?|hsla?|calc|matrix|translate[xy]?|scale[xy]?|rotate|skew[xy])$/.test(fn);
+            }
         }
     }
     if (!garder) {
@@ -1146,12 +1166,15 @@ function purifierHTML(contenu, usage) {
         return null;
     }
     DOMPurify.addHook('uponSanitizeAttribute', filtrerAttributSvg);
-    var sortie = DOMPurify.sanitize(String(contenu), {
-        USE_PROFILES: { svg: true },
-        FORBID_TAGS: ['style', 'foreignObject', 'image', 'use', 'a', 'animate', 'animateTransform', 'animateMotion', 'set']
-    });
-    DOMPurify.removeHook('uponSanitizeAttribute', filtrerAttributSvg);
-    return sortie;
+    try {
+        return DOMPurify.sanitize(String(contenu), {
+            USE_PROFILES: { svg: true },
+            FORBID_TAGS: ['style', 'foreignObject', 'image', 'use', 'a', 'animate', 'animateTransform', 'animateMotion', 'set']
+        });
+    }
+    finally {
+        DOMPurify.removeHook('uponSanitizeAttribute', filtrerAttributSvg);
+    }
 }
 function injecterSvgSecurise(container, svgTexte) {
     container.textContent = '';
