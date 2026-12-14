@@ -36,6 +36,10 @@
     .w-bandeau__sep{width:1px;align-self:stretch;margin:.25rem 0;background:var(--border-default-grey);flex-shrink:0; color: var(--text-default-grey); }
     .w-bandeau__titre{font-size:2rem;font-weight:600;color:var(--text-title-blue-france);white-space:nowrap;margin:0;line-height:1}
     .w-bandeau__aide-bloc {position:relative;flex-shrink:0;margin-left:auto}
+    .w-bandeau__fuseau { display: inline-flex; align-items: center; gap: .25rem; margin-right: .75rem; font-size: .75rem; line-height: 1.5; color: var(--text-mention-grey); white-space: nowrap; vertical-align: middle; }
+    .w-bandeau__fuseau-court { display: none; }
+    @media (max-width: 75em) { .w-bandeau__fuseau-nom { display: none; } .w-bandeau__fuseau-court { display: inline; } }
+    @media (max-width: 30em) { .w-bandeau__fuseau-pre { display: none; } }
     .w-bandeau__version {position:absolute;right:0;bottom:100%;margin-bottom:.125rem;font-size:.75rem;line-height:1;color:var(--text-mention-grey);font-weight:400;white-space:nowrap}
     .w-bandeau__homologue{margin-left:.5rem;white-space:nowrap}
     .w-bandeau__homologue[hidden]{display:none}
@@ -842,7 +846,7 @@
       <div class="w-bandeau__sep"></div>
       <h1 class="w-bandeau__titre" id="bandeauTitre">📆 WuitCalendrier</h1><span class="fr-badge fr-badge--sm fr-badge--no-icon w-bandeau__role" id="bandeauRole" hidden></span><span class="fr-badge fr-badge--success fr-badge--sm w-bandeau__homologue" id="bandeauHomologue" hidden><span class="fr-sr-only">Version homologuée</span></span>
     </div>
-    <div class="w-bandeau__aide-bloc"><span class="w-bandeau__version" id="bandeauVersion"></span><button type="button" class="fr-btn fr-btn--secondary fr-btn--sm fr-icon-book-2-line fr-btn--icon-left w-bandeau__aide" id="bandeauAide" aria-expanded="false" aria-controls="wPanneauAide">Guide<span class="w-bandeau__aide-suite">&nbsp;d'utilisation</span></button></div>
+    <div class="w-bandeau__aide-bloc"><span class="w-bandeau__version" id="bandeauVersion"></span><span class="w-bandeau__fuseau" id="bandeauFuseau" hidden></span><button type="button" class="fr-btn fr-btn--secondary fr-btn--sm fr-icon-book-2-line fr-btn--icon-left w-bandeau__aide" id="bandeauAide" aria-expanded="false" aria-controls="wPanneauAide">Guide<span class="w-bandeau__aide-suite">&nbsp;d'utilisation</span></button></div>
   </div>
   <div class="w-toast fr-alert fr-alert--sm fr-alert--info" id="wToast" role="status" aria-live="polite" hidden><p class="w-toast__message" id="wToastMsg"></p><span class="w-toast__action" id="wToastAction"></span><button type="button" class="fr-btn fr-btn--tertiary-no-outline fr-btn--sm fr-btn--icon-only fr-icon-close-line w-infobulle" id="wToastFermer" aria-label="Fermer le message" data-infobulle="Fermer"><span class="fr-sr-only">Fermer le message</span></button></div>
   <p class="fr-sr-only" id="annonce" role="status" aria-live="polite"></p>
@@ -851,7 +855,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.1.16';
+var VERSION_WIDGET = '1.1.17';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -2848,9 +2852,68 @@ function saisieVersDate(texte) {
     return Date.UTC(a, mo - 1, j) / 1000;
 }
 var _fmtParties = {}, _fuseauxSurs = {};
-function fuseauDe(col) {
+var _fuseauAffiche = null;
+function fuseauAffiche() {
+    if (_fuseauAffiche) {
+        return _fuseauAffiche;
+    }
+    try {
+        var f = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (f) {
+            new Intl.DateTimeFormat('fr-FR', { timeZone: f });
+            _fuseauAffiche = f;
+            return f;
+        }
+    }
+    catch (e) {
+        logSecurite('INFO', 'Fuseau de l\'ordinateur illisible : fuseau du document', e);
+    }
+    return fuseauDoc();
+}
+function nomFuseau(style) {
+    try {
+        var p = new Intl.DateTimeFormat('fr-FR', { timeZone: fuseauAffiche(), timeZoneName: style }).formatToParts(new Date()).filter(function (x) { return x.type === 'timeZoneName'; })[0];
+        return p ? p.value : '';
+    }
+    catch (e) {
+        return '';
+    }
+}
+function afficherFuseau() {
+    var z = document.getElementById('bandeauFuseau');
+    if (!z) {
+        return;
+    }
+    var nom = nomFuseau('longGeneric') || fuseauAffiche(), decalage = nomFuseau('shortOffset');
+    vider(z);
+    z.appendChild(creer('span', { classe: 'fr-icon-time-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }));
+    z.appendChild(creer('span', { classe: 'fr-sr-only', texte: 'Dates et heures affichées à l\'heure de votre ordinateur : ' + nom + (decalage ? ', ' + decalage : '') + '.' }));
+    z.appendChild(creer('span', { classe: 'w-bandeau__fuseau-nom', texte: 'Heures affichées : ' + nom + (decalage ? ' (' + decalage + ')' : ''), attrs: { 'aria-hidden': 'true' } }));
+    z.appendChild(creer('span', { classe: 'w-bandeau__fuseau-court', attrs: { 'aria-hidden': 'true' } }, [creer('span', { classe: 'w-bandeau__fuseau-pre', texte: 'Heures : ' }), decalage || nom]));
+    z.hidden = false;
+}
+var _heureTable = false;
+function fuseauColonne(col) {
     var t = col && col.type ? String(col.type) : '';
     var f = t.indexOf('DateTime:') === 0 ? t.slice(9) : '';
+    if (!f || _fuseauxSurs[f]) {
+        return f || fuseauDoc();
+    }
+    try {
+        new Intl.DateTimeFormat('fr-FR', { timeZone: f });
+        _fuseauxSurs[f] = true;
+        return f;
+    }
+    catch (e) {
+        return fuseauDoc();
+    }
+}
+function fuseauDe(col) {
+    if (_heureTable) {
+        return fuseauColonne(col);
+    }
+    var t = col && col.type ? String(col.type) : '';
+    var f = t.indexOf('DateTime') === 0 ? fuseauAffiche() : '';
     if (_fuseauxSurs[f || fuseauDoc()]) {
         return f || fuseauDoc();
     }
@@ -4821,7 +4884,7 @@ function memoriserPlan(cle) {
 }
 function etatVueDefaut(cfg) {
     var vueDef = cfg && VUES_CALENDRIER.some(function (x) { return x.id === cfg.defaultZoom; }) ? cfg.defaultZoom : 'mois';
-    return { mode: vueDef, date: aujourdhuiMur(cfg && cfg.table ? fuseauPlan(cfg) : fuseauDoc()), ouvres: !!(cfg && cfg.workingDays),
+    return { mode: vueDef, date: aujourdhuiMur(fuseauAffiche()), ouvres: !!(cfg && cfg.workingDays),
         filtres: { recherche: '', couloir: '', masques: [], periode: '', du: '', au: '' },
         tri: { col: 'debut', sens: 'asc' } };
 }
@@ -5278,9 +5341,23 @@ function valeurDeMur(w, col) {
     }
     return Math.floor(w / JOUR) * JOUR;
 }
+function murJournee(v, col) {
+    var s = dateValide(v);
+    if (s === null || !estDateTime(col)) {
+        return murDe(v, col);
+    }
+    return s + decalageTz(s, fuseauColonne(col));
+}
+function valeurJournee(w, col) {
+    if (!estDateTime(col)) {
+        return valeurDeMur(w, col);
+    }
+    var d = new Date(w * 1000);
+    return epochDansFuseau(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), fuseauColonne(col));
+}
+function estPlageJournees(s, e) { return s !== null && e !== null && s % JOUR === 0 && e % JOUR === 0 && e > s; }
 function fuseauPlan(cfg) {
-    var c = cfg ? infoColonne(cfg.table, cfg.colStart) : null;
-    return estDateTime(c) ? fuseauDe(c) : fuseauDoc();
+    return fuseauAffiche();
 }
 function planDateHeure(cfg) { return estDateTime(infoColonne(cfg.table, cfg.colStart)); }
 function maintenantMur(tz) { var n = Date.now() / 1000; return n + decalageTz(n, tz); }
@@ -5437,6 +5514,15 @@ function construireItems() {
                 e = s + du * JOUR;
             }
         }
+        if (dt && s !== null) {
+            var sJ = murJournee(valeurLigne(i, c.colStart), colS);
+            var eJ = e === null ? null : (colE ? murJournee(valeurLigne(i, c.colEnd), colE) + (estDateTime(colE) ? 0 : JOUR) : sJ + (e - s));
+            if (eJ !== null ? estPlageJournees(sJ, eJ) : (sJ % JOUR === 0 && (c.dateMode === 'milestone' || e === null))) {
+                s = sJ;
+                e = eJ;
+                it.entier = true;
+            }
+        }
         if (s === null && e !== null) {
             s = e - (colE && !estDateTime(colE) ? JOUR : 0);
             it.jalon = true;
@@ -5483,15 +5569,17 @@ function construireItems() {
             if (it.s === null || it.jalon) {
                 return;
             }
+            it.rs = dt ? (it.entier ? valeurJournee(it.s, colS) : valeurDeMur(it.s, colS)) : it.s;
+            it.re = dt ? (it.entier ? valeurJournee(it.e, colS) : valeurDeMur(it.e, colS)) : it.e;
             it.couloirs.forEach(function (k) { if (k !== CLE_SANS) {
                 (parCouloir[k] = parCouloir[k] || []).push(it);
             } });
         });
         Object.keys(parCouloir).forEach(function (k) {
-            var l = parCouloir[k].sort(function (a, b) { return a.s - b.s; });
+            var l = parCouloir[k].sort(function (a, b) { return a.rs - b.rs; });
             var actifs = [];
             l.forEach(function (it) {
-                actifs = actifs.filter(function (x) { return x.e > it.s; });
+                actifs = actifs.filter(function (x) { return x.re > it.rs; });
                 actifs.forEach(function (x) {
                     if (x.chevauche.indexOf(it.id) === -1) {
                         x.chevauche.push(it.id);
@@ -7223,10 +7311,11 @@ async function planifierItem(it, ns, ne) {
         return;
     }
     var maj = {};
-    maj[c.colStart] = valeurDeMur(ns, colS);
+    var vers = estDateTime(colS) && estPlageJournees(ns, ne) ? valeurJournee : valeurDeMur;
+    maj[c.colStart] = vers(ns, colS);
     var colE = c.dateMode === 'range' && c.colEnd ? infoColonne(c.table, c.colEnd) : null;
     if (colE && estModifiable(colE, genreDe(colE, null))) {
-        maj[c.colEnd] = valeurDeMur(estDateTime(colE) ? ne : ne - JOUR, colE);
+        maj[c.colEnd] = vers(estDateTime(colE) ? ne : ne - JOUR, colE);
     }
     var colD = c.dateMode === 'duration' && c.colDuration ? infoColonne(c.table, c.colDuration) : null;
     if (colD && estModifiable(colD, genreDe(colD, null)) && valeurCellule(valeurLigne(it.i, c.colDuration)) === null) {
@@ -7447,8 +7536,8 @@ async function repeterItem(it, freq, jusquA) {
         cols.forEach(function (col) {
             var v = valeurCellule(valeurLigne(it.i, col.colId));
             if (datesCols.indexOf(col.colId) !== -1 && typeof v === 'number') {
-                var m = murDe(v, col);
-                v = m === null ? v : valeurDeMur(m + delta, col);
+                var m = it.entier ? murJournee(v, col) : murDe(v, col);
+                v = m === null ? v : (it.entier ? valeurJournee(m + delta, col) : valeurDeMur(m + delta, col));
             }
             if (col.colId === c.colSerie) {
                 v = serie;
@@ -8783,7 +8872,7 @@ function majPrincipal() {
     var res = resumePlan(visibles);
     var p = document.getElementById('pImpression');
     if (p) {
-        p.textContent = (c.name || 'Calendrier') + ' · ' + pluriel(visibles.length, 'événement') + (res.s !== null ? ' · ' + textePeriode(res.s, res.e) : '') + ' · Imprimé le ' + texteMur(aujourdhuiMur(fuseauDoc()), false);
+        p.textContent = (c.name || 'Calendrier') + ' · ' + pluriel(visibles.length, 'événement') + (res.s !== null ? ' · ' + textePeriode(res.s, res.e) : '') + ' · Imprimé le ' + texteMur(aujourdhuiMur(fuseauAffiche()), false);
     }
     majCompteurs([pluriel(visibles.length, 'événement')]);
     dessinerLegende();
@@ -9024,8 +9113,23 @@ function isoMur(w, avecHeure) {
     return avecHeure ? t + ' ' + deux(d.getUTCHours()) + ':' + deux(d.getUTCMinutes()) : t;
 }
 function exporterCSV() {
+    var ids = {};
+    itemsVisibles().forEach(function (it) { ids[it.id] = true; });
+    var garde = { items: etat.items, parId: etat.parId, itemsSup: etat.itemsSup };
+    _heureTable = true;
+    try {
+        construireItems();
+        return exporterCSVTable(etat.items.filter(function (it) { return ids[it.id]; }));
+    }
+    finally {
+        _heureTable = false;
+        etat.items = garde.items;
+        etat.parId = garde.parId;
+        etat.itemsSup = garde.itemsSup;
+    }
+}
+function exporterCSVTable(items) {
     var c = etat.config;
-    var items = itemsVisibles();
     var dt = planDateHeure(c);
     var sep = separateurDecimal() === ',' ? ';' : ',';
     var entetes = [libelleCol(c.colTitle)];
@@ -9188,7 +9292,9 @@ function editeurColonne(colId, v, idx, nouveau, libelleForce) {
             } };
     }
     if (g === 'dateheure') {
-        var fuseau = fuseauDe(col);
+        var itJ = !nouveau && etat.itemOuvert !== null && etat.itemOuvert !== undefined && etat.parId ? etat.parId[etat.itemOuvert] : null;
+        var journee = !!(itJ && itJ.entier && (colId === c.colStart || colId === c.colEnd));
+        var fuseau = journee ? fuseauColonne(col) : fuseauDe(col);
         var p0 = (!invalide && dateValide(v) !== null) ? partiesDansFuseau(v, fuseau) : null;
         var dd = saisie(id, p0 ? p0.a + '-' + deux(p0.m) + '-' + deux(p0.j) : '', { type: 'date' });
         var hh = saisie(id + '_h', p0 ? deux(p0.h) + ':' + deux(p0.mi) : '', { type: 'time' });
@@ -9198,7 +9304,7 @@ function editeurColonne(colId, v, idx, nouveau, libelleForce) {
             creer('div', { classe: 'w-outils fr-mb-0' }, [
                 creer('div', { classe: 'w-outils__champ' }, [creer('label', { classe: 'fr-label', attrs: { 'for': id }, texte: 'Date' }), dd]),
                 creer('div', { classe: 'w-outils__champ' }, [creer('label', { classe: 'fr-label', attrs: { 'for': id + '_h' } }, ['Heure',
-                        creer('span', { classe: 'fr-hint-text', texte: 'Heure de ' + fuseau.replace(/_/g, ' ') })]), hh])
+                        creer('span', { classe: 'fr-hint-text', texte: journee ? 'À l\'heure du document' : 'À l\'heure de votre ordinateur' })]), hh])
             ])]);
         if (avert) {
             fs.insertBefore(avert, fs.children[1]);
@@ -9766,7 +9872,6 @@ function editeurQuandCompact(it, editeurs) {
     }
     var icone = function (n) { return creer('span', { classe: 'fr-icon-' + n + ' fr-icon--sm c-quand__icone', attrs: { 'aria-hidden': 'true' } }); };
     var lab = function (pour, t) { return creer('label', { classe: 'fr-sr-only', attrs: { 'for': pour }, texte: t }); };
-    var tz = fuseauDe(colS);
     var enfants = [
         creer('div', { classe: 'c-quand__ligne' }, [icone('calendar-line'), lab('fdDate', 'Date'), date]),
         creer('div', { classe: 'c-quand__ligne' }, [icone('time-line'), lab('fdHDeb', 'Heure de début'), hDeb, creer('span', { texte: '→', attrs: { 'aria-hidden': 'true' } })]
@@ -9775,9 +9880,6 @@ function editeurQuandCompact(it, editeurs) {
     var notes = [];
     if (!finMod) {
         notes.push('Fin calculée par la table (' + colE.label + ')');
-    }
-    if (tz !== fuseauDoc()) {
-        notes.push('Heures de ' + tz.replace(/_/g, ' '));
     }
     if (notes.length) {
         enfants.push(creer('p', { classe: 'w-mention c-quand__note', texte: notes.join(' · ') }));
@@ -10182,18 +10284,21 @@ function majDates(it, ns, ne) {
             return maj;
         }
         if (brutS !== null) {
-            maj[c.colStart] = valeurDeMur(murDe(brutS, colS) + delta, colS);
+            maj[c.colStart] = it.entier ? (delta % JOUR === 0 ? valeurJournee(it.s + delta, colS) : valeurDeMur(ns, colS)) : valeurDeMur(murDe(brutS, colS) + delta, colS);
         }
         if (brutE !== null) {
             maj[c.colEnd] = valeurDeMur(murDe(brutE, colE) + delta, colE);
         }
         return maj;
     }
-    if (ns !== it.s) {
-        maj[c.colStart] = valeurDeMur(ns, colS);
+    var plein = estDateTime(colS) && estPlageJournees(ns, ne);
+    var vers = plein ? valeurJournee : valeurDeMur;
+    var bascule = estDateTime(colS) && !!it.entier !== plein;
+    if (ns !== it.s || bascule) {
+        maj[c.colStart] = vers(ns, colS);
     }
-    if (colE && ne !== it.e) {
-        maj[c.colEnd] = valeurDeMur(estDateTime(colE) ? ne : ne - JOUR, colE);
+    if (colE && (ne !== it.e || bascule)) {
+        maj[c.colEnd] = vers(estDateTime(colE) ? ne : ne - JOUR, colE);
     }
     if (c.dateMode === 'duration' && (ne - ns) !== (it.e - it.s)) {
         var colD = infoColonne(t, c.colDuration);
@@ -10553,7 +10658,7 @@ function miniModele(m) {
     var iC = m.config.colColor ? t.colonnes.indexOf(m.config.colColor) : (m.config.colLane ? t.colonnes.indexOf(m.config.colLane) : -1);
     var colC = iC >= 0 ? t.cols.filter(function (c) { return c.id === t.colonnes[iC]; })[0] : null;
     var jourEx = function (v) { return Array.isArray(v) ? v[0] : v; };
-    var auj = aujourdhuiMur(fuseauDoc());
+    var auj = aujourdhuiMur(fuseauAffiche());
     var evs = [];
     var ajouter = function (r, debut, fin) {
         if (typeof debut !== 'number') {
@@ -10633,7 +10738,7 @@ function miniCalendrier(evs) {
     }
     var parMois = {};
     evs.forEach(function (x) { var p = partiesJour(x.j); var k = p.a * 12 + p.m; parMois[k] = (parMois[k] || 0) + 1; });
-    var auj = aujourdhuiMur(fuseauDoc());
+    var auj = aujourdhuiMur(fuseauAffiche());
     var pa = partiesJour(auj);
     var meilleur = Object.keys(parMois).sort(function (a, b) { return parMois[b] - parMois[a] || Math.abs(a - (pa.a * 12 + pa.m)) - Math.abs(b - (pa.a * 12 + pa.m)); })[0];
     var an = Math.floor(meilleur / 12), mo = meilleur % 12;
@@ -11190,7 +11295,7 @@ function etapeDates() {
     var colS = infoColonne(t, c.colStart);
     var notes = [];
     if (colS && estDateTime(colS)) {
-        notes.push('Les dates et heures sont montrées dans le fuseau horaire de la colonne : ' + fuseauDe(colS).replace(/_/g, ' ') + '.');
+        notes.push('Les heures sont montrées à l\'heure de l\'ordinateur de chaque personne ; le fuseau est rappelé en haut de la page.');
     }
     var colE = c.dateMode === 'range' ? infoColonne(t, c.colEnd) : null;
     if (colS && colE && estDateTime(colS) !== estDateTime(colE)) {
@@ -12063,6 +12168,7 @@ document.getElementById('wVisionneuseTelecharger').addEventListener('click', fun
 document.getElementById('wConfirmOui').addEventListener('click', function () { terminerConfirmation(true); });
 document.getElementById('wConfirmNon').addEventListener('click', function () { terminerConfirmation(false); });
 brancherAide();
+afficherFuseau();
 document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && etat.vue === 'plan' && !etat.modaleOuverte) {
     relayer(rafraichirMaintenant(true), 'Relecture au retour sur la page');
 } });
