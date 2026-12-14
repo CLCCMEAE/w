@@ -905,7 +905,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.17';
+var VERSION_WIDGET = '1.2.18';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -2919,6 +2919,12 @@ async function lireCartes() {
             logSecurite('AVERTISSEMENT', 'Configuration illisible : ' + cle, e);
         }
     }
+    if (!temE && !temP && etat.niveauAcces === 'full' && etat.lecteur === false && !etat.ecritureRefusee && !etat.temoinsTentes) {
+        etat.temoinsTentes = true;
+        await reparerSchemaBiblio();
+        await assurerTemoins();
+        return lireCartes();
+    }
     l.sort(function (a, b) { return a.ligne - b.ligne; });
     etat.cartes = l;
     var copie = etat.badge ? etat.copies[etat.badge] : null;
@@ -2930,6 +2936,9 @@ async function lireCartes() {
     if (temE || temP) {
         etat.peutModifier = temE;
         etat.peutParametrer = temP;
+    }
+    else {
+        etat.peutParametrer = false;
     }
     if (etat.consultation) {
         etat.peutParametrer = false;
@@ -8189,7 +8198,7 @@ function rendreFicheEdition(z) {
         }
         corps.appendChild(creer('section', { classe: 'w-position', attrs: { 'aria-labelledby': 'ePosTitre' } }, [
             creer('h3', { classe: 'w-position__titre', id: 'ePosTitre', texte: 'Position sur la carte' }),
-            creer('p', { classe: 'w-mention', texte: (c.colAdresse ? 'Si vous laissez la latitude et la longitude vides, la position est cherchée d\'après l\'adresse à l\'enregistrement. Vous pouvez aussi rechercher l\'adresse et choisir le bon résultat, ' : 'Vous pouvez ') + 'cliquer sur la carte, ou saisir les coordonnées en degrés décimaux. Le repère peut aussi être déplacé en le faisant glisser.' }),
+            creer('p', { classe: 'w-mention', texte: (c.colAdresse ? 'Si vous laissez la latitude et la longitude vides, la position est cherchée d\'après l\'adresse à l\'enregistrement : l\'adresse est alors envoyée au service de géocodage de la Géoplateforme IGN ou d\'OpenStreetMap. Vous pouvez aussi rechercher l\'adresse et choisir le bon résultat, ' : 'Vous pouvez ') + 'cliquer sur la carte, ou saisir les coordonnées en degrés décimaux. Le repère peut aussi être déplacé en le faisant glisser.' }),
             actions, resultats,
             creer('div', { classe: 'w-position__coords' }, [groupeChamp('Latitude', lat, 'Entre -90 et 90'), groupeChamp('Longitude', lon, 'Entre -180 et 180')])
         ]));
@@ -9542,7 +9551,7 @@ function majBandeauRole() {
     if (!b) {
         return;
     }
-    var role = etat.consultation ? '' : 'Admin';
+    var role = pageAdminCa() && etat.niveauAcces === 'full' && etat.lecteur === false ? 'Admin' : '';
     b.textContent = role;
     b.hidden = !role;
 
