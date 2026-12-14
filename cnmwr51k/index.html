@@ -30,6 +30,10 @@
     .w-bandeau__sep {width:1px;align-self:stretch;margin:.25rem 0;background:var(--border-default-grey);flex-shrink:0; color: var(--text-default-grey); }
     .w-bandeau__titre {font-size:2rem;font-weight:600;color:var(--text-title-blue-france);white-space:nowrap;margin:0;line-height:1}
     .w-bandeau__aide-bloc {position:relative;flex-shrink:0;margin-left:auto}
+    .w-bandeau__fuseau { display: inline-flex; align-items: center; gap: .25rem; margin-right: .75rem; font-size: .75rem; line-height: 1.5; color: var(--text-mention-grey); white-space: nowrap; vertical-align: middle; }
+    .w-bandeau__fuseau-court { display: none; }
+    @media (max-width: 75em) { .w-bandeau__fuseau-nom { display: none; } .w-bandeau__fuseau-court { display: inline; } }
+    @media (max-width: 30em) { .w-bandeau__fuseau-pre { display: none; } }
     .w-bandeau__version {position:absolute;right:0;bottom:100%;margin-bottom:.125rem;font-size:.75rem;line-height:1;color:var(--text-mention-grey);font-weight:400;white-space:nowrap}
     .w-bandeau__homologue {margin-left:.5rem;white-space:nowrap}
     .w-bandeau__homologue[hidden] {display:none}
@@ -501,7 +505,7 @@
       <div class="w-bandeau__sep"></div>
       <h1 class="w-bandeau__titre" id="bandeauTitre">📜 WuitHistorique</h1><span class="fr-badge fr-badge--sm fr-badge--no-icon w-bandeau__role" id="bandeauRole" hidden></span><span class="fr-badge fr-badge--success fr-badge--sm w-bandeau__homologue" id="bandeauHomologue" hidden><span class="fr-sr-only">Version homologuée</span></span>
     </div>
-    <div class="w-bandeau__aide-bloc"><span class="w-bandeau__version" id="bandeauVersion"></span><button type="button" class="fr-btn fr-btn--secondary fr-btn--sm fr-icon-book-2-line fr-btn--icon-left w-bandeau__aide" id="bandeauAide" aria-expanded="false" aria-controls="wPanneauAide">Guide<span class="w-bandeau__aide-suite">&nbsp;d'utilisation</span></button></div>
+    <div class="w-bandeau__aide-bloc"><span class="w-bandeau__version" id="bandeauVersion"></span><span class="w-bandeau__fuseau" id="bandeauFuseau" hidden></span><button type="button" class="fr-btn fr-btn--secondary fr-btn--sm fr-icon-book-2-line fr-btn--icon-left w-bandeau__aide" id="bandeauAide" aria-expanded="false" aria-controls="wPanneauAide">Guide<span class="w-bandeau__aide-suite">&nbsp;d'utilisation</span></button></div>
   </div>
   <div class="w-toast fr-alert fr-alert--sm fr-alert--info" id="wToast" role="status" aria-live="polite" hidden><p class="w-toast__message" id="wToastMsg"></p><span class="w-toast__action" id="wToastAction"></span><button type="button" class="fr-btn fr-btn--tertiary-no-outline fr-btn--sm fr-btn--icon-only fr-icon-close-line w-infobulle" id="wToastFermer" aria-label="Fermer le message" data-infobulle="Fermer"><span class="fr-sr-only">Fermer le message</span></button></div>
   <p class="fr-sr-only" id="annonce" role="status" aria-live="polite"></p>
@@ -510,7 +514,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.4';
+var VERSION_WIDGET = '1.2.5';
 var HOMOLOGUE = false;
 function couleurChoixSure(v) {
     var x = String(v || '').trim();
@@ -727,6 +731,7 @@ function dateHeure(ms) {
     return d.getDate() + ' ' + MOIS_COURTS[d.getMonth()] + ' ' + d.getFullYear() + ' à ' + heure(ms);
 }
 var _formatsFuseau = {};
+var _sansNomFuseau = false;
 function dateHeureFuseau(sec, type) {
     var tz = String(type || '').indexOf('DateTime:') === 0 ? String(type).slice(9) : '';
     if (!tz) {
@@ -737,11 +742,76 @@ function dateHeureFuseau(sec, type) {
         (_formatsFuseau[tz] = _formatsFuseau[tz] || new Intl.DateTimeFormat('fr-FR', { timeZone: tz, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })).formatToParts(new Date(sec * 1000)).forEach(function (x) {
             p[x.type] = x.value;
         });
-        return Number(p.day) + ' ' + MOIS_COURTS[Number(p.month) - 1] + ' ' + p.year + ' à ' + Number(p.hour) + ' h ' + p.minute;
+        var ordi = _sansNomFuseau ? tz : fuseauAffiche();
+        return Number(p.day) + ' ' + MOIS_COURTS[Number(p.month) - 1] + ' ' + p.year + ' à ' + Number(p.hour) + ' h ' + p.minute
+            + (tz !== ordi && tz !== 'UTC' && nomDeFuseau(tz) !== nomDeFuseau(ordi) ? ' (' + nomDeFuseau(tz) + ')' : (tz === 'UTC' && ordi !== 'UTC' ? ' (UTC)' : ''));
     }
     catch (e) {
         return dateHeure(sec * 1000);
     }
+}
+var _nomsDeFuseau = {};
+function nomDeFuseau(tz) {
+    if (!tz) {
+        return '';
+    }
+    if (!(tz in _nomsDeFuseau)) {
+        var n = '';
+        try {
+            var p = new Intl.DateTimeFormat('fr-FR', { timeZone: tz, timeZoneName: 'longGeneric' }).formatToParts(new Date()).filter(function (x) {
+                return x.type === 'timeZoneName';
+            })[0];
+            n = p ? String(p.value).replace(/\u2019/g, '\'') : '';
+        }
+        catch (e) {
+            n = '';
+        }
+        if (!n) {
+            n = 'heure de ' + tz.split('/').pop().replace(/_/g, ' ');
+        }
+        _nomsDeFuseau[tz] = n;
+    }
+    return _nomsDeFuseau[tz];
+}
+var _fuseauAffiche = null;
+function fuseauAffiche() {
+    if (_fuseauAffiche !== null) {
+        return _fuseauAffiche;
+    }
+    _fuseauAffiche = '';
+    try {
+        var f = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (f) {
+            new Intl.DateTimeFormat('fr-FR', { timeZone: f });
+            _fuseauAffiche = f;
+        }
+    }
+    catch (e) {
+        logSecurite('INFO', 'Fuseau de l\'ordinateur illisible', e);
+    }
+    return _fuseauAffiche;
+}
+function nomFuseau(style) {
+    try {
+        var p = new Intl.DateTimeFormat('fr-FR', { timeZone: fuseauAffiche(), timeZoneName: style }).formatToParts(new Date()).filter(function (x) { return x.type === 'timeZoneName'; })[0];
+        return p ? p.value : '';
+    }
+    catch (e) {
+        return '';
+    }
+}
+function afficherFuseau() {
+    var z = document.getElementById('bandeauFuseau');
+    if (!z || !fuseauAffiche()) {
+        return;
+    }
+    var nom = nomFuseau('longGeneric') || fuseauAffiche().replace(/_/g, ' '), decalage = nomFuseau('shortOffset');
+    vider(z);
+    z.appendChild(creer('span', { classe: 'fr-icon-time-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }));
+    z.appendChild(creer('span', { classe: 'fr-sr-only', texte: 'Heures du journal affichées à l\'heure de votre ordinateur : ' + nom + (decalage ? ', ' + decalage : '') + '.' }));
+    z.appendChild(creer('span', { classe: 'w-bandeau__fuseau-nom', texte: 'Heures affichées : ' + nom + (decalage ? ' (' + decalage + ')' : ''), attrs: { 'aria-hidden': 'true' } }));
+    z.appendChild(creer('span', { classe: 'w-bandeau__fuseau-court', attrs: { 'aria-hidden': 'true' } }, [creer('span', { classe: 'w-bandeau__fuseau-pre', texte: 'Heures : ' }), decalage || nom]));
+    z.hidden = false;
 }
 function cleJour(ms) {
     var d = new Date(ms);
@@ -1924,8 +1994,14 @@ async function chargerRefs(tid, ct) {
     var res = {};
     try {
         var d = await lireColonnes(tid, [ct]);
-        for (var i = 0; i < d.id.length; i++) {
-            res[d.id[i]] = ct && d[ct] ? texteValeur(tid, ct, d[ct][i]) : '';
+        _sansNomFuseau = true;
+        try {
+            for (var i = 0; i < d.id.length; i++) {
+                res[d.id[i]] = ct && d[ct] ? texteValeur(tid, ct, d[ct][i]) : '';
+            }
+        }
+        finally {
+            _sansNomFuseau = false;
         }
     }
     catch (e) {
@@ -3175,7 +3251,7 @@ async function creerHistorique(tables) {
             await assurerJournal(tables[k]);
         }
         await noterSuivi('Historique créé', '', nbre(tables.length, 'table suivie', 'tables suivies') + (tables.length ? ' : ' + tables.map(libelleTable).join(', ') : ''));
-        etat.proprietaire = true;
+        await determinerProprietaire();
         await lireHisto();
         await releverTout();
         await chargerJournal();
@@ -3185,7 +3261,7 @@ async function creerHistorique(tables) {
             afficherSucces('Votre historique est prêt.');
         }
         else {
-            toast('Votre historique est prêt. Sans règles d\'accès, un éditeur peut lire et modifier le journal : posez-les dans les Permissions avancées, en suivant l\'étape « La protection du journal » du paramétrage' + (etat.reglesLisibles ? '.' : ', ou demandez-le à un propriétaire du document.'), { type: 'avertissement' });
+            toast('Votre historique est prêt. Sans règles d\'accès, un éditeur peut lire et modifier le journal : ' + (etat.proprietaire ? 'posez-les dans les Permissions avancées, en suivant l\'étape « La protection du journal » du paramétrage.' : 'demandez à un propriétaire du document de les poser.'), { type: 'avertissement' });
         }
     }
     catch (e) {
@@ -3904,12 +3980,18 @@ function csvCellule(v) {
 function exporterCsv() {
     var l = filtrees();
     var lignes = [['Date', 'Heure', 'Sorte', 'Table', 'Ligne', 'Mouvement', 'Avant', 'Après', 'Personne', 'Modifié entre le']];
-    l.forEach(function (e) {
-        var aa = avantApres(e) || { avant: '', apres: '' };
-        var d = new Date(e.quand);
-        lignes.push([d.getFullYear() + '-' + deuxChiffres(d.getMonth() + 1) + '-' + deuxChiffres(d.getDate()), heure(e.quand), TYPES_EVT[e.type].libelle, e.table ? libelleTable(e.table) : '', e.ligne || '',
-            phrase(e), aa.avant, e.type === 'suppression' && e.valeurs ? resumeValeurs(e.table, e.valeurs) : aa.apres, nomPersonne(e) + (e.nom && e.qui ? ' (' + e.qui + ')' : ''), !nomPersonne(e) && e.depuis ? dateHeure(e.depuis) : '']);
-    });
+    _sansNomFuseau = true;
+    try {
+        l.forEach(function (e) {
+            var aa = avantApres(e) || { avant: '', apres: '' };
+            var d = new Date(e.quand);
+            lignes.push([d.getFullYear() + '-' + deuxChiffres(d.getMonth() + 1) + '-' + deuxChiffres(d.getDate()), heure(e.quand), TYPES_EVT[e.type].libelle, e.table ? libelleTable(e.table) : '', e.ligne || '',
+                phrase(e), aa.avant, e.type === 'suppression' && e.valeurs ? resumeValeurs(e.table, e.valeurs) : aa.apres, nomPersonne(e) + (e.nom && e.qui ? ' (' + e.qui + ')' : ''), !nomPersonne(e) && e.depuis ? dateHeure(e.depuis) : '']);
+        });
+    }
+    finally {
+        _sansNomFuseau = false;
+    }
     var texte = '﻿' + lignes.map(function (r) { return r.map(csvCellule).join(';'); }).join('\r\n');
     var blob = new Blob([texte], { type: 'text/csv;charset=utf-8' });
     var a = document.createElement('a');
@@ -5745,6 +5827,7 @@ async function fetchDelai(url, options, delaiMs) {
     }
 }
 document.getElementById('bandeauVersion').textContent = 'v' + VERSION_WIDGET;
+afficherFuseau();
 (function () { var b = document.getElementById('bandeauHomologue'); if (b) {
     b.hidden = !HOMOLOGUE;
 } })();
