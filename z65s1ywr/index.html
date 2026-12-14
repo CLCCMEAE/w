@@ -730,7 +730,7 @@
   </div>
 
 <script>'use strict';
-var VERSION_WIDGET = '1.2.3';
+var VERSION_WIDGET = '1.2.4';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -1125,7 +1125,7 @@ function pageLecteurs() {
   if (!etat.badge) { return null; }
   var c = etat.copies[etat.badge];
   if (c) { return c.consultation && !c.admin ? c : null; }
-  if (!_orphelineSignalee) { _orphelineSignalee = true; logSecurite('AVERTISSEMENT', 'Réglage de cette page introuvable : consultation de tous les tableaux blancs'); }
+  if (!_orphelineSignalee) { _orphelineSignalee = true; logSecurite('AVERTISSEMENT', 'Réglage de cette page introuvable : rien n\'est montré'); }
   return Object.assign({ ligne: null, orpheline: true }, pageValide({ consultation: true, lectureSeule: true }));
 }
 function appliquerPageDroits() {
@@ -1142,7 +1142,7 @@ function cleTableauPref() { return etat.page ? 'tableau:p:' + etat.badge : 'tabl
 function cleAffichage() { return 'affichage:' + (etat.page ? 'p:' + etat.badge + ':' : '') + etat.tableauId; }
 function tableauxPage(l) {
   var p = etat.page;
-  if (!p.tableaux.length) { return p.orpheline ? l : []; }
+  if (!p.tableaux.length) { return []; }
   return p.tableaux.map(function (id) { return l.filter(function (t) { return t.id === id; })[0]; }).filter(Boolean);
 }
 function brutsDuTableau() { var id = etat.tableauId; return etat.elements.filter(function (e) { return e.tableau === id; }); }
@@ -1210,13 +1210,12 @@ function blocPageVolet() {
   if (!etat.page) { return null; }
   var t = tableauCourant();
   var e = etiquettesPage(etat.page, t ? [t] : []);
-  if (!e.length && !etat.page.orpheline) { return null; }
+  if (!e.length) { return null; }
   return creer('section', { classe: 'w-volet__bloc', attrs: { 'aria-labelledby': 'vTitrePage' } }, [
     titreBloc('Cette page montre', 'vTitrePage', null),
     e.length ? creer('ul', { classe: 'w-filtres-page__liste', id: 'vPageConditions', attrs: { 'aria-label': 'Réglages fixés par cette page' } },
       e.map(function (x) { return creer('li', {}, [creer('p', { classe: 'fr-tag fr-tag--sm', texte: x })]); })) : null,
-    e.length ? creer('p', { classe: 'w-mention', texte: etat.page.mode === 'masquer' ? 'Les autres éléments ne sont pas montrés.' : 'Les autres éléments sont estompés sur la toile.' }) : null,
-    etat.page.orpheline ? creer('p', { classe: 'w-mention', texte: 'Le réglage de cette page est introuvable : elle montre tous les tableaux blancs, en consultation seule.' }) : null]);
+    e.length ? creer('p', { classe: 'w-mention', texte: etat.page.mode === 'masquer' ? 'Les autres éléments ne sont pas montrés.' : 'Les autres éléments sont estompés sur la toile.' }) : null]);
 }
 function redessinerParam(sel) {
   if (etat.vue === 'accueil' || !etat.param) { rendreAccueil(); return; }
@@ -2239,7 +2238,7 @@ function secDe(v) {
   if (Array.isArray(v) && (v[0] === 'd' || v[0] === 'D') && typeof v[1] === 'number') { return v[1]; }
   return typeof v === 'number' ? v : null;
 }
-var _formateurs = {};
+var _formateurs = {}, _fuseauOrdinateur = null;
 function formateur(tz, avecHeure) {
   var k = tz + (avecHeure ? '|h' : '');
   if (!_formateurs[k]) {
@@ -2248,11 +2247,19 @@ function formateur(tz, avecHeure) {
   }
   return _formateurs[k];
 }
+function fuseauOrdinateur() {
+  if (!_fuseauOrdinateur) {
+    try { var f = Intl.DateTimeFormat().resolvedOptions().timeZone; if (f) { formateur(f, false); _fuseauOrdinateur = f; } }
+    catch (e) { logSecurite('INFO', 'Fuseau de l\'ordinateur illisible : jour de Paris', e); }
+    _fuseauOrdinateur = _fuseauOrdinateur || 'Europe/Paris';
+  }
+  return _fuseauOrdinateur;
+}
 function formaterDate(sec) {
   sec = secDe(sec);
   if (typeof sec !== 'number' || !sec || !secValide(sec)) { return ''; }
   var p = {};
-  formateur('Europe/Paris', false)
+  formateur(fuseauOrdinateur(), false)
     .formatToParts(new Date(sec * 1000)).forEach(function (x) { p[x.type] = x.value; });
   return parseInt(p.day, 10) + ' ' + MOIS[parseInt(p.month, 10) - 1] + ' ' + p.year;
 }
@@ -5717,7 +5724,7 @@ function couperTexte(texte, largeur, taille) {
   return lignes;
 }
 
-function construireSvgExport() {
+function construireSvgExport(images) {
   var tous = elementsDuTableau();
   var b = boiteDe(tous);
   if (!b) { return null; }
@@ -5744,6 +5751,11 @@ function construireSvgExport() {
       parts.push('<rect x="' + x + '" y="' + y + '" width="' + e.w + '" height="' + e.h + '" fill="' + fondSec + '"/>');
       parts.push('<rect x="' + x + '" y="' + y + '" width="40" height="' + e.h + '" fill="' + vif + '"/>');
       textes.push('<text transform="translate(' + (x + 25) + ' ' + (y + e.h / 2) + ') rotate(-90)" font-size="14" font-weight="700" text-anchor="middle" fill="' + blancTxt + '">' + echapperXml(libelleAffiche(e) || 'Couloir') + '</text>');
+      return;
+    }
+    if (e.type === 'Image' && images && images[e.pj[0]]) {
+      parts.push('<image x="' + x + '" y="' + y + '" width="' + e.w + '" height="' + e.h + '" preserveAspectRatio="xMidYMid meet" href="' + images[e.pj[0]] + '"/>');
+      if (libelleAffiche(e)) { textes.push('<text x="' + (x + e.w / 2) + '" y="' + (y + e.h + 17) + '" font-size="13" text-anchor="middle" fill="' + texte + '">' + echapperXml(libelleAffiche(e)) + '</text>'); }
       return;
     }
     if (e.type === 'Image') {
@@ -5798,11 +5810,28 @@ function construireSvgExport() {
   return { svg: parts.concat(textes).join('') + '</svg>', w: W, h: H };
 }
 
+async function donneesImages() {
+  var res = {};
+  var ids = elementsDuTableau().filter(function (e) { return e.type === 'Image' && e.pj[0]; }).map(function (e) { return e.pj[0]; });
+  var fin = Date.now() + DELAI_API_MS;
+  for (var i = 0; i < ids.length; i++) {
+    if (res[ids[i]]) { continue; }
+    try {
+      var blob = await gristAvecTimeout(chargerImage(ids[i]).then(function (u) { return fetch(u); }).then(function (x) { return x.blob(); }), Math.max(0, fin - Date.now()));
+      var sorte = await signatureImage(blob);
+      if (!sorte) { continue; }
+      var url = await new Promise(function (ok, ko) { var l = new FileReader(); l.onload = function () { ok(String(l.result)); }; l.onerror = ko; l.readAsDataURL(new Blob([blob], { type: 'image/' + sorte })); });
+      if (/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+\/=]+$/.test(url)) { res[ids[i]] = url; }
+    } catch (e) { logSecurite('INFO', 'Image ' + ids[i] + ' absente de l\'export', e); }
+  }
+  return res;
+}
 async function exporterImage() {
   var r = construireSvgExport();
   if (!r) { signalerSaisie('Le tableau blanc est vide : rien à exporter.'); return; }
   afficherLoader('Préparation de l\'image…');
   try {
+    r = construireSvgExport(await donneesImages());
     var echelle = Math.min(2, 8000 / Math.max(r.w, r.h));
     var url = URL.createObjectURL(new Blob([r.svg], { type: 'image/svg+xml' }));
     var img = new Image();
@@ -8437,11 +8466,12 @@ function rendreMessage(vue) {
     hors: ['Widget à ajouter dans un document', 'Ce widget s\'utilise dans un document : ajoutez-le à une page en tant que vue personnalisée.'],
     recharger: ['Le tableau blanc est créé', 'Il sera affiché après un rechargement du widget. Si le bouton ne suffit pas, actualisez la page de votre navigateur.'],
     cachee: ['Tableaux blancs indisponibles', 'Leurs tables ne sont pas encore créées, ou une règle d\'accès vous les cache : demandez à la personne qui gère ce document.'],
+    orpheline: ['Rien à afficher sur cette page', 'Le réglage de cette page est introuvable. Une personne qui gère les tableaux blancs peut supprimer la page et en partager une nouvelle.'],
     page: ['Rien à afficher sur cette page', 'Le tableau blanc montré par cette page a été supprimé. Une personne qui gère les tableaux blancs peut modifier ou supprimer la page.'],
     aucun: ['Aucun tableau blanc pour l\'instant', etat.peutParametrer ? 'Créez un premier tableau blanc : un logigramme, un atelier post-it, ou vos données placées sur une toile.' : 'Une personne qui peut paramétrer le document doit d\'abord créer un tableau blanc.'],
     echec: ['Chargement impossible', 'Les données du document n\'ont pas pu être lues. Réessayez dans un instant.']
   };
-  var t = (etat.page && vue === 'aucun' ? textes.page : textes[vue]) || textes.echec;
+  var t = (etat.page && vue === 'aucun' ? (etat.page.orpheline ? textes.orpheline : textes.page) : textes[vue]) || textes.echec;
   var bloc = creer('div', { classe: 'w-vide' }, [creer('h2', { classe: 'fr-h4 w-titre-vue', id: 'titreVue', texte: t[0], attrs: { tabindex: '-1' } }), creer('p', { classe: 'w-texte', texte: t[1] })]);
   if (vue === 'aucun' && etat.peutParametrer) { bloc.appendChild(bouton('Créer un tableau blanc', null, 'add-line', ouvrirCreation, { id: 'mCreer' })); }
   if (vue === 'recharger') { bloc.appendChild(bouton('Recharger le widget', null, 'refresh-line', function () { return relireApresCreation(); }, { id: 'mRecharger' })); }
