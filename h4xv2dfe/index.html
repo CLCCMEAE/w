@@ -1059,7 +1059,7 @@ select.w-af__lien-choix { flex: none; width: 3.75rem; margin: 0; padding: .25rem
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.6';
+var VERSION_WIDGET = '1.2.7';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -1192,14 +1192,14 @@ function pageCourante() {
     }
     if (!_orphelineSignalee) {
         _orphelineSignalee = true;
-        logSecurite('AVERTISSEMENT', 'Réglage de cette page introuvable : consultation de tous les tableaux de bord');
+        logSecurite('AVERTISSEMENT', 'Réglage de cette page introuvable : aucun tableau de bord affiché');
     }
     return Object.assign({ ligne: null, orpheline: true }, pageValide({ consultation: true }));
 }
 function tableauxDeLaPage(l) {
     var p = etat.page;
     if (!p.tableaux.length) {
-        return p.orpheline ? l : [];
+        return [];
     }
     return p.tableaux.map(function (cle) { return l.filter(function (t) { return t.cle === cle; })[0]; }).filter(Boolean);
 }
@@ -1412,14 +1412,13 @@ function blocPageVolet() {
         return null;
     }
     var e = etiquettesConditions(etat.page);
-    if (!e.length && !etat.page.orpheline) {
+    if (!e.length) {
         return null;
     }
     return creer('section', { classe: 'gb-volet__bloc', attrs: { 'aria-labelledby': 'gPageT' } }, [
         creer('h3', { classe: 'gb-volet__titre', id: 'gPageT', texte: 'Cette page montre' }),
-        e.length ? creer('ul', { classe: 'w-filtres-page__liste', id: 'gPageConditions', attrs: { 'aria-label': 'Conditions fixées par cette page' } },
-            e.map(function (x) { return creer('li', {}, [creer('p', { classe: 'fr-tag fr-tag--sm', texte: x })]); })) : null,
-        etat.page.orpheline ? creer('p', { classe: 'w-mention', texte: 'Le réglage de cette page est introuvable : elle montre tous les tableaux de bord.' }) : null
+        creer('ul', { classe: 'w-filtres-page__liste', id: 'gPageConditions', attrs: { 'aria-label': 'Conditions fixées par cette page' } },
+            e.map(function (x) { return creer('li', {}, [creer('p', { classe: 'fr-tag fr-tag--sm', texte: x })]); }))
     ]);
 }
 async function referenceWidget() {
@@ -2824,6 +2823,10 @@ function groupeChamp(libelle, champ, aide, obligatoire) {
         lab.appendChild(creer('span', { texte: '(obligatoire)', classe: 'w-mention', attrs: { 'aria-hidden': 'true' } }));
         champ.setAttribute('aria-required', 'true');
     }
+    if (aide && id) {
+        lab.appendChild(creer('span', { classe: 'fr-hint-text', id: id + '-aide', texte: aide, attrs: { 'aria-hidden': 'true' } }));
+        champ.setAttribute('aria-describedby', ((champ.getAttribute('aria-describedby') || '') + ' ' + id + '-aide').trim());
+    }
     return creer('div', { classe: 'fr-input-group' }, [lab, champ]);
 }
 function saisie(id, valeur, o) {
@@ -3860,10 +3863,16 @@ function marquerInvalide(id, message, sansFocus) {
         n.parentNode.insertBefore(msg, n.nextSibling);
     }
     n.setAttribute('aria-invalid', 'true');
-    n.setAttribute('aria-describedby', idMsg);
+    var decrit = (n.getAttribute('aria-describedby') || '').split(' ').filter(function (x) { return x && x !== idMsg; }).join(' ');
+    n.setAttribute('aria-describedby', (decrit + ' ' + idMsg).trim());
     var effacer = function () {
         n.removeAttribute('aria-invalid');
-        n.removeAttribute('aria-describedby');
+        if (decrit) {
+            n.setAttribute('aria-describedby', decrit);
+        }
+        else {
+            n.removeAttribute('aria-describedby');
+        }
         if (groupe) {
             groupe.classList.remove('fr-input-group--error');
         }
@@ -7882,7 +7891,8 @@ function couleurValeur(t, i, cle, autre, colId) {
     }
     var rg = colId ? rangCouleur(t, colId, cle) : -1;
     var pal = paletteDe(t);
-    return pal[(rg >= 0 ? rg : i) % pal.length];
+    var n = rg >= 0 ? rg : i;
+    return n < pal.length ? pal[n] : COULEUR_AUTRE;
 }
 function couleursCategories(t, jeu) {
     if (!t.couleurParValeur || jeu.series.length !== 1) {
@@ -7977,13 +7987,25 @@ function jeuGantt(t) {
     cles.forEach(function (k, n) { couleurDe[k] = couleurValeur(t, n, k, false, t.colCouleur); });
     return { taches: taches, reste: reste, sansDate: sansDate, couleurDe: couleurDe, cles: cles };
 }
+function legendeGantt(g) {
+    var l = [], n = 0;
+    g.cles.forEach(function (k) {
+        if (g.couleurDe[k] === COULEUR_AUTRE) {
+            n++;
+        }
+        else {
+            l.push({ lib: libelleCle(k), couleur: g.couleurDe[k] });
+        }
+    });
+    return n ? l.concat([{ lib: 'Autres (' + nombreCompte(n) + ')', couleur: COULEUR_AUTRE }]) : l;
+}
 function rendreGantt(t, corps) {
     var g = jeuGantt(t);
     if (!g.taches.length) {
         corps.appendChild(etatVide(nbLignes(t.table) ? 'Aucune donnée ne correspond' : 'Pas encore de données', nbLignes(t.table) ? 'Aucune ligne n\'a de date de début avec les filtres de cette tuile.' : ''));
         return;
     }
-    var lgG = g.cles.length > 1 && t.legende !== 'masquee' ? legende(g.cles.map(function (k) { return { lib: libelleCle(k), couleur: g.couleurDe[k] }; }), 'barre') : null;
+    var lgG = g.cles.length > 1 && t.legende !== 'masquee' ? legende(legendeGantt(g), 'barre') : null;
     if (lgG && t.legende !== 'bas') {
         corps.appendChild(lgG);
     }
@@ -8116,9 +8138,9 @@ function formulaireGantt(form, b, redessiner, maj) {
         rangee([groupe('Début', dates.length ? champListe('eGDebut', dates, b.colDebut, function (v) { b.colDebut = v; maj(); }) : creer('p', { classe: 'w-mention', id: 'eGDebut', texte: 'Cette table de données n\'a pas de colonne de date.' })),
             groupe('Fin', champListe('eGFin', dates, b.colFin || '', function (v) { b.colFin = v || null; maj(); }, 'Aucune : un seul jour'))]),
         groupe('Fin prévue', champListe('eGPrevue', dates, b.colFinPrevue || '', function (v) { b.colFinPrevue = v || null; maj(); }, 'Aucune'), 'Le planning initial s\'affiche en grisé derrière chaque tâche.'),
-        rangee([groupe('Couleur selon', champListe('eGCoul', cats, b.colCouleur || '', function (v) { b.colCouleur = v || null; redessiner('eGCoul'); }, 'Aucune')),
+        rangee([groupe('Couleur selon', champListe('eGCoul', cats, b.colCouleur || '', function (v) { b.colCouleur = v || null; redessiner('eGCoul'); }, 'Aucune'), 'Jusqu\'à 8 couleurs, puis « Autres » en gris.'),
             groupe('Regrouper par', champListe('eGGroupe', cats, b.colGroupe || '', function (v) { b.colGroupe = v || null; maj(); }, 'Aucun regroupement'))]),
-        choixNombre('eMax', 'Au plus', b, 'max', 30, 5, 100, maj, 'tâches, les plus anciennes d\'abord'),
+        choixNombre('eMax', 'Au plus', b, 'max', 30, 5, 100, maj, 'Nombre de tâches montrées, dans l\'ordre du planning.'),
         caseOption('eGJour', 'Montrer la ligne d\'aujourd\'hui', b.aujourdhui !== false, function (on) { b.aujourdhui = on; maj(); })
     ]));
     if (b.colCouleur) {
@@ -10135,7 +10157,7 @@ window.addEventListener('resize', function () { ajusterHauteur(); });
 function rendreAucun(zone) {
     if (etat.page) {
         zone.appendChild(creer('div', { classe: 'w-centre' }, [creer('span', { classe: 'fr-icon-dashboard-3-line fr-icon--lg w-tuile__icone', attrs: { 'aria-hidden': 'true' } }), titreVue('Rien à afficher sur cette page'),
-            creer('p', { classe: 'w-texte', texte: 'Le tableau de bord montré par cette page a été supprimé. Une personne qui gère les tableaux de bord peut modifier ou supprimer la page.' })]));
+            creer('p', { classe: 'w-texte', texte: etat.page.orpheline ? 'Le réglage de cette page est introuvable. Une personne qui gère les tableaux de bord peut supprimer la page et la partager à nouveau.' : 'Le tableau de bord montré par cette page a été supprimé. Une personne qui gère les tableaux de bord peut modifier ou supprimer la page.' })]));
         return;
     }
     zone.appendChild(creer('div', { classe: 'w-centre' }, [creer('span', { classe: 'fr-icon-dashboard-3-line fr-icon--lg w-tuile__icone', attrs: { 'aria-hidden': 'true' } }), titreVue('Pas encore de tableau de bord'),
@@ -11609,7 +11631,7 @@ function formulaireGrille(form, b, redessiner, maj) {
             redessiner('eSens');
         }), 'Une colonne qui dit, ligne par ligne, si une valeur plus basse est meilleure : par exemple un délai.')
     ].concat(b.colSens && infoColonne(b.table, b.colSens) ? [groupe('Valeur qui signifie « plus bas, c\'est mieux »', champListe('eSensBas', valeursColonne(b.table, b.colSens, 40).map(function (x) { return { valeur: String(x), libelle: String(x) }; }), b.valeurPlusBas || '', function (v) { b.valeurPlusBas = v || null; maj(); }, 'Choisissez une valeur'))] : []))));
-    form.appendChild(section('Affichage', [rangee([choixTri(b, maj), choixNombre('eMax', 'Au plus', b, 'max', 60, 1, 200, maj, 'indicateurs')]),
+    form.appendChild(section('Affichage', [rangee([choixTri(b, maj), choixNombre('eMax', 'Au plus', b, 'max', 60, 1, 200, maj, 'Nombre d\'indicateurs montrés.')]),
         rangee([groupe('Avant le nombre', champSaisie('ePre', b.prefixe || '', function (v) { b.prefixe = v; maj(); })), groupe('Après le nombre', champSaisie('eSuf', b.suffixe || '', function (v) { b.suffixe = v; maj(); }))])]));
 }
 function sectionCopies(b, redessiner, maj) {
@@ -11637,14 +11659,14 @@ function formulaireBarres(form, b, redessiner, maj) {
         form.appendChild(section('Valeurs sans ligne', [caseOption('eVides', 'Montrer les choix qui n\'ont aucune ligne', !!b.catVides, function (on) { b.catVides = on; maj(); }, 'Ils apparaissent avec une barre à 0.')]));
     }
     form.appendChild(section('Affichage', [rangee([groupe('Sens', champListe('eSens', [{ valeur: 'v', libelle: 'Verticales' }, { valeur: 'h', libelle: 'Horizontales' }], b.horizontal ? 'h' : 'v', function (v) { b.horizontal = v === 'h'; maj(); })),
-            choixTri(b, maj), choixNombre('eMax', 'Au plus', b, 'max', 12, 2, 40, maj, 'barres, puis « Autres »')])]));
+            choixTri(b, maj), choixNombre('eMax', 'Au plus', b, 'max', 12, 2, 40, maj, 'Nombre de barres, puis « Autres ».')])]));
     form.appendChild(sectionCopies(b, redessiner, maj));
 }
 function formulaireLigne(form, b, redessiner, maj) {
     var dates = optionsColonnes(b.table, estDate);
     form.appendChild(section('Temps', [rangee([groupe('Colonne de date', dates.length ? champListe('eDate', dates, b.colDate, function (v) { b.colDate = v; maj(); }) : creer('p', { classe: 'w-mention', id: 'eDate', texte: 'Cette table de données n\'a pas de colonne de date.' })),
             groupe('Un point par', champListe('ePas', PAS_TEMPS.map(function (p) { return { valeur: p.code, libelle: p.nom }; }), b.pas || 'month', function (v) { b.pas = v; maj(); }))]),
-        choixNombre('eDerniers', 'Afficher seulement les dernières', b, 'derniers', 0, 0, 400, maj, 'périodes, jusqu\'à la période en cours (0 = toutes)')]));
+        choixNombre('eDerniers', 'Afficher seulement les dernières', b, 'derniers', 0, 0, 400, maj, 'Nombre de périodes, jusqu\'à la période en cours (0 = toutes).')]));
     form.appendChild(section('Valeurs', editeurMesure(b, redessiner, maj).concat([
         caseOption('eCumul', 'Cumulé (total progressif)', !!b.cumul, function (on) { b.cumul = on; maj(); }, 'Pour les nombres de lignes et les sommes.'),
         caseOption('eAire', 'Remplir la surface sous la courbe', !!b.aire, function (on) { b.aire = on; maj(); }),
@@ -11661,7 +11683,7 @@ function formulaireAire(form, b, redessiner, maj) {
     var dates = optionsColonnes(b.table, estDate);
     form.appendChild(section('Temps', [rangee([groupe('Colonne de date', dates.length ? champListe('eDate', dates, b.colDate, function (v) { b.colDate = v; maj(); }) : creer('p', { classe: 'w-mention', id: 'eDate', texte: 'Cette table de données n\'a pas de colonne de date.' })),
             groupe('Un point par', champListe('ePas', PAS_TEMPS.map(function (p) { return { valeur: p.code, libelle: p.nom }; }), b.pas || 'month', function (v) { b.pas = v; maj(); }))]),
-        choixNombre('eDerniers', 'Afficher seulement les dernières', b, 'derniers', 0, 0, 400, maj, 'périodes, jusqu\'à la période en cours (0 = toutes)')]));
+        choixNombre('eDerniers', 'Afficher seulement les dernières', b, 'derniers', 0, 0, 400, maj, 'Nombre de périodes, jusqu\'à la période en cours (0 = toutes).')]));
     form.appendChild(section('Valeurs', editeurMesure(b, redessiner, maj).concat([
         caseOption('eCumul', 'Cumulé (total progressif)', !!b.cumul, function (on) { b.cumul = on; maj(); }, 'Pour les nombres de lignes et les sommes.'),
         caseOption('eDescente', 'Détail au clic', b.descente !== false, function (on) { b.descente = on; maj(); }, 'Un clic sur une année montre ses trimestres, puis ses mois, puis ses jours.')
@@ -11672,7 +11694,7 @@ function formulaireAire(form, b, redessiner, maj) {
 }
 function formulaireMosaique(form, b, redessiner, maj) {
     form.appendChild(section('Parts', [choixGroupe('eGroupe', 'Une case par', b, 'groupe', redessiner, maj)].concat(editeurMesure(b, redessiner, maj, { codes: ['count', 'sum', 'sumProduct', 'distinct'] }))
-        .concat([choixNombre('eMax', 'Au plus', b, 'max', 8, 2, 16, maj, 'cases, puis « Autres ».')])));
+        .concat([choixNombre('eMax', 'Au plus', b, 'max', 8, 2, 16, maj, 'Nombre de cases, puis « Autres ».')])));
     form.appendChild(section('Couleurs', editeurCouleurs(b, redessiner, maj, { choix: true, colId: b.groupe, toujours: true, valeurs: function () { return valeursDessinees(b, b.groupe); } })));
     form.appendChild(section('Affichage', editeurPresentation(b, redessiner, maj, { legende: false })));
 }
@@ -11700,13 +11722,13 @@ function formulaireHistogramme(form, b, redessiner, maj) {
 }
 function formulaireEntonnoir(form, b, redessiner, maj) {
     form.appendChild(section('Étapes', [choixGroupe('eGroupe', 'Une étape par', b, 'groupe', redessiner, maj, 'Dans l\'ordre des choix de la colonne.')].concat(editeurMesure(b, redessiner, maj, { codes: ['count', 'sum', 'distinct'] })).concat([
-        choixNombre('eMax', 'Au plus', b, 'max', 8, 2, 12, maj, 'étapes'),
+        choixNombre('eMax', 'Au plus', b, 'max', 8, 2, 12, maj, 'Nombre d\'étapes.'),
         caseOption('eCumulEtapes', 'Chaque étape compte aussi les lignes des étapes suivantes', !!b.cumulEtapes, function (on) { b.cumulEtapes = on; maj(); }, 'Pour une colonne de statut : une demande « Acceptée » est aussi passée par « Déposée ».')
     ])));
 }
 function formulaireDonut(form, b, redessiner, maj) {
     form.appendChild(section('Parts', [choixGroupe('eGroupe', 'Une part par', b, 'groupe', redessiner, maj)].concat(editeurMesure(b, redessiner, maj, { codes: ['count', 'sum', 'sumProduct', 'distinct'] }))
-        .concat([choixNombre('eMax', 'Au plus', b, 'max', 6, 2, 8, maj, 'parts, puis « Autres ». Un anneau se lit mieux avec 6 parts ou moins.'),
+        .concat([choixNombre('eMax', 'Au plus', b, 'max', 6, 2, 8, maj, 'Nombre de parts, puis « Autres ». Un anneau se lit mieux avec 6 parts ou moins.'),
             groupe('Forme', champListe('eForme', [{ valeur: 'anneau', libelle: 'Anneau' }, { valeur: 'plein', libelle: 'Camembert' }], b.plein ? 'plein' : 'anneau', function (v) { b.plein = v === 'plein'; maj(); }))])));
     form.appendChild(section('Couleurs', editeurCouleurs(b, redessiner, maj, { choix: true, colId: b.groupe, toujours: true, valeurs: function () { return valeursDessinees(b, b.groupe); } })));
     form.appendChild(sectionCopies(b, redessiner, maj));
@@ -11731,7 +11753,7 @@ function formulaireRadar(form, b, redessiner, maj) {
     else {
         form.appendChild(section('Valeurs', [choixGroupe('eGroupe', 'Colonne des axes', b, 'groupe', redessiner, maj, 'De 3 à 12 valeurs, c\'est l\'idéal.')].concat(editeurMesure(b, redessiner, maj, { codes: ['count', 'sum', 'avg', 'median', 'sumProduct', 'distinct', 'min', 'max'] }))));
     }
-    form.appendChild(section('Profils à comparer', [choixGroupe('eSerie', 'Une forme par', b, 'serie', redessiner, maj, 'Jusqu\'à 3 formes (les 3 valeurs qui ont le plus de lignes).', true)]));
+    form.appendChild(section('Profils à comparer', [choixGroupe('eSerie', 'Une forme par', b, 'serie', redessiner, maj, 'Jusqu\'à 3 formes.', true)]));
 }
 function formulaireTable(form, b, redessiner, maj) {
     form.appendChild(section('Type de tableau', [groupe('Afficher', champListe('eTMode', [{ valeur: 'top', libelle: 'Les premières lignes, triées selon une colonne' }, { valeur: 'pivot', libelle: 'Un tableau croisé : lignes × colonnes' }], b.tableMode || 'top', function (v) {
@@ -11759,7 +11781,7 @@ function formulaireProgression(form, b, redessiner, maj) {
     form.appendChild(section('Objectif', editeurCible(b, ['fixe', 'colonne', 'table'], redessiner, maj).concat([
         groupe('Dépasser l\'objectif, c\'est', champListe('eDep', [{ valeur: 'bon', libelle: 'Bien (par exemple des demandes traitées)' }, { valeur: 'mauvais', libelle: 'Mal (par exemple un budget)' }], b.depassement || 'bon', function (v) { b.depassement = v; maj(); }))
     ])));
-    form.appendChild(section('Affichage', [rangee([choixTri(b, maj), choixNombre('eMax', 'Au plus', b, 'max', 12, 1, 40, maj, 'barres')])]));
+    form.appendChild(section('Affichage', [rangee([choixTri(b, maj), choixNombre('eMax', 'Au plus', b, 'max', 12, 1, 40, maj, 'Nombre de barres, puis « Autres ».')])]));
 }
 function formulaireDernieres(form, b, redessiner, maj) {
     form.appendChild(section('Les plus récentes selon', [rangee([groupe('Colonne de date', champListe('eDate', optionsColonnes(b.table, estDate), b.colDate, function (v) { b.colDate = v; maj(); })),
@@ -14609,7 +14631,7 @@ function etapeAffichage() {
         redessinerParam('#wPeriodeCol');
     });
     var colPer = [titreColonne('Filtre de période', 'Les filtres sont proposés dans le volet de gauche et s\'appliquent à chaque tuile dont la table de données a une colonne de même identifiant. Les autres tuiles indiquent qu\'elles ne sont pas filtrées.', 'wFiltresT'),
-        groupeChamp('Filtre de période sur la colonne de date', per, 'Propose Cette semaine, Ce mois-ci, Ce trimestre, Cette année, une année donnée, 12 derniers mois, une période personnalisée ou Toute la période.')];
+        groupeChamp('Filtre de période sur la colonne de date', per, 'Propose Cette semaine, Ce mois-ci, Ce trimestre, Cette année, 30 derniers jours, 12 derniers mois, une année donnée, une période personnalisée ou Toute la période.')];
     if (cfg.periode) {
         var def = liste('wPeriodeDef', PERIODES.filter(function (p) { return p.code !== 'custom'; }).map(function (p) { return { valeur: p.code, libelle: p.nom }; }), cfg.periode.defaut || 'all');
         def.addEventListener('change', function () { cfg.periode.defaut = def.value; majAttente(); });
