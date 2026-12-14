@@ -1027,7 +1027,7 @@ select.w-af__lien-choix { color: var(--text-default-grey); flex: none; width: 3.
 
 <script>
 "use strict";
-var VERSION_WIDGET = "1.0.14";
+var VERSION_WIDGET = "1.0.15";
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 function couleurChoixSure(v) {
@@ -1719,6 +1719,9 @@ function bouton(libelle, variante, icone, clic, o) {
     b.addEventListener("click", function(e) {
       if (b.getAttribute("data-en-cours") === "1") {
         return;
+      }
+      if (o.action) {
+        masquerErreur();
       }
       var r = clic(e);
       if (r && typeof r.then === "function") {
@@ -3341,12 +3344,12 @@ function majActions() {
   if (r.anonymisationPermise) {
     ac.appendChild(bouton("Anonymiser" + (n ? " (" + n + ")" : ""), null, "user-unfollow-line", function() {
       return preparerArchivage("anonymiser");
-    }, { id: "bAnonymiser", desactive: !n }));
+    }, { id: "bAnonymiser", desactive: !n, action: true }));
   }
   if (r.suppressionPermise) {
     ac.appendChild(bouton("Supprimer définitivement" + (n ? " (" + n + ")" : ""), r.anonymisationPermise ? "secondaire" : null, "delete-bin-line", function() {
       return preparerArchivage("supprimer");
-    }, { id: "bSupprimer", desactive: !n }));
+    }, { id: "bSupprimer", desactive: !n, action: true }));
   }
 }
 function rendreListe(sc) {
@@ -3430,7 +3433,7 @@ function rendreListe(sc) {
     if (etat.peutModifier) {
       var act = x.statut === "attente" ? bouton("Reprendre", "tertiaire", "play-line", function() {
         return reprendreDossier(x);
-      }, { petit: true, id: "vReprendre_" + x.id, aria: "Reprendre " + nomLu }) : bouton("Mettre en attente", "tertiaire", "pause-line", function() {
+      }, { petit: true, id: "vReprendre_" + x.id, aria: "Reprendre " + nomLu, action: true }) : bouton("Mettre en attente", "tertiaire", "pause-line", function() {
         ouvrirMiseEnAttente(x, nomLu);
       }, { petit: true, id: "vAttente_" + x.id, aria: "Mettre en attente " + nomLu });
       tr.appendChild(creer("td", { classe: "w-droite" }, [act]));
@@ -3502,7 +3505,7 @@ function ouvrirMiseEnAttente(x, nom) {
       }
       erreurEcriture(e, "La mise en attente n'a pas abouti. Réessayez.");
     }
-  }, { id: "dValiderAttente" });
+  }, { id: "dValiderAttente", action: true });
   ouvrirDialogue("Mettre en attente", corps, [bouton("Annuler", "secondaire", null, fermerDialogue, { id: "dAnnulerAttente" }), valider], false);
   motif.focus();
 }
@@ -4186,7 +4189,7 @@ function ouvrirArchivage(plan) {
     function() {
       return executerArchivage(plan);
     },
-    { id: "dLancer", desactive: true, classe: anon ? null : "w-btn-danger" }
+    { id: "dLancer", desactive: true, classe: anon ? null : "w-btn-danger", action: true }
   );
   var majPret = function() {
     var ok = plan.telecharge && plan.confirme;
@@ -5520,7 +5523,7 @@ function rendreEditeur(c, idBase) {
     if (!creation) {
       corpsNom.push(creer("div", { classe: "w-actions-droite" }, [bouton("Supprimer cette règle", "tertiaire", "delete-line", function() {
         return supprimerRegle(c);
-      }, { petit: true, id: "pSupprimer" })]));
+      }, { petit: true, id: "pSupprimer", action: true })]));
     }
     defile.appendChild(carteParam(titreNum("Nom de la règle"), "eCarteNom", corpsNom, v[2] ? null : 3));
     var zApercu = creer("div", { id: idBase + "Apercu", classe: "w-apercu-filtres" });
@@ -5546,7 +5549,7 @@ function rendreEditeur(c, idBase) {
     }, { petit: true, id: "cAnnuler" }),
     bouton("Créer la règle", null, "check-line", function() {
       return lancerCreation();
-    }, { petit: true, id: "cCreer" })
+    }, { petit: true, id: "cCreer", action: true })
   ] : []));
   res.appendChild(pied);
   defile.scrollTop = defilAvant;
@@ -5637,7 +5640,7 @@ function contenuPages() {
           }, { petit: true, id: "pgModifier" + k }),
           bouton("Supprimer", "tertiaire", "delete-line", function() {
             return supprimerPageUtil(b);
-          }, { petit: true, id: "pgSupprimer" + k })
+          }, { petit: true, id: "pgSupprimer" + k, action: true })
         ])
       ]));
     });
@@ -5688,7 +5691,7 @@ function contenuPages() {
     }, { petit: true, id: "pfAnnuler" }),
     bouton(ed.badge ? "Enregistrer" : "Partager la page", null, "check-line", function() {
       return enregistrerPageUtil();
-    }, { petit: true, id: "pfValider" })
+    }, { petit: true, id: "pfValider", action: true })
   ]));
   z.appendChild(form);
   return z;
@@ -6327,6 +6330,7 @@ function etapesDroitsGenerique() {
     ];
     etapes.push({ titre: 'Protéger les réglages du widget', texte: 'La deuxième ligne rend la ligne témoin illisible : c\'est ainsi que le widget sait qui est propriétaire. Laissez « Tous les autres » sans réglage : la table sert aussi aux autres widgets.', modele: modeleAcl(biblio, [{ colonnes: 'Toutes', regles: [proprio,
             { condition: 'rec.CLE == "' + CLE_ACCES_PARAMETRAGE + '"' + duW, droits: tout(false) },
+            { condition: 'rec.CLE == "' + CLE_ACCES_EDITION + '"' + duW, droits: tout(false), note: 'facultatif : seulement pour réserver l\'archivage aux propriétaires' },
             { condition: 'rec.WIDGET == "' + NOM_WIDGET + '" or newRec.WIDGET == "' + NOM_WIDGET + '"', droits: { R: true, U: false, C: false, D: false } },
             { note: 'laisser sans réglage' }] }], 'aAclB') });
     tablesDuWidget().forEach(function (t, k) {
@@ -6403,8 +6407,8 @@ function guideDroitsDg(o) {
         if (x.titre === 'Cacher la page Admin' && !x.action) {
             x = Object.assign({}, x, { extra: [creer('p', { classe: 's-droits__ligne s-dg__statut' }, [
                 creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon ' + (etat.pageProtegee ? 'fr-badge--success' : 'fr-badge--warning'), texte: etat.pageProtegee ? 'Page Admin prête' : 'Page Admin pas encore cachée' }),
-                etat.pageProtegee ? null : bouton('Cacher cette page', 'secondaire', 'eye-off-line', cacherPage, { petit: true, id: 'aReserverPage' }),
-                etat.protection && !etat.protection.repliee ? bouton('Replier la vue de protection en haut de la page', 'secondaire', 'arrow-up-s-line', replierProtection, { petit: true, id: 'aReplierProtection' }) : null])] });
+                etat.pageProtegee ? null : bouton('Cacher cette page', 'secondaire', 'eye-off-line', cacherPage, { petit: true, id: 'aReserverPage', action: true }),
+                etat.protection && !etat.protection.repliee ? bouton('Replier la vue de protection en haut de la page', 'secondaire', 'arrow-up-s-line', replierProtection, { petit: true, id: 'aReplierProtection', action: true }) : null])] });
         }
         regles.push(x);
     });
@@ -6695,12 +6699,12 @@ function rendreMessage(vue) {
   if (vue === "recharger") {
     bloc.appendChild(bouton("Relire le document", null, "refresh-line", function() {
       return chargerTout();
-    }, { id: "mRecharger" }));
+    }, { id: "mRecharger", action: true }));
   }
   if (vue === "echec" || vue === "acces" || vue === "droits") {
     bloc.appendChild(bouton("Réessayer", null, "refresh-line", function() {
       return chargerTout();
-    }, { id: "mReessayer" }));
+    }, { id: "mReessayer", action: true }));
   }
   zone.appendChild(bloc);
 }
