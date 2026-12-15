@@ -951,7 +951,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.3';
+var VERSION_WIDGET = '1.2.4';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -9666,7 +9666,43 @@ async function enregistrerFiche() {
                     champs[src.colPhoto] = autres.length ? ['L'].concat(autres) : null;
                 }
             }
-            await agir([['UpdateRecord', src.table, obj.id, champs]]);
+            var suivre = [];
+            if (!agent && c.typeParent === 'texte' && champs[c.colTitre] !== undefined) {
+                var nouveau = String(champs[c.colTitre] || '').trim();
+                if (nouveau && normaliser(nouveau) !== normaliser(obj.titre)) {
+                    var dT = await lireTable(c.table);
+                    var fT = parentsFrais(dT);
+                    var titresT = dT[c.colTitre] || [];
+                    var dejaPris = dT.id.some(function (x, i) { return x !== obj.id && normaliser(String(texteValeur(c.colTitre, valeurCellule(titresT[i])) || '').trim()) === normaliser(nouveau); });
+                    var equipe = dT.id.filter(function (x) { return x !== obj.id && fT.parent[x] === obj.id; });
+                    var colP = colOrga(c.colParent);
+                    if (!dejaPris && equipe.length && genreDe(colP) === 'choix' && choixDe(colP).indexOf(nouveau) === -1) {
+                        try {
+                            await unirChoix(c.table, c.colParent, [nouveau]);
+                        }
+                        catch (eChoix) {
+                            if (estNonConfirme(eChoix)) {
+                                throw eChoix;
+                            }
+                            if (!estRefusDroits(eChoix)) {
+                                throw eChoix;
+                            }
+                            var eRefus = new Error('Renommage refusé : son équipe (' + equipe.length + ' personne' + (equipe.length > 1 ? 's' : '') + ') doit suivre le nouveau nom, qui n\'est pas dans la liste des choix du champ « ' + libelleChamp(c.table, c.colParent) + ' », et vos droits ne permettent pas de l\'y ajouter. Rien n\'a été enregistré. Vous pouvez enregistrer vos autres modifications en gardant le nom « ' + obj.titre + ' », et demander à une personne qui peut modifier la structure du document d\'ajouter ce choix.');
+                            eRefus.messageClair = true;
+                            eRefus.cause = eChoix;
+                            throw eRefus;
+                        }
+                    }
+                    if (!dejaPris && equipe.length) {
+                        equipe.forEach(function (x) {
+                            var chE = {};
+                            chE[c.colParent] = nouveau;
+                            suivre.push(['UpdateRecord', c.table, x, chE]);
+                        });
+                    }
+                }
+            }
+            await agir([['UpdateRecord', src.table, obj.id, champs]].concat(suivre));
         }
         masquerLoader();
     }
@@ -9705,6 +9741,10 @@ async function enregistrerFiche() {
         }
         if (err && err.message === 'Délai dépassé') {
             afficherErreur('Le document n\'a pas répondu à temps : rien n\'est enregistré. Réessayez.', err);
+            return;
+        }
+        if (suivre && suivre.length && estRefusDroits(err)) {
+            afficherErreur('Renommage refusé : son équipe (' + suivre.length + ' personne' + (suivre.length > 1 ? 's' : '') + ') doit suivre le nouveau nom, et au moins une de ces personnes ne peut pas être modifiée avec vos droits. Rien n\'a été enregistré. Vous pouvez enregistrer vos autres modifications en gardant le nom « ' + obj.titre + ' », et demander à une personne qui a les droits sur toute l\'équipe de faire ce renommage.', err);
             return;
         }
         afficherErreur(estRefusDroits(err) ? 'Vos droits sur ce document ne permettent pas ' + (creation ? 'd\'ajouter une fiche.' : 'de modifier cette fiche.') : (creation ? 'L\'ajout n\'a pas abouti.' : 'L\'enregistrement n\'a pas abouti.'), err);
