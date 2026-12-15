@@ -1059,7 +1059,7 @@ select.w-af__lien-choix { flex: none; width: 3.75rem; margin: 0; padding: .25rem
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.7';
+var VERSION_WIDGET = '1.2.8';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
@@ -2174,8 +2174,11 @@ var COLONNES_CENTRALE = [
 var COLONNES_CENTRALE_UTILES = ['WIDGET', 'CLE', 'VALEUR', 'VERSION_CREATION', 'VERSION_MODIF'];
 var JETONS_SERIES = ['--border-default-blue-ecume', '--border-default-pink-tuile', '--border-default-green-emeraude',
     '--border-default-green-archipel', '--background-action-high-orange-terre-battue', '--border-default-purple-glycine',
-    '--border-default-green-menthe', '--border-default-blue-cumulus'];
-var PALETTE = ['#465f9d', '#ce614a', '#00a95f', '#009099', '#755348', '#a558a0', '#009081', '#417dc4'];
+    '--border-default-green-menthe', '--border-default-blue-cumulus', '--background-action-high-green-tilleul-verveine',
+    '--background-action-high-purple-glycine', '--background-action-high-green-archipel', '--background-action-high-blue-ecume',
+    '--background-action-high-green-emeraude'];
+var PALETTE = ['#465f9d', '#ce614a', '#00a95f', '#009099', '#755348', '#a558a0', '#009081', '#417dc4',
+    '#66673d', '#6e445a', '#006a6f', '#2f4077', '#297254'];
 var COULEUR_AUTRE = '#666666';
 var COULEUR_SURFACE = '#ffffff';
 var COULEUR_PISTE = '#eeeeee';
@@ -7875,10 +7878,33 @@ function valeursDessinees(b, colId) {
         return tout;
     }
 }
-function couleurValeur(t, i, cle, autre, colId) {
-    if (autre) {
-        return COULEUR_AUTRE;
+function cleCouleur(c) {
+    var x = String(c || '').trim().toLowerCase();
+    if (/^#[0-9a-f]{3,4}$/.test(x)) {
+        x = '#' + x.slice(1).split('').map(function (h) { return h + h; }).join('');
     }
+    return /^#[0-9a-f]{6}ff$/.test(x) ? x.slice(0, 7) : x;
+}
+function couleursReservees(t, colId) {
+    var l = [];
+    if (t && t.couleurs) {
+        Object.keys(t.couleurs).forEach(function (k) { if (/^#[0-9a-f]{6}$/i.test(t.couleurs[k])) {
+            l.push(cleCouleur(t.couleurs[k]));
+        } });
+    }
+    if (t && t.palette === 'choix' && colId && t.table) {
+        var col = infoColonne(t.table, colId);
+        var co = col && col.options && col.options.choiceOptions;
+        Object.keys(co && typeof co === 'object' ? co : {}).forEach(function (k) {
+            var st = styleChoixGrist(col, k);
+            if (st && st.fond) {
+                l.push(cleCouleur(st.fond));
+            }
+        });
+    }
+    return l;
+}
+function couleurChoisie(t, cle, colId) {
     var perso = t && t.couleurs && cle !== undefined && cle !== null ? t.couleurs[String(cle)] : null;
     if (perso && /^#[0-9a-f]{6}$/i.test(perso)) {
         return perso;
@@ -7889,8 +7915,27 @@ function couleurValeur(t, i, cle, autre, colId) {
             return st.fond;
         }
     }
+    return '';
+}
+function couleurValeur(t, i, cle, autre, colId) {
+    if (autre) {
+        return COULEUR_AUTRE;
+    }
+    var choisie = couleurChoisie(t, cle, colId);
+    if (choisie) {
+        return choisie;
+    }
     var rg = colId ? rangCouleur(t, colId, cle) : -1;
-    var pal = paletteDe(t);
+    var res = couleursReservees(t, colId), pal = paletteDe(t).slice();
+    var prise = function (c) { return res.indexOf(cleCouleur(c)) !== -1; };
+    for (var k = 0; k < pal.length; k++) {
+        while (pal.length > k && prise(pal[pal.length - 1])) {
+            pal.pop();
+        }
+        if (k < pal.length - 1 && prise(pal[k])) {
+            pal[k] = pal.pop();
+        }
+    }
     var n = rg >= 0 ? rg : i;
     return n < pal.length ? pal[n] : COULEUR_AUTRE;
 }
@@ -7909,7 +7954,7 @@ function editeurCouleurs(b, redessiner, maj, o) {
     var valeurs = o.valeurs ? o.valeurs() : [];
     if (valeurs.length && (o.toujours || b.couleurParValeur)) {
         var liste = creer('div', { classe: 'gb-couleurs' });
-        valeurs.slice(0, 12).forEach(function (v, k) {
+        valeurs.slice(0, Math.max(12, paletteDe(b).length)).forEach(function (v, k) {
             var id = 'eeCoul' + k;
             var actuelle = couleurValeur(b, k, v.cle, false, o.colId);
             var champ = creer('input', { id: id, attrs: { type: 'color', value: actuelle } });
@@ -7987,10 +8032,10 @@ function jeuGantt(t) {
     cles.forEach(function (k, n) { couleurDe[k] = couleurValeur(t, n, k, false, t.colCouleur); });
     return { taches: taches, reste: reste, sansDate: sansDate, couleurDe: couleurDe, cles: cles };
 }
-function legendeGantt(g) {
+function legendeGantt(g, t) {
     var l = [], n = 0;
     g.cles.forEach(function (k) {
-        if (g.couleurDe[k] === COULEUR_AUTRE) {
+        if (g.couleurDe[k] === COULEUR_AUTRE && !couleurChoisie(t, k, t.colCouleur)) {
             n++;
         }
         else {
@@ -8005,7 +8050,7 @@ function rendreGantt(t, corps) {
         corps.appendChild(etatVide(nbLignes(t.table) ? 'Aucune donnée ne correspond' : 'Pas encore de données', nbLignes(t.table) ? 'Aucune ligne n\'a de date de début avec les filtres de cette tuile.' : ''));
         return;
     }
-    var lgG = g.cles.length > 1 && t.legende !== 'masquee' ? legende(legendeGantt(g), 'barre') : null;
+    var lgG = g.cles.length > 1 && t.legende !== 'masquee' ? legende(legendeGantt(g, t), 'barre') : null;
     if (lgG && t.legende !== 'bas') {
         corps.appendChild(lgG);
     }
@@ -8092,7 +8137,7 @@ function dessinerGantt(zone, g, t, largeur) {
         if (tc.couleur !== null) {
             infos.push({ val: libelleCle(tc.couleur), lib: libCol(t.table, t.colCouleur) });
         }
-        brancherMarque(gm, { aria: tc.titre + ' : ' + periode + '. Appuyez sur Entrée pour voir la ligne.', titre: tc.titre, lignes: infos, clic: function () { ouvrirLignes(t, tc.titre, [tc.i]); }, indice: 'Cliquez pour voir la ligne' });
+        brancherMarque(gm, { aria: tc.titre + ' : ' + periode + (tc.couleur !== null ? '. ' + libCol(t.table, t.colCouleur) + ' : ' + libelleCle(tc.couleur) : '') + '. Appuyez sur Entrée pour voir la ligne.', titre: tc.titre, lignes: infos, clic: function () { ouvrirLignes(t, tc.titre, [tc.i]); }, indice: 'Cliquez pour voir la ligne' });
         s.appendChild(gm);
     });
     if (t.aujourdhui !== false && aujourdhui >= de && aujourdhui <= a) {
@@ -8138,7 +8183,7 @@ function formulaireGantt(form, b, redessiner, maj) {
         rangee([groupe('Début', dates.length ? champListe('eGDebut', dates, b.colDebut, function (v) { b.colDebut = v; maj(); }) : creer('p', { classe: 'w-mention', id: 'eGDebut', texte: 'Cette table de données n\'a pas de colonne de date.' })),
             groupe('Fin', champListe('eGFin', dates, b.colFin || '', function (v) { b.colFin = v || null; maj(); }, 'Aucune : un seul jour'))]),
         groupe('Fin prévue', champListe('eGPrevue', dates, b.colFinPrevue || '', function (v) { b.colFinPrevue = v || null; maj(); }, 'Aucune'), 'Le planning initial s\'affiche en grisé derrière chaque tâche.'),
-        rangee([groupe('Couleur selon', champListe('eGCoul', cats, b.colCouleur || '', function (v) { b.colCouleur = v || null; redessiner('eGCoul'); }, 'Aucune'), 'Jusqu\'à 8 couleurs, puis « Autres » en gris.'),
+        rangee([groupe('Couleur selon', champListe('eGCoul', cats, b.colCouleur || '', function (v) { b.colCouleur = v || null; redessiner('eGCoul'); }, 'Aucune'), 'Jusqu\'à ' + paletteDe(b).length + ' couleurs, puis « Autres » en gris.'),
             groupe('Regrouper par', champListe('eGGroupe', cats, b.colGroupe || '', function (v) { b.colGroupe = v || null; maj(); }, 'Aucun regroupement'))]),
         choixNombre('eMax', 'Au plus', b, 'max', 30, 5, 100, maj, 'Nombre de tâches montrées, dans l\'ordre du planning.'),
         caseOption('eGJour', 'Montrer la ligne d\'aujourd\'hui', b.aujourdhui !== false, function (on) { b.aujourdhui = on; maj(); })
