@@ -687,7 +687,7 @@
     .p-box { margin: 0 0 9pt; padding: 8pt 10pt; border: 1px solid var(--p-ink); break-inside: avoid; }
     .p-box > :last-child { margin-bottom: 0; }
     .p-box--couleur { border: 1.5pt solid var(--p-brand); }
-    .p-box--fond { border: 0; background: #f2f2f2; }
+    .p-box--fond { border: 0; background: var(--background-contrast-grey); }
     .p-box--fond-couleur { border: 0; border-left: 3pt solid var(--p-brand); background: var(--p-brand-l); }
     .w-bloc__resume { font-size: .8125rem; color: var(--text-mention-grey); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
     .w-bloc__chevron { flex-shrink: 0; color: var(--text-mention-grey); }
@@ -1073,6 +1073,7 @@
     .p-u:last-child, .p-col > .p-u:last-child { margin-bottom: 0; }
     .p-b { font-weight: 700; } .p-i { font-style: italic; } .p-s { text-decoration: underline; text-underline-offset: 2px; }
     .p-x { text-decoration: line-through; } .p-s.p-x { text-decoration-line: underline line-through; }
+    /* DEROGATION PALETTE : jaune de surlignage hors palette, gardé car les jaunes du DSFR, plus pâles ou plus orangés, ne se lisent pas comme un surlignage à l'écran ni sur papier */
     .p-m, .w-ec-zone mark { background-color: #fff3a0; color: inherit; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
     .p-a--center { text-align: center; } .p-a--right { text-align: right; } .p-a--left { text-align: left; } .p-a--justify { text-align: justify; hyphens: auto; }
     .p-c--muted { color: var(--p-muted); } .p-c--brand { color: var(--p-brand); } .p-c--ink { color: var(--p-ink); }
@@ -1267,12 +1268,13 @@
   </div>
   <div id="pPrint" aria-hidden="true"></div>
 <script>'use strict';
-var VERSION_WIDGET = '1.8.3';
+var VERSION_WIDGET = '1.8.4';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 /* DEROGATION PALETTE : les seules couleurs écrites en JavaScript sont des valeurs de
    repli des jetons DSFR lus par getComputedStyle, et les palettes de catégories ou de
-   séries proposées aux utilisateurs. */
+   séries proposées aux utilisateurs, et le jaune de surlignage du courrier (dérogation
+   expliquée dans la feuille de styles). */
 var NOM_WIDGET = 'Diplofusion';
 var LIBELLE_WIDGET = 'WuitFusion';
 var ID_BIBLIO = 'BIBLIOTHEQUE_DIPLOFUSION_';
@@ -5463,22 +5465,6 @@ async function determinerDroits() {
     etat.peutParametrer = etat.peutModifier && !!etat.temoinParam;
 }
 function titreParametrage(nom) { return 'Paramétrages de « ' + (nom || '') + ' »'; }
-function majApercu() {
-    var z = document.getElementById('aApercuCorps');
-    var b = etat.brouillon;
-    if (!z || etat.vue !== 'assistant' || !b) {
-        return;
-    }
-    var a = apercuContenu(nomsEtapes(b)[b.etape - 1]);
-    vider(z);
-    if (a) {
-        z.appendChild(a.contenu);
-        var note = document.getElementById('aApercuNote');
-        if (note) {
-            note.textContent = a.note || 'Avec vos données, rien n\'est enregistré ici.';
-        }
-    }
-}
 var CLE_AIDE = NOM_WIDGET.toLowerCase() + ':aide';
 var ONGLETS_AIDE = [{ cle: 'resume', libelle: 'À quoi ça sert' }, { cle: 'pas', libelle: 'Pas à pas' }, { cle: 'questions', libelle: 'Questions' }];
 var _aide = { ouvert: false, onglet: null };
@@ -5764,46 +5750,6 @@ function contexteAide() {
             repere: etat.peutParametrer ? 'Pour changer ces réglages : ouvrez le document depuis l\'accueil.' : 'Le paramétrage est réservé aux personnes qui gèrent le document.' };
     }
     return { etapes: ETAPES_PARAM, courante: -1, repere: null };
-}
-var LARGEUR_APERCU_PAGE = 300;
-function apercuContenu(nom) {
-    var b = etat.brouillon;
-    if (!b || ['Vos données', 'La mise en page', 'Récapitulatif'].indexOf(nom) === -1 || b.choixExemple || !b.layout || !b.table || !etat.meta.tables[b.table] || !etat.donnees[b.table]) {
-        return null;
-    }
-    var i = indexDe(b.table, b.sampleId);
-    if (i < 0) {
-        return null;
-    }
-    var cfg = cfgBrouillon(b);
-    var geo = geometrie(cfg);
-    var z = LARGEUR_APERCU_PAGE / geo.w;
-    var cadre = creer('div', { classe: 'w-vignette', attrs: { 'aria-hidden': 'true' } });
-    cadre.style.width = Math.round(geo.w * z) + 'px';
-    cadre.style.height = Math.round(geo.h * z) + 'px';
-    setTimeout(function () {
-        if (!document.body.contains(cadre)) {
-            return;
-        }
-        try {
-            var pages = paginerDocument(cfg, { cfg: cfg, tid: b.table, i: i, logos: logosApercu(b), editeur: false }, cadre, {});
-            pages.forEach(function (p, k) { if (k > 0) {
-                cadre.removeChild(p);
-            }
-            else {
-                p.style.transform = 'scale(' + z + ')';
-            } });
-        }
-        catch (e) {
-            logSecurite('AVERTISSEMENT', 'Apercu de l etape non dessine', e);
-        }
-    }, 0);
-    return { contenu: cadre, note: 'La première page, avec la ligne « ' + texteLigneApercu(b, i) + ' ».' };
-}
-function texteLigneApercu(b, i) {
-    var d = etat.donnees[b.table];
-    var v = partiesLibelle(b.table, b.labelCol).map(function (c) { var x = d && d.d[c] ? valeurCellule(d.d[c][i]) : null; return x === null || x === undefined ? '' : String(x); }).filter(Boolean).join(' ');
-    return !v ? 'ligne ' + (i + 1) : v.slice(0, 60);
 }
 var BLOC_MARQUE_SVG = '';
 var BLOC_MARQUE_GEOMETRIE = { largeur: 301.3, hauteur: 283.1, deviseX: 31.4, deviseY: 200.7, deviseEchelle: 0.6 };
@@ -11013,7 +10959,6 @@ function rendreEchec(zone) {
         creer('p', { classe: 'w-texte', texte: 'Les documents n\'ont pas pu être affichés.' }),
         bouton('Réessayer', null, 'refresh-line', initialiser)]));
 }
-var ETAPES = ['Point de départ', 'Vos données', 'La mise en page', 'Le texte du document', 'Pour les utilisateurs', 'Récapitulatif'];
 var ETAPES_PARAM = ['Nom et description', 'Les données', 'Les filtres', 'La page', 'La numérotation', 'L\'impression', 'Vérifier', 'Les droits', 'Partager'];
 var ETAPE_FINALE = 6;
 var SEUIL_RECHERCHE_TABLES = 8;
@@ -11254,7 +11199,6 @@ async function assurerDonneesBrouillon(relire) {
         b.sampleId = l.length ? idDe(b.table, l[0]) : null;
     }
 }
-function nomsEtapes(b) { return b.mode === 'creation' ? ETAPES : ETAPES_PARAM; }
 var ETAPE_TEXTE = 4;
 var TABLE_RETOUCHES = 'RETOUCHES_DES_DOCUMENTS_';
 function idTableRetouches() {
@@ -11539,9 +11483,6 @@ function finRenduAssistant(b, edition) {
         }
         if (document.getElementById('pAlertesVerif')) {
             calculerAlertesVerif();
-        }
-        if (document.getElementById('aApercuCorps')) {
-            majApercu();
         }
     }, 0);
 }
@@ -12167,9 +12108,6 @@ function majApercuBrouillon() {
 function rendreApercuBrouillon() {
     if (document.getElementById('pCourrier')) {
         rendreCourrier();
-    }
-    if (document.getElementById('aApercuCorps')) {
-        majApercu();
     }
     var zone = document.getElementById('pApercuB');
     var b = etat.brouillon;
@@ -13439,7 +13377,6 @@ async function ouvrirEdition() {
 var DELAI_AUTOSAVE_MS = 900;
 function majAttente() {
     var b = etat.brouillon;
-    majApercu();
     if (b && document.getElementById('pApercuB') && document.querySelector('.w-fu-centre')) {
         majApercuBrouillon();
     }
