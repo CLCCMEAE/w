@@ -699,7 +699,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.3.1';
+var VERSION_WIDGET = '1.3.2';
 var ID_TRAITEMENT = 'TRAITEMENT_WUITACHATS', TITRE_TRAITEMENT = '🔑 TRAITEMENT WUITACHATS ⚡', NOM_PAGE_TRAITEMENT = '📥 🛒 Traiter les achats';
 var SCENES_GESTION_SEULES = ['traiter', 'demandes', 'stats', 'bilan', 'acommander', 'commandes'];
 var SCENES_TRAITEMENT = ['traiter', 'demandes', 'stats', 'bilan', 'acommander', 'commandes', 'catalogue'];
@@ -4692,7 +4692,7 @@ function vueAdmin(racine) {
     var scene = creer('div', { classe: 'w-acc__scene', id: 'aPrincipal' }, [creer('h2', { classe: 'w-titre-fluo', id: 'aTitre', texte: titreScene(), attrs: { tabindex: '-1' } })]);
     mettreEnSections(corps, scene);
     racine.appendChild(creer('div', { classe: 'w-acc' }, [menuAdmin(), scene]));
-    relayer(majCloche(), 'Cloche de la page');
+    relayer(retirerCloche(), 'Cloche retirée du nom de la page');
 }
 function mettreEnSections(corps, scene) {
     var courante = null;
@@ -4852,8 +4852,20 @@ function remplirPersonnes(corps) {
             dbl[p.email] ? { noeuds: [creer('span', { classe: 'bi-alerte-texte', texte: p.email + ' · en double' })] } : p.email, p.service || '', libelleRoles(p)]);
     }), { legende: 'Personnes du poste', tri: 'personnes_' + etat.ongletPersonnes, triDefaut: { col: 0, sens: 'asc' } }));
 }
+function servicesConnus() {
+    var info = etat.t.personnes ? infoColonne(etat.t.personnes, 'SERVICE') : null;
+    var choix = info && info.options && Array.isArray(info.options.choices) ? info.options.choices : [];
+    var l = [];
+    cfg().services.concat(choix, etat.personnes.map(function (p) { return p.service; })).forEach(function (s) {
+        s = ligneBornee(s, 80);
+        if (s && l.indexOf(s) === -1) {
+            l.push(s);
+        }
+    });
+    return l.sort(comparerTexte);
+}
 function optionsServices(courant) {
-    var l = cfg().services.slice();
+    var l = servicesConnus();
     if (courant && l.indexOf(courant) === -1) {
         l.push(courant);
     }
@@ -4891,8 +4903,26 @@ function ouvrirAcces(a) {
         }
         var act = [existe ? ['UpdateRecord', etat.t.personnes, existe.id, champs] : ['AddRecord', etat.t.personnes, null, champs], ['UpdateRecord', etat.t.acces, a.id, { STATUT: 'Acceptée' }]];
         if (service && cfg().services.indexOf(service) === -1) {
-            etat.cfg.services = cfg().services.concat([service]);
-            await ecrireConfig();
+            var cfgAvant = etat.cfg;
+            etat.cfg = configValide(Object.assign({}, cfg(), { services: cfg().services.concat([service]) }));
+            try {
+                afficherLoader('Acceptation…');
+                await ecrireConfig();
+            }
+            catch (e) {
+                etat.cfg = cfgAvant;
+                if (estDelaiDepasse(e)) {
+                    await relireReglage();
+                    masquerLoader();
+                    fermerPanneau();
+                    dessiner();
+                    afficherErreur(TEXTE_NON_CONFIRME + ' La demande d\'accès n\'est pas acceptée.', e);
+                    return;
+                }
+                masquerLoader();
+                afficherErreur(texteRefus(e, 'Vos droits ne permettent pas d\'ajouter le service ' + service + ' à la liste des services : la demande d\'accès n\'est pas acceptée.', 'Le service ' + service + ' n\'a pas pu être ajouté à la liste des services : la demande d\'accès n\'est pas acceptée. Réessayez.', false), e);
+                return;
+            }
             await poserChoix();
         }
         var r = await executer(act, 'Acceptation…');
@@ -4942,22 +4972,6 @@ function ouvrirAjoutPersonne() {
                 f.liste.focus();
                 return;
             }
-            adresses.forEach(function (x) {
-                var n = nomDepuisAdresse(x);
-                var deja = etat.personnes.filter(function (p) { return p.email === x; })[0];
-                var ch = { EMAIL: x, ROLE_ACHATS: deja ? rolesReunis(role, deja.roles) : role, INACTIF: false };
-                if (deja && !deja.actif) {
-                    reactivees.push(nomPersonne(deja));
-                }
-                if (!deja || service) {
-                    ch.SERVICE = service;
-                }
-                if (!deja) {
-                    ch.PRENOM = n.prenom;
-                    ch.NOM = n.nom;
-                }
-                act.push(deja ? ['UpdateRecord', etat.t.personnes, deja.id, ch] : ['AddRecord', etat.t.personnes, null, ch]);
-            });
         }
         else {
             var email = f.email.value.trim().toLowerCase();
@@ -4966,13 +4980,40 @@ function ouvrirAjoutPersonne() {
                 (ligneBornee(f.prenom.value, 80) ? (ligneBornee(f.nom.value, 80) ? f.email : f.nom) : f.prenom).focus();
                 return;
             }
-            if (etat.personnes.some(function (p) { return p.email === email; })) {
+            adresses = [email];
+        }
+        var frais;
+        try {
+            frais = lirePersonnes(await lireTable(etat.t.personnes));
+        }
+        catch (e) {
+            afficherErreur('La liste des personnes n\'a pas pu être relue : rien n\'a été enregistré. Réessayez.', e);
+            return;
+        }
+        if (plusieurs) {
+            adresses.forEach(function (x) {
+                var deja = frais.filter(function (p) { return p.email === x; })[0];
+                if (deja) {
+                    var ch = { ROLE_ACHATS: rolesReunis(role, deja.roles) };
+                    if (!deja.actif) {
+                        ch.INACTIF = false;
+                        reactivees.push(nomPersonne(deja));
+                    }
+                    act.push(['UpdateRecord', etat.t.personnes, deja.id, ch]);
+                }
+                else {
+                    var n = nomDepuisAdresse(x);
+                    act.push(['AddRecord', etat.t.personnes, null, { EMAIL: x, ROLE_ACHATS: role, INACTIF: false, SERVICE: service, PRENOM: n.prenom, NOM: n.nom }]);
+                }
+            });
+        }
+        else {
+            if (frais.some(function (p) { return p.email === adresses[0]; })) {
                 afficherErreur('Cette adresse est déjà dans la liste.');
                 f.email.focus();
                 return;
             }
-            adresses = [email];
-            act.push(['AddRecord', etat.t.personnes, null, { PRENOM: ligneBornee(f.prenom.value, 80), NOM: ligneBornee(f.nom.value, 80).toUpperCase(), EMAIL: email, SERVICE: service, ROLE_ACHATS: role, TELEPHONE: ligneBornee(f.tel.value, 40) }]);
+            act.push(['AddRecord', etat.t.personnes, null, { PRENOM: ligneBornee(f.prenom.value, 80), NOM: ligneBornee(f.nom.value, 80).toUpperCase(), EMAIL: adresses[0], SERVICE: service, ROLE_ACHATS: role, TELEPHONE: ligneBornee(f.tel.value, 40) }]);
         }
         var r = await executer(act, 'Ajout…');
         if (!r) {
@@ -4980,12 +5021,12 @@ function ouvrirAjoutPersonne() {
         }
         fermerPanneau();
         dessiner();
-        rappelPartage(adresses, (adresses.length > 1 ? pluriel(adresses.length, 'personne ajoutée', 'personnes ajoutées') : 'Personne ajoutée') + '.' + (reactivees.length ? ' ' + reactivees.join(', ') + (reactivees.length > 1 ? ' étaient désactivées : elles sont réactivées.' : ' était désactivée : elle est réactivée.') : ''));
+        rappelPartage(adresses, (adresses.length > 1 ? pluriel(adresses.length, 'personne ajoutée', 'personnes ajoutées') : 'Personne ajoutée') + '.' + (reactivees.length ? ' ' + reactivees.join(', ') + (reactivees.length > 1 ? ' étaient inactives : elles sont réactivées pour tous les outils du poste.' : ' était inactive : elle est réactivée pour tous les outils du poste.') : ''));
     };
     var rendre = function () {
         var corps = [groupeRadios('Ajouter', 'npMode', [{ valeur: 'une', libelle: 'Une personne' }, { valeur: 'liste', libelle: 'Une liste d\'adresses' }], plusieurs ? 'liste' : 'une', function (v) { plusieurs = v === 'liste'; rendre(); }, { enLigne: true })];
         if (plusieurs) {
-            corps.push(champ('Adresses', f.liste, { aide: 'Une par ligne. Le prénom et le nom sont repris de l\'adresse.' }));
+            corps.push(champ('Adresses', f.liste, { aide: 'Une par ligne. Le prénom et le nom sont repris de l\'adresse. Une adresse déjà dans la liste reçoit seulement les rôles cochés, en plus des siens : son service ne change pas.' }));
         }
         else {
             corps.push(creer('div', { classe: 'bi-deux' }, [champ('Prénom', f.prenom), champ('Nom', f.nom)]), champ('Adresse e-mail professionnelle', f.email), champ('Téléphone professionnel', f.tel));
@@ -5004,21 +5045,58 @@ function ouvrirFiche(p) {
     var f = { prenom: saisie('fiPrenom', p.prenom), nom: saisie('fiNom', p.nom), email: saisie('fiEmail', p.email, { type: 'email' }), srv: liste('fiService', optionsServices(p.service), p.service, { vide: 'Sans service' }),
         fonction: saisie('fiFonction', p.fonction), tel: saisie('fiTel', p.telephone, { type: 'tel' }) };
     sansAutoremplissage(f);
-    var inactif = caseACocher('fiInactif', 'Inactive : elle ne peut plus rien demander', !p.actif);
+    var inactif = caseACocher('fiInactif', 'Inactive', !p.actif, { aide: 'La personne est désactivée pour tous les outils du poste : elle ne peut plus rien demander, réserver ni valider.' });
     var voir = creer('span', {});
     if (p.email) {
         relayer(lienVoirEnTantQue(p.email).then(function (url) {
             voir.appendChild(creer('a', { classe: 'fr-link', id: 'fiVoir', texte: 'Voir en tant que', attrs: { href: url, target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Voir le document comme ' + nomPersonne(p) + ' (nouvel onglet)' } }));
         }), 'Lien « Voir en tant que »');
     }
+    var rolesAvant = null;
     var enregistrer = async function () {
         var email = f.email.value.trim().toLowerCase();
         if (!ligneBornee(f.nom.value, 80) || (email && !adresseValide(email))) {
             afficherErreur('Indiquez au moins le nom et une adresse valide.');
             return;
         }
-        var r = await executer([['UpdateRecord', etat.t.personnes, p.id, { PRENOM: ligneBornee(f.prenom.value, 80), NOM: ligneBornee(f.nom.value, 80).toUpperCase(), EMAIL: email, SERVICE: f.srv.value, ROLE_ACHATS: rolesCoches('fiRole', p.roles),
-            FONCTION: ligneBornee(f.fonction.value, 120), TELEPHONE: ligneBornee(f.tel.value, 40), INACTIF: inactif.querySelector('input').checked }]], 'Enregistrement…', 'Fiche de ' + nomPersonne(p) + ' enregistrée.');
+        var vu = valeursFiche(p);
+        var apres = { PRENOM: ligneBornee(f.prenom.value, 80), NOM: ligneBornee(f.nom.value, 80), EMAIL: email, SERVICE: f.srv.value,
+            FONCTION: ligneBornee(f.fonction.value, 120), TELEPHONE: ligneBornee(f.tel.value, 40), INACTIF: inactif.querySelector('input').checked };
+        var ch = {};
+        Object.keys(apres).forEach(function (k) { if (apres[k] !== vu[k]) {
+            ch[k] = apres[k];
+        } });
+        var roles = rolesCoches('fiRole', p.roles);
+        if (JSON.stringify(roles) !== rolesAvant) {
+            ch.ROLE_ACHATS = roles;
+        }
+        if (!Object.keys(ch).length) {
+            fermerPanneau();
+            return;
+        }
+        var frais;
+        try {
+            frais = lirePersonnes(await lireTable(etat.t.personnes)).filter(function (x) { return x.id === p.id; })[0];
+        }
+        catch (e) {
+            afficherErreur('La fiche n\'a pas pu être relue : rien n\'a été enregistré. Réessayez.', e);
+            return;
+        }
+        var change = !frais || Object.keys(ch).some(function (k) { return k === 'ROLE_ACHATS' ? JSON.stringify(frais.roles) !== JSON.stringify(p.roles) : valeursFiche(frais)[k] !== vu[k]; });
+        if (change) {
+            try {
+                await lireDonnees();
+                rafraichirMoi();
+            }
+            catch (e2) {
+                logSecurite('INFO', 'Liste des personnes non relue', e2);
+            }
+            fermerPanneau();
+            dessiner();
+            afficherErreur(frais ? 'La fiche de ' + nomPersonne(frais) + ' a été modifiée entre-temps : rien n\'a été enregistré. Vérifiez-la avant de recommencer.' : 'Cette personne n\'est plus dans la liste : rien n\'a été enregistré.');
+            return;
+        }
+        var r = await executer([['UpdateRecord', etat.t.personnes, p.id, ch]], 'Enregistrement…', 'Fiche de ' + nomPersonne(p) + ' enregistrée.');
         if (r) {
             fermerPanneau();
             dessiner();
@@ -5042,17 +5120,116 @@ function ouvrirFiche(p) {
         casesRoles('fiRole', p.roles), inactif, ligneMeta(p)];
     ouvrirPanneau({ titre: nomListe(p), sousTitre: p.email, cle: 'fiche', corps: corps,
         pied: [bouton('Retirer', 'tertiaire', 'delete-line', retirer, { id: 'fiRetirer', desactive: !accesComplet() }), creer('span', { classe: 'w-pousse' }), bouton('Enregistrer', null, null, enregistrer, { id: 'fiEnr', desactive: !accesComplet() })] });
+    rolesAvant = JSON.stringify(rolesCoches('fiRole', p.roles));
+}
+function valeursFiche(p) {
+    return { PRENOM: p.prenom, NOM: p.nom, EMAIL: p.email, SERVICE: p.service, FONCTION: p.fonction, TELEPHONE: p.telephone, INACTIF: !p.actif };
+}
+async function relireReglage() {
+    var avant = { cfg: etat.cfg, cleLigne: etat.cleLigne, temoinParam: etat.temoinParam, devise: etat.devise, biblio: etat.biblio };
+    try {
+        await lireBibliotheque();
+        if (!etat.cfg || !etat.cleLigne) {
+            throw new Error('Réglage introuvable à la relecture');
+        }
+    }
+    catch (e) {
+        Object.keys(avant).forEach(function (k) { etat[k] = avant[k]; });
+        logSecurite('INFO', 'Réglage non relu après délai dépassé', e);
+    }
+    try {
+        await lireDonnees();
+        rafraichirMoi();
+    }
+    catch (e2) {
+        logSecurite('INFO', 'Données non relues après délai dépassé', e2);
+    }
 }
 function ouvrirServices() {
-    var services = cfg().services.slice();
+    var services = servicesConnus();
+    var depart = services.slice();
+    var enregistrerServices = async function () {
+        var ajouts = services.filter(function (x) { return depart.indexOf(x) === -1; });
+        var retraits = depart.filter(function (x) { return services.indexOf(x) === -1; });
+        if (!ajouts.length && !retraits.length) {
+            fermerPanneau();
+            return;
+        }
+        afficherLoader('Enregistrement…');
+        var frais;
+        try {
+            frais = lirePersonnes(await lireTable(etat.t.personnes));
+        }
+        catch (e) {
+            masquerLoader();
+            afficherErreur('La liste des personnes n\'a pas pu être relue : rien n\'a été enregistré. Réessayez.', e);
+            return;
+        }
+        var gardes = retraits.filter(function (x) { return frais.some(function (p) { return p.service === x; }); });
+        var texteGardes = !gardes.length ? '' : gardes.length > 1 ? 'Les services ' + gardes.join(', ') + ' sont maintenant utilisés : ils restent dans la liste.' : 'Le service ' + gardes[0] + ' est maintenant utilisé : il reste dans la liste.';
+        retraits = retraits.filter(function (x) { return gardes.indexOf(x) === -1; });
+        if (!ajouts.length && !retraits.length) {
+            try {
+                await lireDonnees();
+            }
+            catch (e3) {
+                logSecurite('INFO', 'Liste des personnes non relue', e3);
+            }
+            masquerLoader();
+            fermerPanneau();
+            dessiner('aServices');
+            afficherErreur(texteGardes + ' Rien n\'a été enregistré.');
+            return;
+        }
+        var avant = etat.cfg;
+        var l = cfg().services.filter(function (x) { return retraits.indexOf(x) === -1; });
+        ajouts.forEach(function (x) { if (l.indexOf(x) === -1) {
+            l.push(x);
+        } });
+        etat.cfg = configValide(Object.assign({}, cfg(), { services: l.sort(comparerTexte) }));
+        try {
+            await ecrireConfig();
+        }
+        catch (e) {
+            masquerLoader();
+            if (estDelaiDepasse(e)) {
+                await relireReglage();
+                fermerPanneau();
+                dessiner('aServices');
+                afficherErreur(TEXTE_NON_CONFIRME, e);
+                return;
+            }
+            etat.cfg = avant;
+            afficherErreur(texteRefus(e, 'Vos droits ne permettent pas de modifier la liste des services.', 'Les services n\'ont pas été enregistrés. Réessayez.', false), e);
+            return;
+        }
+        try {
+            await poserChoix({ ajouts: ajouts, retraits: retraits });
+        }
+        catch (e) {
+            if (estDelaiDepasse(e)) {
+                await relireReglage();
+            }
+            masquerLoader();
+            fermerPanneau();
+            dessiner('aServices');
+            afficherErreur(estDelaiDepasse(e) ? TEXTE_NON_CONFIRME : 'La liste des services est enregistrée, mais ' + (estRefusDroits(e) || estRefusGeneral(e) ? 'vos droits ne permettent pas de mettre à jour les choix de la colonne SERVICE.' : 'les choix de la colonne SERVICE n\'ont pas été mis à jour.'), e);
+            return;
+        }
+        masquerLoader();
+        fermerPanneau();
+        dessiner('aServices');
+        afficherSucces('Services enregistrés.' + (texteGardes ? ' ' + texteGardes : ''));
+    };
     var rendre = function (focus) {
         var lst = creer('ul', { classe: 'bi-services' }, services.map(function (s, k) {
             var nb = etat.personnes.filter(function (p) { return p.service === s; }).length;
-            return creer('li', {}, [creer('span', { texte: s }), creer('span', { classe: 'w-mention', texte: pluriel(nb, 'personne') }),
-                boutonIcone('Retirer le service ' + s, 'delete-line', function () { services.splice(k, 1); rendre('svNouveau'); }, { variante: 'discret', id: 'svX' + k })]);
+            return creer('li', {}, [creer('span', { texte: s }), creer('span', { classe: 'w-mention', texte: nb ? 'utilisé par ' + pluriel(nb, 'personne') : pluriel(nb, 'personne') }),
+                boutonIcone(nb ? 'Retrait impossible : le service ' + s + ' est utilisé par ' + pluriel(nb, 'personne') : 'Retirer le service ' + s, 'delete-line', function () { services.splice(k, 1); rendre('svNouveau'); }, { variante: 'discret', id: 'svX' + k, desactive: nb > 0 })]);
         }));
         var nouveau = saisie('svNouveau', '', { indice: 'Nom du service' });
-        var ajouter = function () { var v = ligneBornee(nouveau.value, 80); if (v && services.map(normaliser).indexOf(normaliser(v)) === -1) {
+        nouveau.setAttribute('maxlength', '60');
+        var ajouter = function () { var v = ligneBornee(nouveau.value, 60); if (v && services.map(normaliser).indexOf(normaliser(v)) === -1) {
             services.push(v);
             services.sort(comparerTexte);
         } rendre('svNouveau'); };
@@ -5060,24 +5237,9 @@ function ouvrirServices() {
             e.preventDefault();
             ajouter();
         } });
-        remplirPanneau({ corps: [creer('p', { classe: 'w-mention', texte: 'La personne qui valide les demandes d\'un service voit les commandes des personnes de ce service et valide leurs achats hors catalogue. Retirer un service de la liste ne change pas les fiches.' }), lst,
+        remplirPanneau({ corps: [creer('p', { classe: 'w-mention', texte: 'La personne qui valide les demandes d\'un service voit les commandes des personnes de ce service et valide leurs achats hors catalogue. La liste des services est commune aux outils du poste. Un service utilisé par une personne ne peut pas être retiré : changez d\'abord le service de ces personnes.' }), lst,
             creer('div', { classe: 'bi-ajout-ligne' }, [champ('Nouveau service', nouveau), bouton('Ajouter', 'secondaire', 'add-line', ajouter, { petit: true, id: 'svAjout' })])],
-            pied: [creer('span', { classe: 'w-pousse' }), bouton('Annuler', 'secondaire', null, fermerPanneau, { id: 'svNon' }), bouton('Enregistrer', null, null, async function () {
-                etat.cfg = configValide(Object.assign({}, cfg(), { services: services }));
-                try {
-                    afficherLoader('Enregistrement…');
-                    await ecrireConfig();
-                    await poserChoix();
-                    masquerLoader();
-                    afficherSucces('Services enregistrés.');
-                    fermerPanneau();
-                    dessiner();
-                }
-                catch (e) {
-                    masquerLoader();
-                    afficherErreur('Les services n\'ont pas été enregistrés.', e);
-                }
-            }, { id: 'svOui' })] });
+            pied: [creer('span', { classe: 'w-pousse' }), bouton('Annuler', 'secondaire', null, fermerPanneau, { id: 'svNon' }), bouton('Enregistrer', null, null, enregistrerServices, { id: 'svOui' })] });
         var n = focus ? document.getElementById(focus) : null;
         if (n) {
             n.focus();
@@ -5086,47 +5248,42 @@ function ouvrirServices() {
     ouvrirPanneau({ titre: 'Gérer les services', cle: 'services', corps: [], pied: [] });
     rendre('svNouveau');
 }
-var EMOJI_CLOCHE = '🔔', _clocheEnCours = false, _clocheRefusee = false, _clocheCle = null;
-function nomAvecCloche(nom, actif) {
-    var n = String(nom || '').split(EMOJI_CLOCHE + '️').join('').split(EMOJI_CLOCHE).join('').replace(/\s{2,}/g, ' ').trim();
-    if (!actif) {
-        return n;
+var EMOJI_CLOCHE = '🔔', _clocheTentee = false;
+function nomSansCloche(nom) {
+    var n = String(nom || '');
+    var i = n.indexOf(EMOJI_CLOCHE);
+    while (i !== -1) {
+        var fin = i + EMOJI_CLOCHE.length + (n.charAt(i + EMOJI_CLOCHE.length) === '\uFE0F' ? 1 : 0);
+        if (n.charAt(fin) === ' ') {
+            fin++;
+        }
+        else if (i > 0 && n.charAt(i - 1) === ' ') {
+            i--;
+        }
+        n = n.slice(0, i) + n.slice(fin);
+        i = n.indexOf(EMOJI_CLOCHE);
     }
-    var m = n.match(/^(?:\p{Regional_Indicator}{2}|\p{Extended_Pictographic}(?:️|\p{Emoji_Modifier})*(?:‍\p{Extended_Pictographic}(?:️|\p{Emoji_Modifier})*)*)/u);
-    if (m) {
-        return m[0] + ' ' + EMOJI_CLOCHE + ' ' + n.slice(m[0].length).trim();
-    }
-    return EMOJI_CLOCHE + ' ' + n;
+    return n;
 }
-async function majCloche() {
-    if (_clocheEnCours || _clocheRefusee || etat.vue !== 'admin' || etat.niveauAcces !== 'full') {
+async function retirerCloche() {
+    if (_clocheTentee || etat.vue !== 'admin' || !etat.peutParametrer || etat.niveauAcces !== 'full') {
         return;
     }
-    var actif = aTraiter().length + accesATraiter().length > 0;
-    var cle = actif ? '1' : '0';
-    if (cle === _clocheCle) {
-        return;
-    }
-    _clocheEnCours = true;
+    _clocheTentee = true;
     try {
         var vue = vueDeCetteConsole(await lireTable('_grist_Views_section'));
         var v = await lireTable('_grist_Views');
         var k = vue ? v.id.indexOf(vue) : -1;
         if (k !== -1) {
             var nom = String((v.name || [])[k] || '');
-            var voulu = nomAvecCloche(nom, actif);
-            if (voulu && voulu !== nom) {
+            var voulu = nomSansCloche(nom);
+            if (voulu.trim() && voulu !== nom) {
                 await agir([['UpdateRecord', '_grist_Views', vue, { name: voulu }]]);
             }
         }
-        _clocheCle = cle;
     }
     catch (e) {
-        _clocheRefusee = true;
-        logSecurite('INFO', 'Nom de la page non modifié (cloche)', e);
-    }
-    finally {
-        _clocheEnCours = false;
+        logSecurite('INFO', 'Cloche non retirée du nom de la page', e);
     }
 }
 
@@ -6128,29 +6285,38 @@ async function enregistrerConfig(c, focus, suite) {
     }
     dessiner(focus);
 }
-async function poserChoix() {
+async function poserChoix(modif) {
     var c = cfg();
+    var ajouts = modif ? modif.ajouts : [];
+    var retraits = modif ? modif.retraits : [];
     var actions = [];
     var unir = function (a, b) { return a.concat(b.filter(function (x, i) { return x && b.indexOf(x) === i && a.indexOf(x) === -1; })); };
-    var poser = function (tid, col, choix) {
+    var sans = function (l) { return l.filter(function (x) { return retraits.indexOf(x) === -1; }); };
+    var poser = function (tid, col, calcul) {
         var info = tid ? infoColonne(tid, col) : null;
         if (info) {
-            actions.push(['ModifyColumn', tid, col, { widgetOptions: JSON.stringify(Object.assign({}, info.options || {}, { choices: choix })) }]);
+            var avant = info.options && Array.isArray(info.options.choices) ? info.options.choices : [];
+            var choix = calcul(avant);
+            if (JSON.stringify(choix) !== JSON.stringify(avant)) {
+                actions.push(['ModifyColumn', tid, col, { widgetOptions: JSON.stringify(Object.assign({}, info.options || {}, { choices: choix })) }]);
+            }
         }
     };
-    var info0 = etat.t.personnes ? infoColonne(etat.t.personnes, 'SERVICE') : null;
-    var existants = info0 && info0.options && Array.isArray(info0.options.choices) ? info0.options.choices : [];
-    poser(etat.t.personnes, 'SERVICE', unir(unir(c.services.slice().sort(comparerTexte), existants), etat.personnes.map(function (p) { return p.service; })));
-    poser(etat.t.acces, 'SERVICE', c.services.slice().sort(comparerTexte));
-    poser(etat.t.articles, 'CATEGORIE', unir(c.categories.slice(), etat.articles.map(function (a) { return a.categorie; })));
-    if (actions.length) {
-        try {
+    try {
+        await chargerMeta();
+        poser(etat.t.personnes, 'SERVICE', function (ex) { return unir(unir(unir(sans(ex), c.services.slice().sort(comparerTexte)), ajouts), etat.personnes.map(function (p) { return p.service; })); });
+        poser(etat.t.acces, 'SERVICE', function () { return c.services.slice().sort(comparerTexte); });
+        poser(etat.t.articles, 'CATEGORIE', function () { return unir(c.categories.slice(), etat.articles.map(function (a) { return a.categorie; })); });
+        if (actions.length) {
             await agir(actions);
             await chargerMeta();
         }
-        catch (e) {
-            logSecurite('INFO', 'Choix des colonnes non mis à jour', e);
+    }
+    catch (e) {
+        if (modif) {
+            throw e;
         }
+        logSecurite('INFO', 'Choix des colonnes non mis à jour', e);
     }
 }
 function sectionsUtilisateurs(d) { return sectionsPage(d, 'utilisateurs'); }
@@ -6664,6 +6830,7 @@ var AIDE = {
         { q: 'Comment se calcule le bilan des achats ?', r: 'Chaque commande fournisseur compte au prix unitaire payé TTC saisi (réel) ; sans prix payé, au prix du catalogue figé le jour de la commande (estimé) ; sans aucun des deux, elle est comptée « sans prix », jamais pour zéro. La part estimée dit ce qui reste à confirmer, et la liste des lignes estimées ou sans prix permet de compléter. Le tableau par service compte les fournitures servies, au prix du catalogue figé quand elles sont servies.' },
         { q: 'Le prix payé diffère du catalogue', r: 'Dans la commande fournisseur, saisissez le prix payé puis cochez « Mettre à jour le prix du catalogue » (la case n\'apparaît que si le prix saisi diffère) : le nouveau prix vaut pour les commandes suivantes. Les commandes déjà passées gardent le prix du catalogue de leur jour.' },
         { q: 'Qui voit les prix ?', r: 'Les gestionnaires, dans le traitement, le catalogue, les commandes fournisseur et le bilan. Les demandeurs voient le prix du catalogue et le montant estimé de leur demande seulement si le poste l\'a choisi (« Prix affichés aux demandeurs »), jamais le prix payé ni le bilan. Ce réglage ne change que l\'affichage dans le widget : les prix restent lisibles par toute personne qui ouvre les tables du document, le prix du catalogue dans la table des articles et le prix payé dans la table des commandes fournisseur.' },
+        { q: 'Les personnes et les services', r: 'La liste des personnes est commune aux outils du poste : WuitAchats n\'y écrit que les rôles achats, ce que vous changez dans une fiche et, quand vous acceptez une demande d\'accès, l\'adresse, le service, les rôles achats et la réactivation de la personne, même si elle est déjà dans la liste. Une adresse déjà connue, ajoutée par une liste d\'adresses, reçoit seulement les rôles achats cochés (son service ne change pas) et est réactivée si elle était inactive. « Inactive » vaut pour tous les outils du poste. Dans « Gérer les services », un service utilisé par une personne ne peut pas être retiré.' },
         { q: 'Trier un tableau', r: 'Dans les personnes, les demandes d\'accès, les demandes et les commandes fournisseur, cliquez sur le titre d\'une colonne : un premier clic trie par ordre croissant, le suivant par ordre décroissant. Le tri est gardé tant que la page reste ouverte.' },
         { q: 'La recherche ne trouve rien', r: 'Le navigateur a peut-être rempli la case de recherche tout seul. « Effacer la recherche » (croix à droite de la case, ou bouton sous le message) la vide et réaffiche toute la liste.' },
         { q: 'Je ne trouve pas la page des commandes', r: 'Demandez votre accès avec le formulaire de demande d\'accès qui vous a été transmis. Une fois votre demande acceptée, un administrateur vous ouvre le document ; aucun message n\'est envoyé automatiquement.' }
@@ -6870,9 +7037,6 @@ async function actualiser(force) {
         var avant = etat.empreinte;
         await lireDonnees();
         rafraichirMoi();
-        if (etat.vue === 'admin') {
-            relayer(majCloche(), 'Cloche de la page');
-        }
         var saisieEnCours = document.activeElement && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) && document.getElementById('contenu').contains(document.activeElement);
         if ((force || avant !== etat.empreinte || etat.phase !== phaseHoraire()) && !saisieEnCours) {
             if (etat.modaleOuverte) {
