@@ -328,6 +328,16 @@
     .wb-pastille { display: inline-flex; align-items: center; gap: .25rem; padding: 0 .5rem; border: 1px solid var(--border-default-grey); background: var(--background-default-grey); color: var(--text-default-grey); font-size: .8125rem; line-height: 1.5rem; }
     .wb-sous-titre { margin: .5rem 0 0; font-size: 1rem; line-height: 1.5rem; }
     .wb-table-cadre { overflow-x: auto; }
+    .wb-recherche { display: flex; align-items: center; gap: .25rem; }
+    .wb-recherche .fr-input { flex: 1; margin-top: 0; }
+    .wb-recherche input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+    .wb-vide-recherche { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin: .5rem 0; }
+    .wb-vide-recherche p { margin: 0; }
+    .wb-tri { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: .25rem; text-align: left; }
+    .wb-tri:hover { text-decoration: underline; }
+    .wb-tri:focus-visible { outline: 2px solid var(--border-active-blue-france); outline-offset: 2px; }
+    .wb-table th[aria-sort] .wb-tri { color: var(--text-title-grey); font-weight: 700; }
+    .wb-tri__icone::before { --icon-size: 1rem; }
     .wb-table { border-collapse: collapse; width: 100%; font-size: .875rem; }
     .wb-table th { text-align: left; font-weight: 500; font-size: .8125rem; color: var(--text-mention-grey); padding: .375rem .5rem; border-bottom: 1px solid var(--border-default-grey); white-space: nowrap; }
     .wb-table td { padding: .5rem; border-bottom: 1px solid var(--border-default-grey); vertical-align: middle; }
@@ -579,6 +589,8 @@
     .ac-st--hc { background: var(--background-contrast-purple-glycine); color: var(--text-label-purple-glycine); }
     .ac-st--doublon { background: var(--background-contrast-error); color: var(--text-default-error); }
     .ac-numero { margin: 0; font-weight: 700; font-size: 1rem; color: var(--text-title-grey); }
+    .ac-prix-catalogue { margin-top: .5rem; }
+    #cfPrixInfo:empty { display: none; }
     .ac-rouge { color: var(--text-default-error); font-weight: 700; }
     .ac-carte--retard { box-shadow: inset .25rem 0 0 var(--border-plain-error); }
     .ac-carte__droite { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem .75rem; }
@@ -627,6 +639,7 @@
     .ac-panier { color: inherit; margin-top: 1rem; padding: .75rem 1rem; background: var(--background-alt-grey); border: 1px solid var(--border-default-grey); }
     .ac-panier__liste > li { display: flex; justify-content: space-between; gap: .75rem; font-size: .875rem; }
     .ac-panier-vide { margin: 0; font-size: .875rem; color: var(--text-mention-grey); }
+    .ac-panier__estime { margin: .5rem 0 0; font-size: .875rem; font-weight: 700; }
     .ac-trait { margin: 0; padding: .75rem 0; border-top: 1px solid var(--border-default-grey); display: grid; grid-template-columns: 1fr auto; gap: .5rem .75rem; align-items: start; }
     .ac-trait > .bi-motif, .ac-trait > details, .ac-trait > .ve-suivi { grid-column: 1 / -1; }
     .ac-trait__infos { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .25rem; min-width: 0; }
@@ -637,6 +650,7 @@
     .ac-jauge { display: block; max-width: 12rem; margin-top: .25rem; }
     .ac-jauge--bas .wb-barre__plein { background: var(--background-flat-error); }
     .ac-grise { opacity: .6; }
+    .ac-bilan__total th, .ac-bilan__total td { font-weight: 700; }
     @media (max-width: 40em) {
         .ac-trait { grid-template-columns: 1fr; }
         .ac-trait__actions { justify-content: flex-start; }
@@ -685,10 +699,10 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.24';
+var VERSION_WIDGET = '1.3.0';
 var ID_TRAITEMENT = 'TRAITEMENT_WUITACHATS', TITRE_TRAITEMENT = '🔑 TRAITEMENT WUITACHATS ⚡', NOM_PAGE_TRAITEMENT = '📥 🛒 Traiter les achats';
-var SCENES_GESTION_SEULES = ['traiter', 'demandes', 'stats', 'acommander', 'commandes'];
-var SCENES_TRAITEMENT = ['traiter', 'demandes', 'stats', 'acommander', 'commandes', 'catalogue'];
+var SCENES_GESTION_SEULES = ['traiter', 'demandes', 'stats', 'bilan', 'acommander', 'commandes'];
+var SCENES_TRAITEMENT = ['traiter', 'demandes', 'stats', 'bilan', 'acommander', 'commandes', 'catalogue'];
 var HOMOLOGUE = false;
 var NOM_WIDGET = 'WuitAchats';
 var ID_CENTRALE = 'BIBLIOTHEQUE_CENTRALE';
@@ -760,6 +774,7 @@ var CONFIG_DEFAUT = {
     stock: false,
     stockVisible: true,
     stockBloquant: false,
+    prixDemandeurs: false,
     delai: 0,
     message: '',
     serviceFormulaire: true,
@@ -802,6 +817,7 @@ function colonnesTables(ids) {
             { id: 'FOURNISSEUR', type: 'Text', label: 'FOURNISSEUR HABITUEL', description: 'Fournisseur proposé quand on commande cet article.' },
             { id: 'STOCK', type: 'Int', label: 'QUANTITÉ EN STOCK', description: 'Utilisée si le poste suit le stock : augmentée à la réception, diminuée quand une demande est servie.' },
             { id: 'SEUIL', type: 'Int', label: 'SEUIL D\'ALERTE', description: 'Utilisé si le poste suit le stock : sous ce seuil, l\'article est à commander.' },
+            { id: 'PRIX_UNITAIRE_TTC', type: 'Numeric', label: 'PRIX UNITAIRE TTC', widgetOptions: OPTIONS_PRIX, description: 'Prix unitaire toutes taxes comprises, dans la devise du pays choisie dans la page Admin. Saisi par les gestionnaires dans la fiche de l\'article.' },
             { id: 'INACTIF', type: 'Bool', label: 'DÉSACTIVÉ', description: 'Coché : l\'article n\'est plus proposé ; son historique est gardé.' }
         ],
         lignes: [
@@ -822,6 +838,7 @@ function colonnesTables(ids) {
             { id: 'DEJA_DISPONIBLE', type: 'Bool', label: 'ARTICLE DÉJÀ DISPONIBLE', description: 'Coché par le gestionnaire quand l\'achat hors catalogue n\'a pas besoin d\'être commandé.' },
             { id: 'AGENT_RESPONSABLE', type: ref('personnes'), label: 'AGENT RESPONSABLE', description: 'Gestionnaire qui traite la demande.' },
             { id: 'HISTORIQUE', type: 'Text', label: 'HISTORIQUE', description: 'Étapes de la ligne, avec la date et le nom. Rempli par le widget.' },
+            { id: 'PRIX_CATALOGUE_TTC', type: 'Numeric', label: 'PRIX CATALOGUE TTC AU TRAITEMENT', widgetOptions: OPTIONS_PRIX, description: 'Prix unitaire TTC du catalogue quand la ligne est servie, figé ensuite. Rempli par le widget, pour le bilan par service.' },
             { id: 'SERVICE_BENEFICIAIRE', type: 'Any', label: 'SERVICE DU BÉNÉFICIAIRE', calcul: '$BENEFICIAIRE.SERVICE', description: 'Calculé : sert aux règles d\'accès.' },
             { id: 'EMAIL_DEMANDEUR', type: 'Any', label: 'ADRESSE DU DEMANDEUR', calcul: '($DEMANDEUR.EMAIL or "").strip().lower()', description: 'Calculé : sert aux règles d\'accès.' },
             { id: 'EMAIL_BENEFICIAIRE', type: 'Any', label: 'ADRESSE DU BÉNÉFICIAIRE', calcul: '($BENEFICIAIRE.EMAIL or "").strip().lower()', description: 'Calculé : sert aux règles d\'accès.' }
@@ -838,7 +855,9 @@ function colonnesTables(ids) {
             { id: 'NUMERO_FOURNISSEUR', type: 'Text', label: 'NUMÉRO DE COMMANDE DU FOURNISSEUR', description: 'Facultatif : numéro donné par le fournisseur.' },
             { id: 'LIEN_SUIVI', type: 'Text', label: 'LIEN DE SUIVI', description: 'Facultatif : adresse du suivi de livraison.' },
             { id: 'AGENT_RESPONSABLE', type: ref('personnes'), label: 'AGENT RESPONSABLE', description: 'Gestionnaire qui suit la commande.' },
-            { id: 'HISTORIQUE', type: 'Text', label: 'HISTORIQUE', description: 'Étapes de la commande, avec la date et le nom. Rempli par le widget.' }
+            { id: 'HISTORIQUE', type: 'Text', label: 'HISTORIQUE', description: 'Étapes de la commande, avec la date et le nom. Rempli par le widget.' },
+            { id: 'PRIX_PAYE_TTC', type: 'Numeric', label: 'PRIX UNITAIRE PAYÉ TTC', widgetOptions: OPTIONS_PRIX, description: 'Prix unitaire réellement payé, toutes taxes comprises. Saisi par le gestionnaire ; vide, le bilan estime la ligne au prix du catalogue à la commande.' },
+            { id: 'PRIX_CATALOGUE_TTC', type: 'Numeric', label: 'PRIX CATALOGUE TTC À LA COMMANDE', widgetOptions: OPTIONS_PRIX, description: 'Prix unitaire TTC du catalogue au moment de la commande, figé ensuite. Rempli par le widget.' }
         ],
         acces: [
             { id: 'EMAIL', type: 'Text', label: 'ADRESSE E-MAIL PROFESSIONNELLE', description: 'Adresse e-mail professionnelle, celle qui servira à se connecter.' },
@@ -862,7 +881,7 @@ var etat = {
     cfg: null, cleLigne: null, temoinParam: false, temoinsTentes: false, peutParametrer: false, optionsWidget: {}, modaleOuverte: false,
     t: {}, personnes: [], articles: [], lignes: [], commandes: [], acces: [],
     moi: null, identiteTentee: false, vue: 'chargement',
-    onglet: 'cours', admin: 'traiter', ongletPersonnes: 'toutes', recherchePersonnes: '', filtreTraiter: 'tout', filtreDemandes: 'cours', rechercheDemandes: '',
+    onglet: 'cours', admin: 'traiter', ongletPersonnes: 'toutes', recherchePersonnes: '', tris: {}, filtreTraiter: 'tout', filtreDemandes: 'cours', rechercheDemandes: '',
     ongletArticles: 'actifs', categorieCatalogue: '', ongletCommandes: 'cours',
     pagePubliee: null, pageProtegee: null, initEnCours: false, empreinte: '', nomDoc: ''
 };
@@ -967,6 +986,7 @@ function configValide(o) {
         stock: booleen(o.stock, d.stock),
         stockVisible: booleen(o.stockVisible, d.stockVisible),
         stockBloquant: booleen(o.stockBloquant, d.stockBloquant),
+        prixDemandeurs: booleen(o.prixDemandeurs, d.prixDemandeurs),
         delai: entierBorne(o.delai, 0, 60, d.delai),
         message: String(o.message === undefined ? d.message : o.message || '').replace(/[\u0000-\u0008\u000b-\u001f]/g, ' ').slice(0, 2000),
         serviceFormulaire: booleen(o.serviceFormulaire, d.serviceFormulaire),
@@ -979,6 +999,98 @@ function configValide(o) {
     return c;
 }
 function cfg() { return etat.cfg || configValide({}); }
+var WIDGET_ADMIN = 'WuitAdmin', CLE_DEVISE = 'DEVISE_POSTE';
+var OPTIONS_PRIX = { numMode: 'decimal', decimals: 2, maxDecimals: 4 };
+var COLONNES_PRIX = { articles: ['PRIX_UNITAIRE_TTC'], lignes: ['PRIX_CATALOGUE_TTC'], commandes: ['PRIX_PAYE_TTC', 'PRIX_CATALOGUE_TTC'] };
+var TEXTE_PRIX_ZERO = 'Indiquez un prix supérieur à 0, ou laissez la case vide.';
+function textePrixInvalide() { return 'Indiquez le prix en chiffres, par exemple ' + exemplePrix() + ', ou laissez vide s\'il n\'est pas connu.'; }
+function prixDe(v) { return typeof v === 'number' && isFinite(v) && v > 0 ? Math.round(v * 10000) / 10000 : null; }
+function memePrix(a, b) { return (a === null || a === undefined ? null : Math.round(a * 10000)) === (b === null || b === undefined ? null : Math.round(b * 10000)); }
+var DEVISES_RECENTES = ['SLE', 'XCG', 'ZWG'];
+function deviseValide(v) {
+    var d = typeof v === 'string' ? v.trim() : '';
+    if (!/^[A-Z]{3}$/.test(d)) {
+        return '';
+    }
+    try {
+        if (DEVISES_RECENTES.indexOf(d) === -1 && typeof Intl.supportedValuesOf === 'function' && Intl.supportedValuesOf('currency').indexOf(d) === -1) {
+            logSecurite('INFO', 'Devise ' + d + ' non reconnue par le navigateur : montants sans devise');
+            return '';
+        }
+        new Intl.NumberFormat('fr-FR', { style: 'currency', currency: d });
+    }
+    catch (e) {
+        logSecurite('INFO', 'Devise non reconnue : montants sans devise', e);
+        return '';
+    }
+    return d;
+}
+function decimalesDevise() {
+    if (!etat.devise) {
+        return 2;
+    }
+    try {
+        return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: etat.devise }).resolvedOptions().maximumFractionDigits;
+    }
+    catch (e) {
+        return 2;
+    }
+}
+function exemplePrix() { return decimalesDevise() === 0 ? '1 500' : '0,95'; }
+var _formatMontant = { cle: null, f: null };
+function formatMontant(total) {
+    var d = etat.devise || '';
+    var cle = d + (total ? '|total' : '|unitaire');
+    if (_formatMontant.cle !== cle || !_formatMontant.f) {
+        _formatMontant.f = null;
+        var dec = decimalesDevise();
+        var o = { minimumFractionDigits: dec, maximumFractionDigits: total ? dec : Math.max(dec, 4) };
+        if (d) {
+            try {
+                _formatMontant.f = new Intl.NumberFormat('fr-FR', Object.assign({ style: 'currency', currency: d }, o));
+            }
+            catch (e) {
+                logSecurite('INFO', 'Devise non reconnue : montants sans devise', e);
+            }
+        }
+        _formatMontant.f = _formatMontant.f || new Intl.NumberFormat('fr-FR', o);
+        _formatMontant.cle = cle;
+    }
+    return _formatMontant.f;
+}
+function texteMontant(n) { return formatMontant(false).format(n) + ' TTC'; }
+function texteTotal(n) { return formatMontant(true).format(n) + ' TTC'; }
+function prixSaisie(v) { return v === null || v === undefined ? '' : String(v).replace('.', ','); }
+function lirePrixSaisi(v) {
+    var t = String(v || '').replace(/[\s\u00a0\u202f]/g, '').replace(',', '.');
+    if (!t) {
+        return { vide: true };
+    }
+    if (!/^\d{1,12}(\.\d{1,4})?$/.test(t)) {
+        return { erreur: textePrixInvalide() };
+    }
+    if (!(Number(t) > 0)) {
+        return { erreur: TEXTE_PRIX_ZERO };
+    }
+    return { prix: Number(t) };
+}
+function prixEnPlace(k) { return !!etat.t[k] && COLONNES_PRIX[k].every(function (c) { return !!infoColonne(etat.t[k], c); }); }
+function prixTousEnPlace() { return Object.keys(COLONNES_PRIX).every(prixEnPlace); }
+function prixVisiblesDemandeurs() { return cfg().prixDemandeurs && prixEnPlace('articles'); }
+function aidePrix(paye) {
+    return (paye ? 'Le prix réellement payé, vide par défaut. ' : '') + (etat.devise ? 'En ' + etat.devise + ', toutes taxes comprises, par exemple ' + exemplePrix() + '.' : 'Toutes taxes comprises, par exemple ' + exemplePrix() + '. Devise du pays à choisir dans la page Admin.') +
+        (paye ? ' Laissé vide, le bilan estime la ligne au prix du catalogue à la commande.' : ' Laissez vide si vous ne le connaissez pas.');
+}
+function rappelPrix(main, k) {
+    if (!(k ? prixEnPlace(k) : prixTousEnPlace())) {
+        main.appendChild(alerte('info', null, 'Les colonnes des prix ne sont pas encore dans le document : elles sont ajoutées au chargement du widget par une personne qui a le droit de paramétrer WuitAchats (structure du document ouverte si elle est verrouillée). En attendant, WuitAchats fonctionne sans prix.', { role: 'status', classe: 'wb-hors-section' }));
+        return false;
+    }
+    if (!etat.devise) {
+        main.appendChild(creer('p', { classe: 'w-mention wb-hors-section', texte: 'Devise du pays à choisir dans la page Admin : en attendant, les montants s\'affichent sans devise.' }));
+    }
+    return true;
+}
 function trouverTableParSignature(k) {
     var def = DEF_TABLES[k];
     var noter = etat.cfg && etat.cfg.tables ? etat.cfg.tables[k] : null;
@@ -999,12 +1111,18 @@ async function lireBibliotheque() {
     etat.cfg = null;
     etat.cleLigne = null;
     etat.temoinParam = false;
+    etat.devise = '';
     etat.biblio = trouverCentrale();
     if (!etat.biblio) {
         return;
     }
     var d = await lireTable(etat.biblio);
+    var deviseLue = false;
     for (var i = 0; i < (d.id || []).length; i++) {
+        if (!deviseLue && colonneDe(d, 'WIDGET', i) === WIDGET_ADMIN && colonneDe(d, 'CLE', i) === CLE_DEVISE) {
+            etat.devise = deviseValide(colonneDe(d, 'VALEUR', i));
+            deviseLue = true;
+        }
         if (colonneDe(d, 'WIDGET', i) !== NOM_WIDGET) {
             continue;
         }
@@ -1093,6 +1211,7 @@ function lireArticles(d) {
         return Object.assign({ id: id, code: ligneBornee(colonneDe(d, 'CODE', i), 40), libelle: ligneBornee(colonneDe(d, 'LIBELLE', i), 120), categorie: cat,
             unite: ligneBornee(colonneDe(d, 'UNITE', i), 60), fournisseur: ligneBornee(colonneDe(d, 'FOURNISSEUR', i), 120),
             stock: entierBorne(colonneDe(d, 'STOCK', i), -999999, 999999, 0), seuil: entierBorne(colonneDe(d, 'SEUIL', i), 0, 999999, 0),
+            prix: prixDe(colonneDe(d, 'PRIX_UNITAIRE_TTC', i)),
             actif: colonneDe(d, 'INACTIF', i) !== true }, meta(d, i));
     });
 }
@@ -1106,7 +1225,8 @@ function lireLignes(d) {
             QUANTITE: entierBorne(colonneDe(d, 'QUANTITE', i), 0, QUANTITE_MAX, 1), QUANTITE_SERVIE: entierBorne(colonneDe(d, 'QUANTITE_SERVIE', i), 0, QUANTITE_MAX, null),
             ECHEANCE: jourDeSec(ech), COMMENTAIRE: texteBorne(colonneDe(d, 'COMMENTAIRE', i), 1000), STATUT: STATUTS.indexOf(st) !== -1 ? st : ST.attente,
             MOTIF_STATUT: texteBorne(colonneDe(d, 'MOTIF_STATUT', i), 500), DEJA_DISPONIBLE: colonneDe(d, 'DEJA_DISPONIBLE', i) === true,
-            AGENT_RESPONSABLE: refDe(colonneDe(d, 'AGENT_RESPONSABLE', i)), HISTORIQUE: lireHistorique(colonneDe(d, 'HISTORIQUE', i)) }, meta(d, i));
+            AGENT_RESPONSABLE: refDe(colonneDe(d, 'AGENT_RESPONSABLE', i)), HISTORIQUE: lireHistorique(colonneDe(d, 'HISTORIQUE', i)),
+            PRIX_CATALOGUE_TTC: prixDe(colonneDe(d, 'PRIX_CATALOGUE_TTC', i)) }, meta(d, i));
     });
 }
 function lireCommandes(d) {
@@ -1118,7 +1238,8 @@ function lireCommandes(d) {
             STATUT: STATUTS_CMD.indexOf(st) !== -1 ? st : CMD.aCommander, QUANTITE: entierBorne(colonneDe(d, 'QUANTITE', i), 0, 999999, 0),
             QUANTITE_RECUE: entierBorne(colonneDe(d, 'QUANTITE_RECUE', i), 0, 999999, null), NUMERO_FOURNISSEUR: ligneBornee(colonneDe(d, 'NUMERO_FOURNISSEUR', i), 80),
             LIEN_SUIVI: /^https:\/\/[^\s"'<>]+$/i.test(lien) ? lien : '', AGENT_RESPONSABLE: refDe(colonneDe(d, 'AGENT_RESPONSABLE', i)),
-            HISTORIQUE: lireHistorique(colonneDe(d, 'HISTORIQUE', i)) }, meta(d, i));
+            HISTORIQUE: lireHistorique(colonneDe(d, 'HISTORIQUE', i)), PRIX_PAYE_TTC: prixDe(colonneDe(d, 'PRIX_PAYE_TTC', i)),
+            PRIX_CATALOGUE_TTC: prixDe(colonneDe(d, 'PRIX_CATALOGUE_TTC', i)) }, meta(d, i));
     });
 }
 function lireAcces(d) {
@@ -1383,6 +1504,57 @@ async function completerColonnes(tid, colonnes) {
     if (manquantes.length) {
         await chargerMeta();
     }
+}
+async function ajouterColonnesPrix() {
+    var cols = colonnesTables(etat.t);
+    var ajout = false;
+    var cles = Object.keys(COLONNES_PRIX);
+    for (var i = 0; i < cles.length; i++) {
+        var tid = etat.t[cles[i]];
+        var ids = COLONNES_PRIX[cles[i]];
+        var defs = tid ? (cols[cles[i]] || []).filter(function (c) { return ids.indexOf(c.id) !== -1; }) : [];
+        for (var j = 0; j < defs.length; j++) {
+            try {
+                await chargerMeta();
+                var idMin = defs[j].id.toLowerCase();
+                var visibles = etat.meta.colonnes[tid] || [];
+                if (visibles.some(function (c) { return c.colId.toLowerCase() === idMin; })) {
+                    continue;
+                }
+                var homonyme = visibles.filter(function (c) { return normaliser(c.label) === normaliser(defs[j].label) || c.colId.toLowerCase().indexOf(idMin) === 0; })[0];
+                if (!visibles.length || homonyme) {
+                    logSecurite('INFO', 'Colonne ' + defs[j].id + ' non ajoutée à ' + tid + (homonyme ? ' : colonne « ' + homonyme.colId + ' » de même libellé déjà présente' : ' : colonnes de la table non visibles'));
+                    continue;
+                }
+                var donnees = await lireTable(tid);
+                if (donnees && Object.keys(donnees).some(function (k) { return k.toLowerCase() === idMin; })) {
+                    logSecurite('INFO', 'Colonne ' + defs[j].id + ' non ajoutée à ' + tid + ' : déjà présente, description non visible');
+                    continue;
+                }
+                var rep = await agir([['AddColumn', tid, defs[j].id, { type: 'Numeric', label: defs[j].label, isFormula: false, formula: '' }]]);
+                var cree = rep && rep.retValues && rep.retValues[0] ? rep.retValues[0].colId : defs[j].id;
+                if (String(cree).toLowerCase() !== idMin) {
+                    await agir([['RemoveColumn', tid, cree]]);
+                    logSecurite('INFO', 'Colonne ' + defs[j].id + ' déjà présente dans ' + tid + ' sans être visible : doublon ' + cree + ' retiré');
+                    continue;
+                }
+                ajout = true;
+                await chargerMeta();
+                var info = infoColonne(tid, defs[j].id);
+                if (info) {
+                    await agir([['ModifyColumn', tid, defs[j].id, { type: 'Numeric', widgetOptions: JSON.stringify(defs[j].widgetOptions) }], ['UpdateRecord', '_grist_Tables_column', info.ref, { description: defs[j].description }]]);
+                }
+            }
+            catch (e) {
+                logSecurite('INFO', 'Colonne ' + defs[j].id + ' non ajoutée à ' + tid, e);
+                if (e && (e.refusStructure || estRefusDroits(e))) {
+                    logSecurite('INFO', 'Ajout des colonnes des prix arrêté : structure refusée');
+                    return ajout;
+                }
+            }
+        }
+    }
+    return ajout;
 }
 async function creerListes() {
     await chargerMeta();
@@ -2479,7 +2651,7 @@ function toast(message, opts) {
     _toast.surFermeture = opts.surFermeture || null;
     z.hidden = false;
     _toast.texte = setTimeout(function () { _toast.texte = null; msg.textContent = message || ''; }, 50);
-    var duree = opts.duree === undefined ? (_toast.type === 'erreur' || _toast.type === 'avertissement' ? 10000 : (opts.action ? 12000 : 6000)) : opts.duree;
+    var duree = opts.duree === undefined ? (_toast.type === 'erreur' ? 0 : _toast.type === 'avertissement' ? 10000 : (opts.action ? 12000 : 6000)) : opts.duree;
     if (duree > 0) {
         _toast.minuterie = setTimeout(function () { fermerToast(true); }, duree);
     }
@@ -3503,13 +3675,95 @@ function barre(valeur, max, o) {
     b.firstChild.style.width = pc + '%';
     return b;
 }
+var _effacerRecherche = {};
+function nomChampUnique(id) { return 'wa_' + id + '_' + Math.random().toString(36).slice(2, 10); }
+function champRecherche(id, valeur, o) {
+    var input = creer('input', { classe: 'fr-input', id: id, valeur: valeur || '', attrs: { type: 'search', name: nomChampUnique(id), placeholder: o.indice || null, 'aria-label': o.aria || null, autocapitalize: 'off', spellcheck: 'false' } });
+    var vider = function () {
+        input.value = '';
+        maj();
+        o.quandChange('');
+        if (document.contains(input)) {
+            input.focus();
+        }
+    };
+    var effacer = boutonIcone('Effacer la recherche', iconeDispo(['close-line', 'close-circle-line']), vider, { id: id + 'Effacer', variante: 'tertiaire', attrs: { 'aria-controls': id } });
+    var maj = function () { effacer.hidden = !input.value; };
+    input.addEventListener('input', function () { maj(); o.quandChange(input.value); });
+    maj();
+    _effacerRecherche[id] = vider;
+    return { cadre: creer('div', { classe: 'wb-recherche' + (o.classe ? ' ' + o.classe : '') }, [input, effacer]), input: input };
+}
+function videRecherche(aucun, q, idChamp) {
+    return creer('div', { classe: 'wb-vide-recherche' }, [creer('p', { classe: 'w-texte', texte: aucun + ' ne correspond à « ' + String(q || '').trim() + ' ».' }),
+        bouton('Effacer la recherche', 'secondaire', null, function () { if (_effacerRecherche[idChamp]) {
+            _effacerRecherche[idChamp]();
+        } }, { petit: true, id: idChamp + 'Vide' })]);
+}
+function valeurTri(cellule) {
+    var v = cellule ? cellule.getAttribute('data-tri') : '';
+    return v !== null && v !== undefined ? v : String(cellule.textContent || '').trim();
+}
+function comparerTri(a, b) {
+    var na = /^-?\d+(\.\d+)?$/.test(a), nb = /^-?\d+(\.\d+)?$/.test(b);
+    return na && nb ? Number(a) - Number(b) : comparerTexte(a, b);
+}
 function tableau(entetes, lignes, o) {
     o = o || {};
+    var corps = creer('tbody', {}, lignes);
+    var ths = [];
+    var appliquerTri = function (trier) {
+        var t = etat.tris[o.tri] || o.triDefaut || null;
+        ths.forEach(function (th, i) {
+            var ic = th.querySelector('.wb-tri__icone');
+            var actif = !!t && t.col === i;
+            if (actif) {
+                th.setAttribute('aria-sort', t.sens === 'desc' ? 'descending' : 'ascending');
+            }
+            else {
+                th.removeAttribute('aria-sort');
+            }
+            if (ic) {
+                var neutre = iconeDispo(['arrow-up-down-line', '-absente-']);
+                ic.className = 'wb-tri__icone fr-icon--sm ' + (actif ? 'fr-icon-arrow-' + (t.sens === 'desc' ? 'down' : 'up') + '-s-line' : (neutre === '-absente-' ? '' : 'fr-icon-' + neutre));
+            }
+        });
+        if (!trier || !t) {
+            return;
+        }
+        var sens = t.sens === 'desc' ? -1 : 1;
+        Array.prototype.slice.call(corps.children).map(function (tr, k) { return { tr: tr, k: k, v: valeurTri(tr.children[t.col]) }; }).sort(function (x, y) {
+            if ((x.v === '') !== (y.v === '')) {
+                return x.v === '' ? 1 : -1;
+            }
+            return sens * comparerTri(x.v, y.v) || x.k - y.k;
+        }).forEach(function (x) { corps.appendChild(x.tr); });
+    };
     var t = creer('table', { classe: 'wb-table' + (o.classe ? ' ' + o.classe : ''), id: o.id }, [
         o.legende ? creer('caption', { classe: o.legendeVisible ? 'wb-table__legende' : 'fr-sr-only', texte: o.legende }) : null,
-        creer('thead', {}, [creer('tr', {}, entetes.map(function (e) { return creer('th', { texte: e.texte !== undefined ? e.texte : e, classe: e.classe, attrs: { scope: 'col' } }, e.sr ? [creer('span', { classe: 'fr-sr-only', texte: e.sr })] : null); }))]),
-        creer('tbody', {}, lignes)
+        creer('thead', {}, [creer('tr', {}, entetes.map(function (e, i) {
+            var lib = e.texte !== undefined ? e.texte : e;
+            var th;
+            if (o.tri && lib && !e.sansTri) {
+                var b = creer('button', { classe: 'wb-tri', id: (o.id || 'wTri_' + o.tri) + '_col' + i, attrs: { type: 'button' } }, [lib, creer('span', { classe: 'wb-tri__icone', attrs: { 'aria-hidden': 'true' } })]);
+                b.addEventListener('click', function () {
+                    var c = etat.tris[o.tri] || o.triDefaut || null;
+                    etat.tris[o.tri] = { col: i, sens: c && c.col === i && c.sens !== 'desc' ? 'desc' : 'asc' };
+                    appliquerTri(true);
+                });
+                th = creer('th', { classe: e.classe, attrs: { scope: 'col' } }, [b]);
+            }
+            else {
+                th = creer('th', { texte: lib, classe: e.classe, attrs: { scope: 'col' } }, e.sr ? [creer('span', { classe: 'fr-sr-only', texte: e.sr })] : null);
+            }
+            ths.push(th);
+            return th;
+        }))]),
+        corps
     ]);
+    if (o.tri) {
+        appliquerTri(!!etat.tris[o.tri]);
+    }
     return creer('div', { classe: 'wb-table-cadre' }, [t]);
 }
 function ligneTableau(cellules, o) {
@@ -3528,8 +3782,14 @@ function ligneTableau(cellules, o) {
                 td.className = c.classe;
             }
         }
+        else if (c && typeof c === 'object' && c.texte !== undefined) {
+            td.textContent = c.texte === null ? '' : String(c.texte);
+        }
         else {
             td.textContent = c === null || c === undefined ? '' : String(c);
+        }
+        if (c && typeof c === 'object' && !c.nodeType && c.tri !== undefined && c.tri !== null) {
+            td.setAttribute('data-tri', String(c.tri));
         }
         tr.appendChild(td);
     });
@@ -3629,11 +3889,12 @@ async function controlerAvantEcriture(actions, o) {
     var stock = o.stockRelatif ? actions.filter(function (a) { return a[1] === etat.t.articles && aChamp(a, 'STOCK'); }) : [];
     var stockVu = stock.map(function (a) { var art = articleParId(a[2]); return art ? art.stock : null; });
     var attendu = o.attendu || null;
-    if (!aVerifier.length && !stock.length && !attendu) {
+    var prixVus = o.prixVus || [];
+    if (!aVerifier.length && !stock.length && !attendu && !prixVus.length) {
         return { actions: actions };
     }
     var tids = [];
-    aVerifier.concat(stock).concat(attendu ? [[null, attendu.table]] : []).forEach(function (a) {
+    aVerifier.concat(stock).concat(attendu ? [[null, attendu.table]] : []).concat(prixVus.map(function (x) { return [null, x.table]; })).forEach(function (a) {
         if (tids.indexOf(a[1]) === -1) {
             tids.push(a[1]);
         }
@@ -3647,6 +3908,13 @@ async function controlerAvantEcriture(actions, o) {
         var ka = (ta.id || []).indexOf(attendu.id);
         if (ka === -1 || entierBorne((ta[attendu.col] || [])[ka], 0, 999999, null) !== attendu.valeur) {
             return { erreur: attendu.libelle + ' a changé entre-temps.' };
+        }
+    }
+    for (var p = 0; p < prixVus.length; p++) {
+        var tp = lus[prixVus[p].table];
+        var kp = (tp.id || []).indexOf(prixVus[p].id);
+        if (kp === -1 || !memePrix(prixDe((tp[prixVus[p].col] || [])[kp]), prixVus[p].valeur)) {
+            return { erreur: prixVus[p].libelle + ' a changé entre-temps.' };
         }
     }
     for (var j = 0; j < aVerifier.length; j++) {
@@ -3820,13 +4088,12 @@ function vueUtilisateurs(racine) {
     cont.appendChild(creer('div', { classe: 'w-volet__tete' }, [creer('p', { classe: 'w-volet__titre', texte: 'Recherche et filtres' }),
         bouton('Fermer le panneau', 'discret', 'close-line', function () { etat.voletMobile = false; dessiner('uVoletMobile'); }, { petit: true, iconeSeule: true, id: 'uVoletFermer' })]));
     cont.appendChild(creer('div', { classe: 'w-volet__bloc' }, [bouton('Demander un achat', null, 'add-line', function () { ouvrirCommande({}); }, { id: 'uNouvelle', classe: 'bi-pleine', desactive: !accesComplet() })]));
-    var rech = saisie('uRecherche', etat.rechercheU || '', { type: 'search', indice: 'Numéro, article, personne…' });
     var minuterie = null;
-    rech.addEventListener('input', function () {
-        etat.rechercheU = rech.value;
+    var rech = champRecherche('uRecherche', etat.rechercheU || '', { indice: 'Numéro, article, personne…', quandChange: function (v) {
+        etat.rechercheU = v;
         clearTimeout(minuterie);
         minuterie = setTimeout(function () { remplirListeU(vue); }, 200);
-    });
+    } }).cadre;
     cont.appendChild(creer('section', { classe: 'w-volet__bloc', attrs: { 'aria-labelledby': 'uVoletRech' } }, [titreVolet('search-line', 'Rechercher', 'uVoletRech'),
         creer('div', { classe: 'w-outils__champ' }, [creer('label', { classe: 'fr-sr-only', attrs: { for: 'uRecherche' }, texte: 'Rechercher dans les commandes' }), rech]),
         creer('div', { classe: 'w-filtres__pied' }, [bouton('Effacer les filtres', 'discret', null, function () { etat.rechercheU = ''; etat.statutsMasques = []; dessiner('uEffacer'); }, { petit: true, id: 'uEffacer', desactive: !filtresActifs() })])]));
@@ -3901,7 +4168,7 @@ function remplirListeU(vue) {
         }
     }
     if (!l.length) {
-        zone.appendChild(creer('p', { classe: 'w-mention bi-vide', texte: vue.demandes.length ? 'Aucune commande avec ces filtres.' : (vue.cle === 'cours' ? 'Aucune commande en cours. Cliquez sur « Demander un achat » pour en passer une.' : vue.cle === 'pretes' ? 'Aucune commande prête.' : vue.cle === 'terminees' ? 'Aucune commande terminée.' : 'Aucune commande ici.') }));
+        zone.appendChild(vue.demandes.length && String(etat.rechercheU || '').trim() ? videRecherche('Aucune commande', etat.rechercheU, 'uRecherche') : creer('p', { classe: 'w-mention bi-vide', texte: vue.demandes.length ? 'Aucune commande avec ces filtres.' : (vue.cle === 'cours' ? 'Aucune commande en cours. Cliquez sur « Demander un achat » pour en passer une.' : vue.cle === 'pretes' ? 'Aucune commande prête.' : vue.cle === 'terminees' ? 'Aucune commande terminée.' : 'Aucune commande ici.') }));
         return;
     }
     zone.appendChild(creer('ul', { classe: 've-cartes' }, l.map(function (g, k) { return carteDemande(g, vue.cle, 'uL' + k); })));
@@ -4114,6 +4381,9 @@ function carteArticle(a, k) {
     var ec = commandesEnCours(a.id).length;
     var plein = cfg().stock && cfg().stockBloquant && a.stock <= 0;
     var bloc = [creer('strong', { classe: 'ac-art__nom', texte: a.libelle }), creer('span', { classe: 'w-mention', texte: [a.code, a.unite].filter(Boolean).join(' · ') })];
+    if (prixVisiblesDemandeurs()) {
+        bloc.push(creer('span', { classe: 'w-mention', texte: a.prix !== null ? 'Prix unitaire : ' + texteMontant(a.prix) : 'Prix non indiqué' }));
+    }
     if (stockVisible()) {
         bloc.push(creer('span', { classe: 'ac-stock' + (a.stock <= 0 ? ' ac-stock--vide' : '') }, [creer('strong', { texte: String(Math.max(0, a.stock)) }), ' en stock' + (a.stock <= 0 && ec ? ', commande en cours' : '')]));
     }
@@ -4135,11 +4405,12 @@ function etapeArticles() {
     if (c.hc) {
         return formulaireHC();
     }
-    var rech = saisie('cRecherche', c.recherche, { type: 'search', indice: 'Rechercher un article' });
-    rech.setAttribute('aria-label', 'Rechercher un article du catalogue');
     var minut = null;
-    rech.addEventListener('input', function () { c.recherche = rech.value; clearTimeout(minut); minut = setTimeout(function () { rendreCommande('cRecherche'); }, 250); });
-    l.push(rech);
+    l.push(champRecherche('cRecherche', c.recherche, { indice: 'Rechercher un article', aria: 'Rechercher un article du catalogue', quandChange: function (v) {
+        c.recherche = v;
+        clearTimeout(minut);
+        minut = setTimeout(function () { rendreCommande('cRecherche'); }, v ? 250 : 0);
+    } }).cadre);
     var cats = cfg().categories.filter(function (x) { return articlesActifs().some(function (a) { return a.categorie === x; }); });
     if (cats.length > 1) {
         l.push(creer('ul', { classe: 've-plan-filtres', attrs: { 'aria-label': 'Catégories' } }, [''].concat(cats).map(function (x, k) {
@@ -4151,7 +4422,7 @@ function etapeArticles() {
     }
     var q = normaliser(c.recherche);
     var arts = articlesActifs().filter(function (a) { return (!c.categorie || a.categorie === c.categorie) && (!q || normaliser([a.libelle, a.code, a.categorie].join(' ')).indexOf(q) !== -1); });
-    l.push(arts.length ? creer('ul', { classe: 'ac-catalogue' }, arts.map(carteArticle)) : creer('p', { classe: 'w-mention', texte: articlesActifs().length ? 'Aucun article ne correspond.' : 'Le catalogue est encore vide.' }));
+    l.push(arts.length ? creer('ul', { classe: 'ac-catalogue' }, arts.map(carteArticle)) : (articlesActifs().length && q ? videRecherche('Aucun article', c.recherche, 'cRecherche') : creer('p', { classe: 'w-mention', texte: articlesActifs().length ? 'Aucun article ne correspond.' : 'Le catalogue est encore vide.' })));
     if (cfg().horsCatalogue) {
         l.push(creer('p', {}, [boutonLien('Je ne trouve pas mon article : ajouter un article hors catalogue', function () { c.hc = { description: c.recherche, reference: '', justification: '', quantite: 1 }; rendreCommande('cHcDesc'); }, { id: 'cHc' })]));
     }
@@ -4211,12 +4482,28 @@ function blocPanier(retirable) {
     if (!c.b.lignes.length) {
         return creer('p', { classe: 'w-mention ac-panier-vide', texte: 'Votre panier est vide.' });
     }
+    var prix = prixVisiblesDemandeurs();
     return creer('div', { classe: 'ac-panier' }, [creer('p', { classe: 've-sous', texte: 'Votre panier : ' + pluriel(c.b.lignes.length, 'article') }),
         creer('ul', { classe: 'ac-panier__liste' }, c.b.lignes.map(function (x, k) {
             var a = x.hc ? null : articleParId(x.article);
-            return creer('li', {}, [creer('span', {}, [libellePanier(x), x.hc ? ' ' : null, x.hc ? badgeHC() : null]), creer('span', { texte: quantiteUnite(x.quantite, a ? a.unite : '') }),
+            return creer('li', {}, [creer('span', {}, [libellePanier(x), x.hc ? ' ' : null, x.hc ? badgeHC() : null, prix && a ? creer('span', { classe: 'w-mention ve-bloc', texte: a.prix !== null ? 'Prix unitaire : ' + texteMontant(a.prix) : 'Prix non indiqué' }) : null]), creer('span', { texte: quantiteUnite(x.quantite, a ? a.unite : '') }),
                 retirable ? boutonIcone('Retirer ' + libellePanier(x) + ' du panier', 'delete-line', function () { c.b.lignes.splice(k, 1); rendreCommande('cSuite0'); }, { variante: 'discret', id: 'cX' + k, classe: 'w-infobulle--dessus' }) : null]);
-        }))]);
+        })), prix ? montantEstime(c.b.lignes) : null]);
+}
+function montantEstime(lignes) {
+    var total = 0, sans = 0, avec = 0;
+    lignes.forEach(function (x) {
+        var a = x.hc ? null : articleParId(x.article);
+        if (a && a.prix !== null) {
+            total += a.prix * x.quantite;
+            avec++;
+        }
+        else {
+            sans++;
+        }
+    });
+    var reste = sans ? ' (' + pluriel(sans, 'article hors catalogue ou sans prix non compté', 'articles hors catalogue ou sans prix non comptés') + ')' : '';
+    return creer('p', { classe: 'ac-panier__estime', id: 'cEstime' }, [avec ? 'Montant estimé : ' + texteTotal(total) + reste + '.' : 'Montant estimé : non disponible, aucun article n\'a de prix.']);
 }
 function etapeQuiQuand() {
     var c = _cmd;
@@ -4380,7 +4667,7 @@ function rafraichirMoi() {
     }
 }
 
-var TITRES_ADMIN = { traiter: 'À traiter', demandes: 'Toutes les demandes', stats: 'Statistiques', acommander: 'À commander', commandes: 'Commandes fournisseur', catalogue: 'Le catalogue',
+var TITRES_ADMIN = { traiter: 'À traiter', demandes: 'Toutes les demandes', stats: 'Statistiques', bilan: 'Bilan des achats', acommander: 'À commander', commandes: 'Commandes fournisseur', catalogue: 'Le catalogue',
     personnes: 'Les personnes', reglages: 'La demande et le stock', publier: 'Partager', droits: 'Les droits' };
 function titreScene() { return TITRES_ADMIN[etat.admin] || TITRES_ADMIN.traiter; }
 function accesATraiter() { return etat.acces.filter(function (a) { return a.statut === 'À traiter'; }); }
@@ -4389,7 +4676,7 @@ function vueAdmin(racine) {
         etat.admin = etat.traitement ? 'traiter' : 'catalogue';
     }
     var corps = creer('div', { classe: 'wb-scene-corps' });
-    ({ traiter: vueTraiter, demandes: vueDemandes, stats: vueStats, acommander: vueACommander, commandes: vueCommandes, catalogue: vueCatalogue, personnes: vuePersonnes,
+    ({ traiter: vueTraiter, demandes: vueDemandes, stats: vueStats, bilan: vueBilan, acommander: vueACommander, commandes: vueCommandes, catalogue: vueCatalogue, personnes: vuePersonnes,
         reglages: vueReglages, publier: vuePublier, droits: vueDroits })[etat.admin](corps);
     var scene = creer('div', { classe: 'w-acc__scene', id: 'aPrincipal' }, [creer('h2', { classe: 'w-titre-fluo', id: 'aTitre', texte: titreScene(), attrs: { tabindex: '-1' } })]);
     mettreEnSections(corps, scene);
@@ -4445,6 +4732,7 @@ function menuAdmin() {
         item('À traiter', 'checkbox-circle-line', 'traiter', compte(grouper(aTraiter()).length));
         item('Toutes les demandes', 'list-unordered', 'demandes');
         item('Statistiques', 'bar-chart-box-line', 'stats');
+        item('Bilan des achats', iconeDispo(['funds-line', 'line-chart-line', 'bar-chart-box-line']), 'bilan');
         menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: 'Le stock' }));
         item('À commander', iconeDispo(['shopping-cart-2-line', 'shopping-cart-line', 'error-warning-line']), 'acommander', compte(articlesACommander().length + horsCatalogueACommander().length));
         item('Commandes fournisseur', iconeDispo(['truck-line', 'file-text-line']), 'commandes', compte(etat.commandes.filter(function (c) { return c.STATUT !== CMD.recue; }).length));
@@ -4527,15 +4815,13 @@ function vuePersonnes(main) {
             return;
         }
         main.appendChild(tableau(['Adresse', 'Service', 'Reçue le'], acc.map(function (a, k) {
-            return ligneTableau([{ noeuds: [boutonLien(a.email || nomListe(a), function () { ouvrirAcces(a); }, { id: 'aAc' + k })] }, a.service, texteHorodatage(a.creeLe)]);
-        }), { legende: 'Demandes d\'accès' }));
+            return ligneTableau([{ noeuds: [boutonLien(a.email || nomListe(a), function () { ouvrirAcces(a); }, { id: 'aAc' + k })] }, a.service, { texte: texteHorodatage(a.creeLe), tri: a.creeLe || '' }]);
+        }), { legende: 'Demandes d\'accès', tri: 'acces', triDefaut: { col: 2, sens: 'asc' } }));
         return;
     }
-    var rech = saisie('aRechP', etat.recherchePersonnes, { indice: 'Rechercher un nom, une adresse, un service' });
-    rech.setAttribute('aria-label', 'Rechercher une personne');
     var corps = creer('div', { id: 'aListeP' });
-    rech.addEventListener('input', function () { etat.recherchePersonnes = rech.value; remplirPersonnes(corps); });
-    main.appendChild(creer('div', { classe: 'wb-hors-section bi-recherche' }, [rech]));
+    var rech = champRecherche('aRechP', etat.recherchePersonnes, { indice: 'Nom, e-mail, service ou rôle', aria: 'Rechercher une personne', quandChange: function (v) { etat.recherchePersonnes = v; remplirPersonnes(corps); } });
+    main.appendChild(creer('div', { classe: 'wb-hors-section bi-recherche' }, [rech.cadre]));
     main.appendChild(corps);
     remplirPersonnes(corps);
 }
@@ -4547,13 +4833,13 @@ function remplirPersonnes(corps) {
         .filter(function (p) { return !q || normaliser([p.prenom, p.nom, p.email, p.service, libelleRoles(p)].join(' ')).indexOf(q) !== -1; })
         .sort(function (a, b) { return comparerTexte(nomListe(a), nomListe(b)); });
     if (!l.length) {
-        corps.appendChild(creer('p', { classe: 'w-texte', texte: 'Aucune personne.' }));
+        corps.appendChild(q ? videRecherche('Aucune personne', etat.recherchePersonnes, 'aRechP') : creer('p', { classe: 'w-texte', texte: 'Aucune personne.' }));
         return;
     }
     corps.appendChild(tableau(['Nom', 'Adresse e-mail', 'Service', 'Rôles'], l.map(function (p, k) {
         return ligneTableau([{ noeuds: [boutonLien(nomListe(p), function () { ouvrirFiche(p); }, { id: 'aP' + k })] },
             dbl[p.email] ? { noeuds: [creer('span', { classe: 'bi-alerte-texte', texte: p.email + ' · en double' })] } : p.email, p.service || '', libelleRoles(p)]);
-    }), { legende: 'Personnes du poste' }));
+    }), { legende: 'Personnes du poste', tri: 'personnes_' + etat.ongletPersonnes, triDefaut: { col: 0, sens: 'asc' } }));
 }
 function optionsServices(courant) {
     var l = cfg().services.slice();
@@ -4621,9 +4907,16 @@ function refuserAcces(a) {
                 dessiner();
             } }, { id: 'acOui', classe: 'w-btn-danger' })] });
 }
+function sansAutoremplissage(f) {
+    Object.keys(f).forEach(function (k) { if (f[k] && f[k].id) {
+        f[k].setAttribute('name', nomChampUnique(f[k].id));
+        f[k].setAttribute('autocomplete', 'off');
+    } });
+}
 function ouvrirAjoutPersonne() {
     var f = { prenom: saisie('npPrenom', ''), nom: saisie('npNom', ''), email: saisie('npEmail', '', { type: 'email' }), tel: saisie('npTel', '', { type: 'tel' }),
         srv: liste('npService', optionsServices(''), '', { vide: 'Choisir' }), liste: saisie('npListe', '', { multiligne: true, lignes: 4, indice: 'prenom.nom@exemple.fr' }) };
+    sansAutoremplissage(f);
     var plusieurs = false;
     var ajouter = async function () {
         var role = rolesCoches('npRole', []);
@@ -4699,6 +4992,7 @@ function ouvrirAjoutPersonne() {
 function ouvrirFiche(p) {
     var f = { prenom: saisie('fiPrenom', p.prenom), nom: saisie('fiNom', p.nom), email: saisie('fiEmail', p.email, { type: 'email' }), srv: liste('fiService', optionsServices(p.service), p.service, { vide: 'Sans service' }),
         fonction: saisie('fiFonction', p.fonction), tel: saisie('fiTel', p.telephone, { type: 'tel' }) };
+    sansAutoremplissage(f);
     var inactif = caseACocher('fiInactif', 'Inactive : elle ne peut plus rien demander', !p.actif);
     var voir = creer('span', {});
     if (p.email) {
@@ -4875,6 +5169,10 @@ function vueACommander(main) {
         })));
     }
 }
+var SANS_CASE = {};
+function textePrixCommande(c) {
+    return c.PRIX_PAYE_TTC !== null ? texteMontant(c.PRIX_PAYE_TTC) : c.PRIX_CATALOGUE_TTC !== null ? texteMontant(c.PRIX_CATALOGUE_TTC) + ' (estimé)' : 'sans prix';
+}
 function designationCommande(c) {
     var a = articleParId(c.ARTICLE);
     return c.DESCRIPTION || (a ? a.libelle : 'Article');
@@ -4883,20 +5181,22 @@ function vueCommandes(main) {
     var recues = etat.ongletCommandes === 'recues';
     main.appendChild(titreVue(null, { droite: [segment('aCC', [['cours', 'En cours (' + etat.commandes.filter(function (c) { return c.STATUT !== CMD.recue; }).length + ')'], ['recues', 'Reçues (' + etat.commandes.filter(function (c) { return c.STATUT === CMD.recue; }).length + ')']], recues ? 'recues' : 'cours', function (v) { etat.ongletCommandes = v; dessiner('aCC_' + v); }, 'Commandes affichées'),
         bouton('Nouvelle commande fournisseur', null, 'add-line', function () { ouvrirCommandeFournisseur({}); }, { petit: true, id: 'aNouvCmd', desactive: !accesComplet() || !gereCatalogue() })] }));
+    var prix = rappelPrix(main, 'commandes');
     var l = etat.commandes.filter(function (c) { return (c.STATUT === CMD.recue) === recues; }).sort(function (a, b) { return comparerTexte(b.NUMERO, a.NUMERO); });
     if (!l.length) {
         main.appendChild(creer('p', { classe: 'w-texte', texte: recues ? 'Aucune commande reçue.' : 'Aucune commande en cours. Les articles à commander sont dans « À commander ».' }));
         return;
     }
-    main.appendChild(tableau(['Commande', 'Article', 'Quantité', 'Fournisseur', 'Statut', { texte: '', sr: 'Actions' }], l.map(function (c, k) {
+    main.appendChild(tableau(['Commande', 'Article', 'Quantité'].concat(prix ? ['Prix unitaire TTC'] : [], ['Fournisseur', 'Statut', { texte: '', sr: 'Actions' }]), l.map(function (c, k) {
         var lig = c.LIGNE ? ligneParId(c.LIGNE) : null;
         return ligneTableau([{ noeuds: [boutonLien(c.NUMERO || '?', function () { ouvrirCommandeFournisseur({ commande: c }); }, { id: 'aCm' + k, aria: 'Ouvrir la commande ' + c.NUMERO })] },
             { noeuds: [designationCommande(c), lig ? ' ' : null, lig ? badgeHC() : null, lig ? creer('span', { classe: 'w-mention ve-bloc', texte: 'pour ' + lig.NUMERO }) : null] },
-            c.QUANTITE + (c.QUANTITE_RECUE !== null && c.QUANTITE_RECUE !== c.QUANTITE ? ' (' + c.QUANTITE_RECUE + ' reçu' + (c.QUANTITE_RECUE > 1 ? 's' : '') + ')' : ''),
+            { texte: c.QUANTITE + (c.QUANTITE_RECUE !== null && c.QUANTITE_RECUE !== c.QUANTITE ? ' (' + c.QUANTITE_RECUE + ' reçu' + (c.QUANTITE_RECUE > 1 ? 's' : '') + ')' : ''), tri: c.QUANTITE },
+            prix ? { texte: textePrixCommande(c), tri: c.PRIX_PAYE_TTC !== null ? c.PRIX_PAYE_TTC : (c.PRIX_CATALOGUE_TTC !== null ? c.PRIX_CATALOGUE_TTC : '') } : SANS_CASE,
             { noeuds: [c.FOURNISSEUR, c.LIEN_SUIVI ? creer('a', { classe: 'fr-link fr-link--sm ve-bloc', texte: 'Suivre la livraison', attrs: { href: c.LIEN_SUIVI, target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Suivre la livraison de ' + c.NUMERO + ' (nouvel onglet)' } }) : null] },
             { noeuds: [badgeCommande(c)] },
-            { noeuds: [c.STATUT !== CMD.recue ? bouton('Réceptionner', 'secondaire', null, function () { ouvrirReception(c); }, { petit: true, id: 'aRc' + k, aria: 'Réceptionner ' + c.NUMERO, desactive: !accesComplet() }) : null] }]);
-    }), { legende: 'Commandes fournisseur' }));
+            { noeuds: [c.STATUT !== CMD.recue ? bouton('Réceptionner', 'secondaire', null, function () { ouvrirReception(c); }, { petit: true, id: 'aRc' + k, aria: 'Réceptionner ' + c.NUMERO, desactive: !accesComplet() }) : null] }].filter(function (x) { return x !== SANS_CASE; }));
+    }), { legende: 'Commandes fournisseur', tri: 'commandes_' + (recues ? 'recues' : 'cours'), triDefaut: { col: 0, sens: 'desc' } }));
 }
 function ouvrirCommandeFournisseur(o) {
     var c = o.commande || null;
@@ -4915,6 +5215,51 @@ function ouvrirCommandeFournisseur(o) {
     f.article.addEventListener('change', function () { var x = articleParId(Number(f.article.value)); if (x && !f.four.value) {
         f.four.value = x.fournisseur;
     } });
+    var prixOk = prixEnPlace('commandes');
+    f.prix = creer('input', { classe: 'fr-input bi-nombre', id: 'cfPrix', valeur: prixSaisie(c ? c.PRIX_PAYE_TTC : null), attrs: { type: 'text', inputmode: 'decimal', autocomplete: 'off' } });
+    var majCat = caseACocher('cfMajPrix', 'Mettre à jour le prix du catalogue', false);
+    var majTexte = creer('p', { classe: 'w-mention', id: 'cfPrixInfo' });
+    var majVivant = creer('div', { id: 'cfPrixVivant', attrs: { 'aria-live': 'polite' } }, [majTexte]);
+    majCat.querySelector('input').setAttribute('aria-describedby', 'cfPrixInfo');
+    var majZone = creer('div', { id: 'cfMajZone' }, [majCat]);
+    var articleChoisi = function () { return lig ? null : articleParId(Number(f.article.value) || 0); };
+    var appliquer = bouton('Appliquer le prix du catalogue', 'secondaire', null, function () {
+        var x = articleChoisi();
+        if (x && x.prix !== null) {
+            f.prix.value = prixSaisie(x.prix);
+            majPrix();
+        }
+        f.prix.focus();
+    }, { petit: true, id: 'cfPrixCatalogue', attrs: { type: 'button' } });
+    var appliquerZone = creer('div', { classe: 'ac-prix-catalogue', id: 'cfPrixCatalogueZone' }, [appliquer]);
+    var majPrix = function () {
+        var x = articleChoisi();
+        var avecCatalogue = !!x && x.prix !== null && prixEnPlace('articles');
+        appliquerZone.hidden = !avecCatalogue;
+        appliquer.textContent = avecCatalogue ? 'Appliquer le prix du catalogue (' + texteMontant(x.prix) + ')' : 'Appliquer le prix du catalogue';
+        var p = lirePrixSaisi(f.prix.value);
+        var diff = !!x && prixEnPlace('articles') && !p.erreur && !p.vide && !memePrix(p.prix, x.prix);
+        majZone.hidden = !diff;
+        if (!diff) {
+            majCat.querySelector('input').checked = false;
+        }
+        var t = [];
+        if (c && !lig && x && x.id !== c.ARTICLE) {
+            t.push('Article changé : le prix du catalogue à la commande sera celui de cet article.');
+        }
+        else if (c && !lig) {
+            t.push(c.PRIX_CATALOGUE_TTC !== null ? 'Prix du catalogue à la commande : ' + texteMontant(c.PRIX_CATALOGUE_TTC) + '.' : 'Aucun prix du catalogue enregistré à la commande.');
+        }
+        if (x) {
+            t.push(x.prix !== null ? 'Prix actuel du catalogue : ' + texteMontant(x.prix) + (diff ? ', différent du prix payé.' : '.') : 'Cet article n\'a pas de prix au catalogue.');
+        }
+        if (majTexte.textContent !== t.join(' ')) {
+            majTexte.textContent = t.join(' ');
+        }
+    };
+    f.prix.addEventListener('input', majPrix);
+    f.article.addEventListener('change', majPrix);
+    majPrix();
     var corps = [];
     if (lig) {
         corps.push(creer('p', { classe: 'w-mention' }, ['Achat hors catalogue pour la demande ' + lig.NUMERO + ' (' + nomPersonne(personneParId(lig.BENEFICIAIRE)) + ') ', badgeHC()]), champ('Désignation', f.desc));
@@ -4924,6 +5269,11 @@ function ouvrirCommandeFournisseur(o) {
     }
     corps.push(champ('Fournisseur', f.four), creer('div', { classe: 'bi-deux' }, [champ('Quantité commandée', f.qte), champ('Statut', f.statut)]),
         champ('Numéro de commande du fournisseur (facultatif)', f.num), champ('Lien de suivi (facultatif)', f.lien), champ('Agent responsable', f.resp));
+    var champPrixPaye = champ('Prix unitaire payé TTC', f.prix, { aide: aidePrix(true) });
+    champPrixPaye.appendChild(appliquerZone);
+    if (prixOk) {
+        corps.push(champPrixPaye, majVivant, majZone);
+    }
     if (c) {
         corps.push(blocHistorique(c), ligneMeta(c));
     }
@@ -4946,6 +5296,35 @@ function ouvrirCommandeFournisseur(o) {
         if (!c || c.STATUT !== st) {
             champs.HISTORIQUE = entreeHistorique(c, st);
         }
+        var prixVus = [];
+        var majCatalogue = null;
+        if (prixOk) {
+            var pp = lirePrixSaisi(f.prix.value);
+            if (pp.erreur) {
+                afficherErreur(pp.erreur);
+                f.prix.focus();
+                return;
+            }
+            var paye = pp.vide ? null : pp.prix;
+            var artPrix = lig ? null : articleParId(artId);
+            if (!c) {
+                champs.PRIX_PAYE_TTC = paye;
+                champs.PRIX_CATALOGUE_TTC = artPrix ? artPrix.prix : null;
+            }
+            else {
+                if (!memePrix(paye, c.PRIX_PAYE_TTC)) {
+                    champs.PRIX_PAYE_TTC = paye;
+                    prixVus.push({ table: etat.t.commandes, id: c.id, col: 'PRIX_PAYE_TTC', valeur: c.PRIX_PAYE_TTC, libelle: 'Le prix payé de la commande ' + c.NUMERO });
+                }
+                if (!lig && artId !== c.ARTICLE) {
+                    champs.PRIX_CATALOGUE_TTC = artPrix ? artPrix.prix : null;
+                }
+            }
+            if (artPrix && paye !== null && !memePrix(paye, artPrix.prix) && majCat.querySelector('input').checked && prixEnPlace('articles')) {
+                majCatalogue = ['UpdateRecord', etat.t.articles, artPrix.id, { PRIX_UNITAIRE_TTC: paye }];
+                prixVus.push({ table: etat.t.articles, id: artPrix.id, col: 'PRIX_UNITAIRE_TTC', valeur: artPrix.prix, libelle: 'Le prix de « ' + artPrix.libelle + ' » au catalogue' });
+            }
+        }
         var act = [c ? ['UpdateRecord', etat.t.commandes, c.id, champs] : ['AddRecord', etat.t.commandes, null, champs]];
         if (lig && !c && (lig.STATUT === ST.attente || sansChef(lig))) {
             act.push(['UpdateRecord', etat.t.lignes, lig.id, { STATUT: ST.cours, AGENT_RESPONSABLE: lig.AGENT_RESPONSABLE || (etat.moi ? etat.moi.id : 0), HISTORIQUE: entreeHistorique(lig, ST.cours) }]);
@@ -4954,7 +5333,10 @@ function ouvrirCommandeFournisseur(o) {
         if (art && !lig && champs.FOURNISSEUR && !art.fournisseur) {
             act.push(['UpdateRecord', etat.t.articles, art.id, { FOURNISSEUR: champs.FOURNISSEUR }]);
         }
-        var r = await executer(act, 'Enregistrement…', c ? 'Commande ' + c.NUMERO + ' enregistrée.' : 'Commande fournisseur créée.');
+        if (majCatalogue) {
+            act.push(majCatalogue);
+        }
+        var r = await executer(act, 'Enregistrement…', (c ? 'Commande ' + c.NUMERO + ' enregistrée.' : 'Commande fournisseur créée.') + (majCatalogue ? ' Prix du catalogue mis à jour.' : ''), { prixVus: prixVus });
         if (r) {
             fermerPanneau();
             dessiner();
@@ -5022,6 +5404,7 @@ function vueCatalogue(main) {
     var actifs = etat.ongletArticles !== 'desactives';
     main.appendChild(titreVue(null, { droite: [segment('aCa', [['actifs', 'Actifs (' + etat.articles.filter(function (a) { return a.actif; }).length + ')'], ['desactives', 'Désactivés (' + etat.articles.filter(function (a) { return !a.actif; }).length + ')']], actifs ? 'actifs' : 'desactives', function (v) { etat.ongletArticles = v; dessiner('aCa_' + v); }, 'Articles affichés'),
         bouton('Ajouter un article', null, 'add-line', function () { ouvrirArticle(null); }, { petit: true, id: 'aAjoutArt', desactive: !accesComplet() || !gereCatalogue() })] }));
+    var prix = rappelPrix(main, 'articles');
     var cats = cfg().categories.filter(function (x) { return etat.articles.some(function (a) { return a.categorie === x && a.actif === actifs; }); });
     if (cats.length > 1) {
         main.appendChild(creer('ul', { classe: 've-plan-filtres wb-hors-section', attrs: { 'aria-label': 'Catégories' } }, [''].concat(cats).map(function (x, k) {
@@ -5043,13 +5426,13 @@ function vueCatalogue(main) {
             creer('div', { classe: 'bi-ligne__trajet' }, [creer('strong', {}, [a.libelle, d.libelle(a) ? ' ' : null, d.libelle(a) ? creer('span', { classe: 'bi-st ve-st--attente', texte: 'Libellé en double ?' }) : null]),
                 creer('span', { classe: 'w-mention' }, [a.code, d.code(a) ? ' ' : null, d.code(a) ? creer('span', { classe: 'bi-st ac-st--doublon', texte: 'Code en double' }) : null, (a.code ? ' · ' : '') + [a.categorie, a.unite, a.fournisseur].filter(Boolean).join(' · ')])]),
             creer('div', { classe: 'bi-ligne__etat' }, [e && e.aCommander ? creer('span', { classe: 'bi-st ve-st--refusee', texte: 'À commander' }) : null]),
-            creer('div', { classe: 'bi-ligne__dates' }, cfg().stock ? [creer('strong', { texte: String(Math.max(0, a.stock)) }), ' en stock'] : []),
+            creer('div', { classe: 'bi-ligne__dates' }, (cfg().stock ? [creer('strong', { texte: String(Math.max(0, a.stock)) }), ' en stock'] : []).concat(prix ? [creer('span', { classe: 've-bloc', texte: a.prix !== null ? texteMontant(a.prix) : 'sans prix' })] : [])),
             creer('div', { classe: 'bi-ligne__actions' }, [boutonLien('Fiche', function () { ouvrirArticle(a); }, { id: 'aAr' + k, classe: 'wb-lien--fort', aria: 'Fiche de ' + a.libelle })])
         ]);
     })));
 }
 function ouvrirArticle(a) {
-    var n = a || { id: 0, code: '', libelle: '', categorie: etat.categorieCatalogue || '', unite: '', fournisseur: '', stock: 0, seuil: 0, actif: true };
+    var n = a || { id: 0, code: '', libelle: '', categorie: etat.categorieCatalogue || '', unite: '', fournisseur: '', stock: 0, seuil: 0, prix: null, actif: true };
     var cats = cfg().categories.slice();
     if (n.categorie && cats.indexOf(n.categorie) === -1) {
         cats.push(n.categorie);
@@ -5057,9 +5440,14 @@ function ouvrirArticle(a) {
     var f = { code: saisie('arCode', n.code, { indice: a ? '' : 'Proposé à l\'enregistrement' }), lib: saisie('arLib', n.libelle), cat: liste('arCat', cats.map(function (x) { return { valeur: x, libelle: x }; }), n.categorie, { vide: 'Sans catégorie' }),
         unite: saisie('arUnite', n.unite, { indice: 'ramette, boîte de 50, pièce…' }), four: saisie('arFour', n.fournisseur),
         stock: creer('input', { classe: 'fr-input bi-nombre', id: 'arStock', valeur: String(n.stock), attrs: { type: 'number', min: 0, max: 999999, inputmode: 'numeric' } }),
-        seuil: creer('input', { classe: 'fr-input bi-nombre', id: 'arSeuil', valeur: String(n.seuil), attrs: { type: 'number', min: 0, max: 999999, inputmode: 'numeric' } }) };
+        seuil: creer('input', { classe: 'fr-input bi-nombre', id: 'arSeuil', valeur: String(n.seuil), attrs: { type: 'number', min: 0, max: 999999, inputmode: 'numeric' } }),
+        prix: creer('input', { classe: 'fr-input bi-nombre', id: 'arPrix', valeur: prixSaisie(n.prix), attrs: { type: 'text', inputmode: 'decimal', autocomplete: 'off' } }) };
+    var prixOk = prixEnPlace('articles');
     var actif = caseACocher('arActif', 'Actif : proposé dans les commandes', n.actif);
     var corps = [creer('div', { classe: 'bi-deux' }, [champ('Code', f.code), champ('Unité', f.unite)]), champ('Libellé', f.lib), champ('Catégorie', f.cat), champ('Fournisseur habituel', f.four)];
+    if (prixOk) {
+        corps.push(champ('Prix unitaire TTC', f.prix, { aide: aidePrix(false) }));
+    }
     if (cfg().stock) {
         corps.push(creer('div', { classe: 'bi-deux' }, [champ('Quantité en stock', f.stock), champ('Seuil d\'alerte', f.seuil, { aide: 'Sous ce seuil, l\'article passe dans « À commander ».' })]));
     }
@@ -5090,13 +5478,29 @@ function ouvrirArticle(a) {
         if (code || a) {
             champs.CODE = code;
         }
+        var prixVus = [];
+        if (prixOk) {
+            var pa = lirePrixSaisi(f.prix.value);
+            if (pa.erreur) {
+                afficherErreur(pa.erreur);
+                f.prix.focus();
+                return;
+            }
+            var pn = pa.vide ? null : pa.prix;
+            if (!memePrix(pn, n.prix)) {
+                champs.PRIX_UNITAIRE_TTC = pn;
+                if (a) {
+                    prixVus.push({ table: etat.t.articles, id: a.id, col: 'PRIX_UNITAIRE_TTC', valeur: n.prix, libelle: 'Le prix de « ' + a.libelle + ' »' });
+                }
+            }
+        }
         if (cfg().stock) {
             if (!a || f.stock.value !== String(n.stock)) {
                 champs.STOCK = entierBorne(f.stock.value, 0, 999999, 0);
             }
             champs.SEUIL = entierBorne(f.seuil.value, 0, 999999, 0);
         }
-        var r = await executer([a ? ['UpdateRecord', etat.t.articles, a.id, champs] : ['AddRecord', etat.t.articles, null, champs]], 'Enregistrement…', 'Article « ' + lib + ' » enregistré.');
+        var r = await executer([a ? ['UpdateRecord', etat.t.articles, a.id, champs] : ['AddRecord', etat.t.articles, null, champs]], 'Enregistrement…', 'Article « ' + lib + ' » enregistré.', { prixVus: prixVus });
         if (r) {
             fermerPanneau();
             dessiner();
@@ -5141,6 +5545,16 @@ function carteATraiter(g, k) {
                 creer('td', { texte: texteQuantite(l.QUANTITE, l) }), stock ? creer('td', { classe: 'w-mention', texte: texteStock(a) }) : null, creer('td', {}, [badgeStatut(l)])]);
         }))])]);
 }
+function textePrixLigne(l, a) {
+    if (l.HORS_CATALOGUE) {
+        var cmd = commandeDeLigne(l);
+        return cmd ? 'Commande ' + cmd.NUMERO + ' : ' + (cmd.PRIX_PAYE_TTC !== null ? 'prix payé ' + texteMontant(cmd.PRIX_PAYE_TTC) : 'sans prix payé') : '';
+    }
+    if (l.PRIX_CATALOGUE_TTC !== null) {
+        return 'Prix du catalogue au traitement : ' + texteMontant(l.PRIX_CATALOGUE_TTC);
+    }
+    return a && a.prix !== null ? 'Prix du catalogue : ' + texteMontant(a.prix) : 'Article sans prix au catalogue';
+}
 function vueTraiter(main) {
     var f = filtreTraiterActif() ? etat.filtreTraiter : 'tout';
     if (filtreTraiterActif()) {
@@ -5167,6 +5581,10 @@ function champsValidation(l, servi) {
     var ch = { STATUT: ST.validee, QUANTITE_SERVIE: servi, MOTIF_STATUT: '', HISTORIQUE: entreeHistorique(l, ST.validee, servi !== l.QUANTITE ? servi + ' servi' + (servi > 1 ? 's' : '') + ' sur ' + l.QUANTITE : '') };
     if (!l.AGENT_RESPONSABLE && etat.moi) {
         ch.AGENT_RESPONSABLE = etat.moi.id;
+    }
+    var art = !l.HORS_CATALOGUE && l.ARTICLE ? articleParId(l.ARTICLE) : null;
+    if (art && art.prix !== null && l.PRIX_CATALOGUE_TTC === null && prixEnPlace('lignes')) {
+        ch.PRIX_CATALOGUE_TTC = art.prix;
     }
     return ch;
 }
@@ -5207,12 +5625,17 @@ function ouvrirTraitement(numero, focus) {
     if (!lect) {
         corps.push(champ('Agent responsable', resp));
     }
+    var prixLignes = prixTousEnPlace();
     var lignesUI = g.lignes.map(function (l, k) {
         var a = l.HORS_CATALOGUE ? null : articleParId(l.ARTICLE);
         var aMoi = mesLignes.indexOf(l) !== -1;
         var ouverte = aMoi && pourSGA(l) && accesComplet();
         var infos = [creer('strong', { texte: libelleLigne(l) }), a && a.code ? creer('span', { classe: 'w-mention', texte: ' ' + a.code }) : null, l.HORS_CATALOGUE ? ' ' : null, l.HORS_CATALOGUE ? badgeHC() : null,
             creer('span', { classe: 'w-mention ve-bloc', texte: 'Demandé : ' + texteQuantite(l.QUANTITE, l) + (texteStock(a) ? ' · ' + texteStock(a) : '') })];
+        var tp = prixLignes ? textePrixLigne(l, a) : '';
+        if (tp) {
+            infos.push(creer('span', { classe: 'w-mention ve-bloc', texte: tp }));
+        }
         if (l.HORS_CATALOGUE) {
             if (l.REFERENCE_PROPOSEE) {
                 infos.push(creer('span', { classe: 'w-mention ve-bloc', texte: 'Référence proposée : ' + l.REFERENCE_PROPOSEE }));
@@ -5391,10 +5814,8 @@ function lignesFiltrees() {
     }).sort(function (a, b) { return comparerTexte(b.NUMERO, a.NUMERO) || a.id - b.id; });
 }
 function vueDemandes(main) {
-    var rech = saisie('aRechD', etat.rechercheDemandes, { type: 'search', indice: 'Numéro, article, personne, service' });
-    rech.setAttribute('aria-label', 'Rechercher une demande');
     var corps = creer('div', { id: 'aListeD' });
-    rech.addEventListener('input', function () { etat.rechercheDemandes = rech.value; remplirDemandes(corps); });
+    var rech = champRecherche('aRechD', etat.rechercheDemandes, { indice: 'Numéro, article, personne, service', aria: 'Rechercher une demande', quandChange: function (v) { etat.rechercheDemandes = v; remplirDemandes(corps); } }).cadre;
     main.appendChild(titreVue(null, { droite: [segment('aFD', [['cours', 'En cours'], ['pretes', 'Prêtes'], ['terminees', 'Terminées'], ['toutes', 'Toutes']], etat.filtreDemandes, function (v) { etat.filtreDemandes = v; dessiner('aFD_' + v); }, 'Demandes affichées'),
         boutonIcone('Exporter en CSV', iconeDispo(['file-download-line', 'download-line']), exporterDemandes, { id: 'aCsv', classe: 'w-infobulle--dessus' })] }));
     main.appendChild(creer('div', { classe: 'wb-hors-section bi-recherche' }, [rech]));
@@ -5405,17 +5826,17 @@ function remplirDemandes(corps) {
     vider(corps);
     var l = lignesFiltrees();
     if (!l.length) {
-        corps.appendChild(creer('p', { classe: 'w-texte', texte: 'Aucune demande.' }));
+        corps.appendChild(String(etat.rechercheDemandes || '').trim() ? videRecherche('Aucune demande', etat.rechercheDemandes, 'aRechD') : creer('p', { classe: 'w-texte', texte: 'Aucune demande.' }));
         return;
     }
     corps.appendChild(tableau(['Numéro', 'Pour', 'Article', 'Quantité', 'Échéance', 'Statut', 'Agent responsable'], l.map(function (x, k) {
         var b = personneParId(x.BENEFICIAIRE);
         return ligneTableau([{ noeuds: [boutonLien(x.NUMERO || '?', function () { ouvrirTraitement(x.NUMERO); }, { id: 'aD' + k, aria: 'Ouvrir la demande ' + x.NUMERO })] },
             [nomListe(b), b && b.service].filter(Boolean).join(' · '), { noeuds: [libelleLigne(x), x.HORS_CATALOGUE ? ' ' : null, x.HORS_CATALOGUE ? badgeHC() : null] },
-            texteQuantite(x.QUANTITE, x) + (x.QUANTITE_SERVIE !== null && x.QUANTITE_SERVIE !== x.QUANTITE && (x.STATUT === ST.validee || x.STATUT === ST.remise || x.QUANTITE_SERVIE > 0) ? ' (' + x.QUANTITE_SERVIE + ' servi' + (x.QUANTITE_SERVIE > 1 ? 's' : '') + ')' : ''),
-            { noeuds: [creer('span', { classe: echeanceDepassee(x) ? 'ac-rouge' : null, texte: x.ECHEANCE !== null ? texteEcheance(x.ECHEANCE, { prefixe: false }) : '' })] },
+            { texte: texteQuantite(x.QUANTITE, x) + (x.QUANTITE_SERVIE !== null && x.QUANTITE_SERVIE !== x.QUANTITE && (x.STATUT === ST.validee || x.STATUT === ST.remise || x.QUANTITE_SERVIE > 0) ? ' (' + x.QUANTITE_SERVIE + ' servi' + (x.QUANTITE_SERVIE > 1 ? 's' : '') + ')' : ''), tri: x.QUANTITE },
+            { noeuds: [creer('span', { classe: echeanceDepassee(x) ? 'ac-rouge' : null, texte: x.ECHEANCE !== null ? texteEcheance(x.ECHEANCE, { prefixe: false }) : '' })], tri: x.ECHEANCE !== null ? x.ECHEANCE : '' },
             { noeuds: [badgeStatut(x)] }, x.AGENT_RESPONSABLE ? nomListe(personneParId(x.AGENT_RESPONSABLE)) : '']);
-    }), { legende: 'Demandes' }));
+    }), { legende: 'Demandes', tri: 'demandes', triDefaut: { col: 0, sens: 'desc' } }));
 }
 function celluleDate(j) { return j === null || j === undefined ? '' : dateSaisie(j); }
 function exporterDemandes() {
@@ -5470,6 +5891,124 @@ function vueStats(main) {
     });
 }
 
+function anneeDe(sec) { return typeof sec === 'number' && isFinite(sec) && sec ? String(new Date(partiesDe(sec).jour * 86400000).getUTCFullYear()) : ''; }
+function valeurBilan(q, paye, catalogue) {
+    if (paye !== null && paye !== undefined) {
+        return { reel: q * paye, estime: 0, sansPrix: false };
+    }
+    if (catalogue !== null && catalogue !== undefined) {
+        return { reel: 0, estime: q * catalogue, sansPrix: false };
+    }
+    return { reel: 0, estime: 0, sansPrix: true };
+}
+function lignesBilan() {
+    var achats = etat.commandes.filter(function (c) { return c.QUANTITE > 0; }).map(function (c) {
+        var a = articleParId(c.ARTICLE);
+        return Object.assign({ commande: c, annee: anneeDe(c.creeLe) || anneeDe((c.HISTORIQUE[0] || {}).le), article: designationCommande(c), categorie: a ? a.categorie : (c.LIGNE ? 'Hors catalogue' : ''), fournisseur: c.FOURNISSEUR },
+            valeurBilan(c.QUANTITE, c.PRIX_PAYE_TTC, c.PRIX_CATALOGUE_TTC));
+    });
+    var servies = etat.lignes.filter(function (l) { return (l.STATUT === ST.validee || l.STATUT === ST.remise || (l.STATUT === ST.archivee && l.QUANTITE_SERVIE)) && !l.DEJA_DISPONIBLE; }).map(function (l) {
+        var q = l.QUANTITE_SERVIE !== null ? l.QUANTITE_SERVIE : l.QUANTITE;
+        var cmd = l.HORS_CATALOGUE ? commandeDeLigne(l) : null;
+        var val = dateHistorique(l, ST.validee);
+        return Object.assign({ ligne: l, quantite: q, annee: anneeDe(val && val.le) || anneeDe(l.creeLe), service: serviceDe(l) },
+            l.HORS_CATALOGUE ? valeurBilan(q, cmd ? cmd.PRIX_PAYE_TTC : null, cmd ? cmd.PRIX_CATALOGUE_TTC : null) : valeurBilan(q, null, l.PRIX_CATALOGUE_TTC));
+    }).filter(function (x) { return x.quantite > 0; });
+    return { achats: achats, servies: servies };
+}
+function agregerBilan(liste, cle, vide) {
+    var o = {};
+    liste.forEach(function (x) {
+        var k = cle(x) || vide;
+        var t = o[k] || (o[k] = { nom: k, reel: 0, estime: 0, sans: 0, avec: 0 });
+        t.reel += x.reel;
+        t.estime += x.estime;
+        t.sans += x.sansPrix ? 1 : 0;
+        t.avec += x.sansPrix ? 0 : 1;
+    });
+    return Object.keys(o).map(function (k) { return o[k]; });
+}
+function totalBilan(liste) { return agregerBilan(liste, function () { return 'Total'; }, 'Total')[0] || { nom: 'Total', reel: 0, estime: 0, sans: 0, avec: 0 }; }
+function montantBilan(t, v) { return t.avec || !t.sans ? texteTotal(v) : 'sans prix'; }
+function partEstimee(t) {
+    var tot = t.reel + t.estime;
+    return tot > 0 ? String(Math.round(1000 * t.estime / tot) / 10).replace('.', ',') : '';
+}
+function sectionsBilan(b, choix) {
+    var dans = function (x) { return choix === 'toutes' || x.annee === choix; };
+    var achats = b.achats.filter(dans), servies = b.servies.filter(dans);
+    var tri = function (l) { return l.sort(function (x, y) { return (y.reel + y.estime) - (x.reel + x.estime) || comparerTexte(x.nom, y.nom); }); };
+    return [
+        { titre: 'Par année', entete: 'Année', groupes: agregerBilan(b.achats, function (x) { return x.annee; }, 'Sans date').sort(function (x, y) { return comparerTexte(y.nom, x.nom); }), total: totalBilan(b.achats), note: 'Toutes les années, quelle que soit l\'année choisie.' },
+        { titre: 'Par article', entete: 'Article', groupes: tri(agregerBilan(achats, function (x) { return x.article; }, 'Article')), total: totalBilan(achats) },
+        { titre: 'Par catégorie', entete: 'Catégorie', groupes: tri(agregerBilan(achats, function (x) { return x.categorie; }, 'Sans catégorie')), total: totalBilan(achats) },
+        { titre: 'Par fournisseur', entete: 'Fournisseur', groupes: tri(agregerBilan(achats, function (x) { return x.fournisseur; }, 'Fournisseur non indiqué')), total: totalBilan(achats) },
+        { titre: 'Par service bénéficiaire', entete: 'Service', groupes: tri(agregerBilan(servies, function (x) { return x.service; }, 'Sans service')), total: totalBilan(servies),
+            note: 'Les fournitures servies à chaque service : au prix du catalogue figé quand la ligne est servie (estimé) ou, pour un achat hors catalogue, au prix de sa commande. Ce tableau dit qui a reçu quoi : il ne s\'ajoute pas aux achats et en diffère tant que le stock acheté n\'est pas servi.' }
+    ];
+}
+function lignesTableauBilan(s) {
+    return s.groupes.concat([s.total]).map(function (t, i) {
+        var part = partEstimee(t);
+        return ligneTableau([t.nom, montantBilan(t, t.reel), montantBilan(t, t.estime), montantBilan(t, t.reel + t.estime), part ? part + ' %' : '', t.sans ? pluriel(t.sans, 'ligne sans prix', 'lignes sans prix') : ''], { entete: true, classe: i === s.groupes.length ? 'ac-bilan__total' : null });
+    });
+}
+function vueBilan(main) {
+    if (!rappelPrix(main, null)) {
+        return;
+    }
+    var b = lignesBilan();
+    var annees = [];
+    b.achats.concat(b.servies).forEach(function (x) { if (x.annee && annees.indexOf(x.annee) === -1) {
+        annees.push(x.annee);
+    } });
+    annees.sort().reverse();
+    var courante = String(new Date(aujourdhui() * 86400000).getUTCFullYear());
+    var choix = etat.anneeBilan === 'toutes' || annees.indexOf(etat.anneeBilan) !== -1 ? etat.anneeBilan : (annees.indexOf(courante) !== -1 ? courante : 'toutes');
+    var sel = liste('aBilanAnnee', [{ valeur: 'toutes', libelle: 'Toutes les années' }].concat(annees.map(function (x) { return { valeur: x, libelle: x }; })), choix);
+    sel.setAttribute('aria-label', 'Année du bilan');
+    sel.addEventListener('change', function () { etat.anneeBilan = sel.value; dessiner('aBilanAnnee'); });
+    main.appendChild(titreVue(null, { droite: [sel, boutonIcone('Exporter le bilan en CSV', iconeDispo(['file-download-line', 'download-line']), function () { exporterBilan(b, choix); }, { id: 'aCsvBilan', classe: 'w-infobulle--dessus' })] }));
+    var achats = b.achats.filter(function (x) { return choix === 'toutes' || x.annee === choix; });
+    var t = totalBilan(achats);
+    var part = partEstimee(t);
+    main.appendChild(creer('p', { classe: 'w-texte wb-hors-section', texte: 'Achats ' + (choix === 'toutes' ? 'de toutes les années' : 'de ' + choix) + ' : les commandes fournisseur au prix payé saisi (réel) ou, à défaut, au prix du catalogue à la commande (estimé). Une ligne sans aucun prix est comptée « sans prix », jamais pour zéro.' }));
+    main.appendChild(creer('div', { classe: 'wb-tuiles wb-hors-section' }, [tuile('Total TTC', montantBilan(t, t.reel + t.estime)), tuile('Réel TTC', montantBilan(t, t.reel)),
+        tuile('Estimé TTC', montantBilan(t, t.estime), { detail: part ? part + ' % du total' : '' }), tuile('Sans prix', String(t.sans), { detail: t.sans ? 'à compléter ci-dessous' : '' })]));
+    sectionsBilan(b, choix).forEach(function (s, k) {
+        main.appendChild(creer('h3', { classe: 'wb-sous-titre', id: 'aBilanTitre' + k, texte: s.titre }));
+        if (s.note) {
+            main.appendChild(creer('p', { classe: 'w-mention', texte: s.note }));
+        }
+        main.appendChild(s.groupes.length ? titreTableau(tableau([s.entete, 'Total réel TTC', 'Total estimé TTC', 'Total TTC', 'Part estimée', 'Sans prix'], lignesTableauBilan(s), { id: 'aBilan' + k }), 'aBilanTitre' + k)
+            : creer('p', { classe: 'w-mention', texte: 'Aucune ligne.' }));
+    });
+    var aCompleter = achats.filter(function (x) { return x.sansPrix || x.estime > 0; });
+    main.appendChild(creer('h3', { classe: 'wb-sous-titre', id: 'aBilanCompleterTitre', texte: 'Lignes estimées ou sans prix (' + aCompleter.length + ')' }));
+    main.appendChild(aCompleter.length ? titreTableau(tableau(['Commande', 'Article', 'Quantité', 'Prix unitaire TTC', { texte: '', sr: 'Actions' }], aCompleter.map(function (x, k) {
+        var c = x.commande;
+        return ligneTableau([c.NUMERO || '?', x.article, String(c.QUANTITE), textePrixCommande(c),
+            { noeuds: [boutonLien('Saisir le prix payé', function () { ouvrirCommandeFournisseur({ commande: c }); }, { id: 'aBc' + k, aria: 'Saisir le prix payé de la commande ' + c.NUMERO })] }], { entete: true });
+    }), { id: 'aBilanCompleter' }), 'aBilanCompleterTitre') : creer('p', { classe: 'w-mention', texte: 'Toutes les commandes ont un prix payé.' }));
+}
+function titreTableau(cadre, idTitre) {
+    cadre.querySelector('table').setAttribute('aria-labelledby', idTitre);
+    return cadre;
+}
+function nombreCsv(n) { var d = decimalesDevise(); return (Math.round(n * Math.pow(10, d)) / Math.pow(10, d)).toFixed(d).replace('.', ','); }
+function exporterBilan(b, choix) {
+    var dev = etat.devise ? ' (' + etat.devise + ')' : '';
+    var ent = ['Tableau', 'Libellé', 'Total réel TTC' + dev, 'Total estimé TTC' + dev, 'Total TTC' + dev, 'Part estimée (%)', 'Lignes sans prix'];
+    var lignes = [];
+    sectionsBilan(b, choix).forEach(function (s) {
+        s.groupes.concat([s.total]).forEach(function (t) {
+            var m = function (v) { return t.avec || !t.sans ? nombreCsv(v) : ''; };
+            lignes.push([s.titre + (s.titre === 'Par année' || choix === 'toutes' ? '' : ' ' + choix), t.nom, m(t.reel), m(t.estime), m(t.reel + t.estime), partEstimee(t), t.sans].map(celluleCsv).join(';'));
+        });
+    });
+    telecharger('bilan-achats-' + (choix === 'toutes' ? 'toutes-annees' : choix) + '.csv', '\ufeff' + [ent.map(celluleCsv).join(';')].concat(lignes).join('\r\n'), 'text/csv;charset=utf-8');
+    afficherSucces('Bilan exporté.');
+}
 function copieConfig() { return JSON.parse(JSON.stringify(cfg())); }
 function blocRegle(n, titre, enfants, lecture) {
     return creer('fieldset', { classe: 'wb-bloc', id: 'gBloc' + n, attrs: { disabled: lecture || null } }, [creer('legend', { classe: 'wb-bloc__titre' }, [creer('span', { classe: 'wb-bloc__num', texte: String(n), attrs: { 'aria-hidden': 'true' } }), titre])].concat(enfants));
@@ -5543,7 +6082,8 @@ function vueReglages(main) {
     var st = coche('gStock', 'Suivre le stock', c, 'stock', 'La réception d\'une commande l\'augmente, un article servi le diminue. Un article sous son seuil passe dans « À commander ».');
     var vis = coche('gStockVis', 'Montrer le stock aux agents', c, 'stockVisible');
     var bloq = coche('gStockBloq', 'Empêcher de commander plus que le stock', c, 'stockBloquant');
-    var b2 = blocRegle(2, 'Le stock', [st, vis, bloq], lecture);
+    var prixDem = coche('gPrixDem', 'Prix affichés aux demandeurs', c, 'prixDemandeurs', 'Coché : les demandeurs voient dans le widget le prix unitaire TTC du catalogue et le montant estimé de leur demande, jamais le prix payé ni le bilan. Ce réglage ne change que l\'affichage dans le widget : les prix restent lisibles par toute personne qui ouvre les tables du document, le prix du catalogue dans la table des articles et le prix payé dans la table des commandes fournisseur.');
+    var b2 = blocRegle(2, 'Le stock et les prix', [st, vis, bloq, prixDem], lecture);
     st.querySelector('input').addEventListener('change', function () { gris(vis, !c.stock); gris(bloq, !c.stock); });
     gris(vis, !c.stock);
     gris(bloq, !c.stock);
@@ -6087,7 +6627,8 @@ var AIDE = {
         'Suivre sa commande article par article, la modifier ou l\'annuler tant qu\'elle n\'est pas traitée, refaire une commande passée.',
         'Pour les personnes qui valident : les commandes de leur service et les achats hors catalogue à valider.',
         'Pour les gestionnaires : traiter les commandes, le stock, les commandes fournisseur et le catalogue sur la page « ' + NOM_PAGE_TRAITEMENT + ' », cachée aux agents.',
-        'Pour les gestionnaires : les demandes à traiter avec l\'échéance, « Marquer comme remise » quand les fournitures sont remises, « À commander », les commandes fournisseur jusqu\'à la réception, le catalogue et, en option, le stock.'
+        'Pour les gestionnaires : les demandes à traiter avec l\'échéance, « Marquer comme remise » quand les fournitures sont remises, « À commander », les commandes fournisseur jusqu\'à la réception, le catalogue et, en option, le stock.',
+        'Pour les gestionnaires : les prix TTC, dans la devise du pays choisie dans la page Admin. Le prix unitaire TTC de chaque article (fiche de l\'article), le prix unitaire payé TTC de chaque commande fournisseur (vide par défaut, « Appliquer le prix du catalogue » pour le reprendre), et le « Bilan des achats » par année, article, catégorie, fournisseur et service, exportable en CSV.'
     ],
     avant: [
         'Le widget a besoin de l\'accès complet au document.',
@@ -6099,7 +6640,7 @@ var AIDE = {
         'Suivre sa commande': { titre: 'article par article', points: ['Chaque article a son statut : en attente, en cours, validé, remis, refusé.', '« Prêtes » : validées, à récupérer. « Terminées » : remises, refusées, annulées, ou validées depuis plus de 15 jours.', 'Un motif accompagne chaque refus.', 'Tant que rien n\'est traité, vous pouvez modifier les quantités ou annuler.'] },
         'Pour les personnes qui valident': { titre: 'la vue « Mon service »', points: ['Les commandes des agents de votre service.', 'Les achats hors catalogue à valider en premier : Valider ou Refuser avec un motif.'] },
         'Installer': { titre: 'les listes', points: ['Le widget crée ses listes dans le document et reprend la liste des personnes du poste si elle existe.', 'Vous êtes ajouté comme gestionnaire des achats.'] },
-        'La demande et le stock': { titre: 'les options du poste', points: ['Le hors catalogue, la validation par le service, des gestionnaires à part.', 'Le stock : suivi, visible ou non par les agents, bloquant ou non.', 'Les catégories du catalogue et le message aux agents.'] },
+        'La demande et le stock': { titre: 'les options du poste', points: ['Le hors catalogue, la validation par le service, des gestionnaires à part.', 'Le stock : suivi, visible ou non par les agents, bloquant ou non.', 'Les prix : affichés ou non aux demandeurs dans le widget (prix du catalogue et montant estimé de leur demande, jamais le prix payé ni le bilan). Ce réglage ne change que l\'affichage : les prix restent lisibles par qui ouvre les tables du document.', 'Les catégories du catalogue et le message aux agents.'] },
         'Partager': { titre: 'le formulaire et la page', points: ['« Créer le formulaire » (réservé aux propriétaires), sauf si le document en a un commun à tous les services : publiez-le avec le bouton « Publier » du formulaire et donnez son lien.', 'Partagez les pages des agents et de traitement (réservé aux propriétaires), puis réglez les droits.'] }
     },
     questions: [
@@ -6108,6 +6649,12 @@ var AIDE = {
         { q: 'Que veut dire « Remise » ?', r: 'Le gestionnaire vous a remis les fournitures et l\'a indiqué avec « Marquer comme remise » : la commande passe dans « Terminées ». Une commande validée qui n\'est pas marquée remise y passe d\'elle-même 15 jours après sa validation.' },
         { q: 'Mon article n\'est pas dans le catalogue', r: 'Choisissez « Je ne trouve pas mon article » : décrivez-le, donnez une référence si vous en avez une et dites à quoi il va servir, sans rien de personnel.' },
         { q: 'Pourquoi mon article hors catalogue attend ?', r: 'Le poste peut demander l\'accord de la personne qui valide les demandes du service avant le traitement. Dès qu\'elle valide, l\'article passe dans les demandes à traiter du gestionnaire.' },
+        { q: 'Dans quelle devise sont les prix ?', r: 'Dans la devise du pays, choisie par un propriétaire dans la page Admin (« Devise du pays »). Tous les prix sont TTC. Sans devise choisie, les montants s\'affichent sans devise. Changer de devise ne convertit pas les montants déjà saisis.' },
+        { q: 'Comment se calcule le bilan des achats ?', r: 'Chaque commande fournisseur compte au prix unitaire payé TTC saisi (réel) ; sans prix payé, au prix du catalogue figé le jour de la commande (estimé) ; sans aucun des deux, elle est comptée « sans prix », jamais pour zéro. La part estimée dit ce qui reste à confirmer, et la liste des lignes estimées ou sans prix permet de compléter. Le tableau par service compte les fournitures servies, au prix du catalogue figé quand elles sont servies.' },
+        { q: 'Le prix payé diffère du catalogue', r: 'Dans la commande fournisseur, saisissez le prix payé puis cochez « Mettre à jour le prix du catalogue » (la case n\'apparaît que si le prix saisi diffère) : le nouveau prix vaut pour les commandes suivantes. Les commandes déjà passées gardent le prix du catalogue de leur jour.' },
+        { q: 'Qui voit les prix ?', r: 'Les gestionnaires, dans le traitement, le catalogue, les commandes fournisseur et le bilan. Les demandeurs voient le prix du catalogue et le montant estimé de leur demande seulement si le poste l\'a choisi (« Prix affichés aux demandeurs »), jamais le prix payé ni le bilan. Ce réglage ne change que l\'affichage dans le widget : les prix restent lisibles par toute personne qui ouvre les tables du document, le prix du catalogue dans la table des articles et le prix payé dans la table des commandes fournisseur.' },
+        { q: 'Trier un tableau', r: 'Dans les personnes, les demandes d\'accès, les demandes et les commandes fournisseur, cliquez sur le titre d\'une colonne : un premier clic trie par ordre croissant, le suivant par ordre décroissant. Le tri est gardé tant que la page reste ouverte.' },
+        { q: 'La recherche ne trouve rien', r: 'Le navigateur a peut-être rempli la case de recherche tout seul. « Effacer la recherche » (croix à droite de la case, ou bouton sous le message) la vide et réaffiche toute la liste.' },
         { q: 'Je ne trouve pas la page des commandes', r: 'Demandez votre accès avec le formulaire de demande d\'accès qui vous a été transmis. Une fois votre demande acceptée, un administrateur vous ouvre le document ; aucun message n\'est envoyé automatiquement.' }
     ]
 };
@@ -6215,6 +6762,10 @@ async function chargerTout() {
         resoudreTables();
     }
     if (etat.peutParametrer && await rolesEnListesDocument()) {
+        await chargerMeta();
+        resoudreTables();
+    }
+    if (etat.peutParametrer && !prixTousEnPlace() && await ajouterColonnesPrix()) {
         await chargerMeta();
         resoudreTables();
     }
