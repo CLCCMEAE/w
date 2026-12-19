@@ -129,7 +129,9 @@
     .s-pers-onglet { font: inherit; font-size: .875rem; padding: .5rem 1rem; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text-mention-grey); cursor: pointer; }
     .s-pers-onglet--on { color: var(--text-action-high-blue-france); border-bottom-color: var(--border-active-blue-france); font-weight: 700; }
     .s-pers-recherche { display: flex; align-items: center; gap: .25rem; max-width: 26rem; margin-bottom: 1rem; }
-    .s-pers-tableau table { width: 100%; }
+    .s-pers-tableau { overflow-x: auto; background: var(--background-default-grey); border: 1px solid var(--border-default-grey); padding: 1rem 1.5rem; }
+    .s-pers-tableau table { width: 100%; border-collapse: collapse; }
+    .s-pers-tableau th, .s-pers-tableau td { padding: .75rem .5rem; border-bottom: 1px solid var(--border-default-grey); }
     .s-pers-tri { font: inherit; font-weight: 700; border: 0; background: transparent; color: inherit; padding: 0; cursor: pointer; display: inline-flex; align-items: center; gap: .25rem; }
     .s-pers-lien { font: inherit; border: 0; background: transparent; padding: 0; color: var(--text-action-high-blue-france); text-decoration: underline; cursor: pointer; text-align: left; overflow-wrap: break-word; }
     .s-services { list-style: none; margin: 0 0 1rem; padding: 0; }
@@ -1061,6 +1063,7 @@
     .s-droits__code { padding: .25rem .5rem; background: var(--background-contrast-grey); font-size: .8125rem; overflow-wrap: break-word; color: inherit; }
     .s-titre-nav { display: inline-flex; align-items: center; gap: .5rem; }
     .s-titre-date { white-space: nowrap; }
+    .s-titre-nav .fr-btn[aria-disabled="true"] { color: var(--text-disabled-grey); box-shadow: inset 0 0 0 1px var(--border-disabled-grey); background-color: transparent; cursor: not-allowed; }
     .s-titre-nav .c-aller { margin-left: .25rem; }
     /* !important : surcharge nécessaire d'une règle DSFR ou d'un style posé en ligne, plus spécifique */
     .s-titre-nav .c-aller__champ:not(.c-aller__champ--visible) { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: 0 !important; border: 0 !important; overflow: hidden; clip: rect(0 0 0 0); }
@@ -1351,7 +1354,7 @@ async function nettoyerEmailsDocument(tablesEnPlus) {
         etat.nettoyageEmailsEnCours = false;
     }
 }
-var VERSION_WIDGET = '1.2.19';
+var VERSION_WIDGET = '1.2.20';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 function couleurChoixSure(v) {
@@ -5079,7 +5082,7 @@ var AIDE_AGENTS = {
     resume: 'Cette page sert à réserver une salle du poste : voir les salles libres, avec leurs places et leurs équipements, réserver, puis suivre ou annuler vos réservations.',
     fonctions: [
         '« Réserver une salle » : choisissez le créneau, puis la salle qui convient, puis indiquez l\'objet de la réunion.',
-        'Voir la semaine des salles : chaque créneau libre de la durée choisie est un bouton « Libre 09:00 - 10:00 » qui ouvre la réservation. Avec plusieurs salles, chaque jour indique son nombre de créneaux libres ; un clic ouvre la journée.',
+        'Voir les 7 prochains jours des salles, à partir d\'aujourd\'hui (les flèches avancent ou reculent de 7 jours, sans revenir avant aujourd\'hui ; la vue Mois montre les jours passés en grisé) : chaque créneau libre de la durée choisie est un bouton « Libre 09:00 - 10:00 » qui ouvre la réservation. Avec plusieurs salles, chaque jour indique son nombre de créneaux libres ; un clic ouvre la journée.',
         'Au clavier, une seule tabulation mène aux créneaux, puis les flèches passent de l\'un à l\'autre.',
         'Retrouver vos réservations, les modifier ou les annuler depuis leur fiche : une réservation annulée libère la salle.',
         'Copier le lien de visioconférence d\'une salle pour vos invités.'
@@ -6565,6 +6568,50 @@ function infosEvenement(ev) {
     return l;
 }
 function alertesEvenement(ev) { return ev.ext || !ev.it ? [] : alertesItem(ev.it); }
+function fenetreGlissante() { return estAgent() && !!etat.v && etat.v.mode === 'semaine'; }
+function debutMois(w) { return w - (partiesJour(w).j - 1) * JOUR; }
+function bornerVueAgent() {
+    var v = etat.v;
+    if (!estAgent() || !v || ['jour', 'semaine', 'mois'].indexOf(v.mode) === -1) {
+        return false;
+    }
+    var auj = aujourdhuiMur(fuseauPlan(etat.config));
+    etat.jourAgent = auj;
+    if (v.date < (v.mode === 'mois' ? debutMois(auj) : auj)) {
+        v.date = auj;
+        return true;
+    }
+    return false;
+}
+function precedentBloque() {
+    var v = etat.v;
+    if (!estAgent() || !v || ['jour', 'semaine', 'mois'].indexOf(v.mode) === -1) {
+        return false;
+    }
+    var auj = aujourdhuiMur(fuseauPlan(etat.config));
+    return v.mode === 'mois' ? debutMois(v.date) <= debutMois(auj) : v.date <= auj;
+}
+function majBornesNav(prec, aller) {
+    prec = prec || document.getElementById('pPrec');
+    aller = aller || document.getElementById('pAller');
+    if (prec) {
+        if (precedentBloque()) {
+            prec.setAttribute('aria-disabled', 'true');
+        }
+        else {
+            prec.removeAttribute('aria-disabled');
+        }
+    }
+    if (aller) {
+        if (estAgent()) {
+            aller.setAttribute('min', dateVersSaisie(aujourdhuiMur(fuseauPlan(etat.config))));
+        }
+        else {
+            aller.removeAttribute('min');
+        }
+    }
+}
+function nouveauJourAgent() { return estAgent() && typeof etat.jourAgent === 'number' && aujourdhuiMur(fuseauPlan(etat.config)) !== etat.jourAgent; }
 function bornesVue() {
     var v = etat.v;
     var d = v.date;
@@ -6572,7 +6619,7 @@ function bornesVue() {
         return { de: d, a: d + JOUR };
     }
     if (v.mode === 'semaine') {
-        var l = lundiDe(d);
+        var l = fenetreGlissante() ? d : lundiDe(d);
         return { de: l, a: l + 7 * JOUR };
     }
     var p = partiesJour(d);
@@ -6588,6 +6635,9 @@ function titrePeriode() {
     if (v.mode === 'jour' || v.mode === 'occupation' || v.mode === 'avalider') {
         var f = nomFerie(v.date);
         return majusculeInitiale(texteJourLong(v.date)) + (f ? ' (' + f + ')' : '');
+    }
+    if (fenetreGlissante()) {
+        return 'Du ' + texteMur(b.de, false, true) + ' au ' + texteMur(b.a - JOUR, false, true);
     }
     if (v.mode === 'semaine') {
         return 'Semaine ' + numeroSemaine(b.de) + ' · ' + texteMur(b.de, false, true) + ' - ' + texteMur(b.a - JOUR, false, true);
@@ -6607,6 +6657,13 @@ function oublierDateAgent() {
 }
 function deplacerPeriode(sens) {
     var v = etat.v;
+    if (sens < 0 && precedentBloque()) {
+        if (bornerVueAgent()) {
+            memoriserEtatVue();
+            redessinerTimeline(true);
+        }
+        return;
+    }
     oublierDateAgent();
     if (v.mode === 'jour' || v.mode === 'occupation' || v.mode === 'avalider') {
         v.date += sens * JOUR;
@@ -6623,6 +6680,7 @@ function deplacerPeriode(sens) {
         var p = partiesJour(v.date);
         v.date = jourDe(p.a, p.m + sens, 1);
     }
+    bornerVueAgent();
     memoriserEtatVue();
     redessinerTimeline(true);
     annoncer(titrePeriode() + '.');
@@ -6630,6 +6688,7 @@ function deplacerPeriode(sens) {
 function allerAuJour(w, annonce) {
     oublierDateAgent();
     etat.v.date = Math.floor(w / JOUR) * JOUR;
+    bornerVueAgent();
     memoriserEtatVue();
     redessinerTimeline(true);
     if (annonce) {
@@ -6642,6 +6701,7 @@ function creerTimeline(o) {
 }
 function redessinerTimeline() {
     if (etat.vue === 'plan' && vueSimple() && etat.v && ['semaine', 'jour', 'mois', 'avalider'].indexOf(etat.v.mode) !== -1) {
+        bornerVueAgent();
         var zs = document.getElementById('pZone');
         var navZ = navActif();
         if (zs) {
@@ -6653,6 +6713,7 @@ function redessinerTimeline() {
         if (ts) {
             ts.textContent = titrePeriode();
         }
+        majBornesNav();
         return;
     }
     var tl = etat.tl;
@@ -7544,6 +7605,7 @@ function barreNavigation() {
     if (!permises.some(function (x) { return x.id === v.mode; })) {
         v.mode = vueSimple() ? 'jour' : 'libres';
     }
+    bornerVueAgent();
     var seg = segmentIcones('pVue', permises, v.mode, choisirVue, 'Vue');
     if (permises.length < 2) {
         seg.hidden = true;
@@ -7587,6 +7649,7 @@ function barreNavigation() {
     var titre = creer('h2', { classe: 'fr-h5 w-barre-vue__titre' + (v.mode === 'stats' ? ' fr-sr-only' : ''), id: 'titreVue', attrs: { tabindex: '-1' } }, v.mode === 'salles' ? ['Les salles'] : v.mode === 'libres' ? ['Trouver une salle'] : v.mode === 'avalider' ? ['À traiter'] : v.mode === 'stats' ? ['Statistiques'] : (v.mode === 'list' ? [etat.config.name || 'Planning sans titre']
         : [creer('span', { classe: 's-titre-nav' }, [boutonIcone(libellesPer[0], 'arrow-left-s-line', function () { deplacerPeriode(-1); }, { id: 'pPrec' }), periode,
             boutonIcone(libellesPer[1], 'arrow-right-s-line', function () { deplacerPeriode(1); }, { id: 'pSuiv' }), creer('span', { classe: 'c-aller' }, [choixDate, aller])])]));
+    majBornesNav(titre.querySelector('#pPrec'), aller);
     return { vues: seg, nav: nav, titre: titre };
 }
 function choisirVue(m) {
@@ -8630,6 +8693,12 @@ function majPrincipal() {
     }
     if (['semaine', 'jour', 'mois'].indexOf(v.mode) !== -1 && vueSimple()) {
         v.avalVu = false;
+        bornerVueAgent();
+        var tP = document.getElementById('cPeriode');
+        if (tP) {
+            tP.textContent = titrePeriode();
+        }
+        majBornesNav();
         var navP = navActif();
         vider(zoneP);
         zoneP.appendChild(v.mode === 'jour' ? rendreJourAgent() : (v.mode === 'mois' ? rendreMoisAgent() : rendreSemaineAgent()));
@@ -11545,7 +11614,7 @@ async function rafraichirMaintenant(silencieux) {
         await chargerDonnees();
         etat.rafraichirEnAttente = false;
         var e = empreinteDonnees();
-        if (silencieux && e === etat.empreinte) {
+        if (silencieux && e === etat.empreinte && !nouveauJourAgent()) {
             return;
         }
         etat.empreinte = e;
@@ -11881,7 +11950,7 @@ function etapePersonnes() {
         return zone;
     }
     var corps = creer('div', { id: 'aListeP' });
-    var rech = creer('input', { classe: 'fr-input', id: 'aRechP', valeur: _pers.q, attrs: { type: 'search', placeholder: 'Rechercher un nom, une adresse, un service', 'aria-label': 'Rechercher une personne', autocapitalize: 'off', spellcheck: 'false' } });
+    var rech = creer('input', { classe: 'fr-input', id: 'aRechP', valeur: _pers.q, attrs: { type: 'search', placeholder: 'Nom, e-mail, service ou rôle', 'aria-label': 'Rechercher une personne', autocapitalize: 'off', spellcheck: 'false' } });
     sansAutoremplissage([rech]);
     var effacer = boutonIcone('Effacer la recherche', iconeDispo(['close-line', 'close-circle-line']), function () { _pers.effacer(); }, { id: 'aRechPEffacer', variante: 'tertiaire', attrs: { 'aria-controls': 'aRechP' } });
     var maj = function () { effacer.hidden = !rech.value; };
@@ -11944,7 +12013,7 @@ function remplirPersonnesSalles(corps) {
         lien.addEventListener('click', function () { ouvrirFichePersonneSalles(p); });
         return creer('tr', {}, [creer('th', { attrs: { scope: 'row' } }, [lien]), creer('td', { texte: p.email + (dbl[p.email] > 1 ? ' · en double' : '') }), creer('td', { texte: p.service || '' }), creer('td', { texte: p.role })]);
     }));
-    corps.appendChild(creer('div', { classe: 'fr-table s-pers-tableau' }, [creer('table', {}, [creer('caption', { classe: 'fr-sr-only', texte: 'Personnes du poste : ' + pluriel(l.length, 'personne') }), creer('thead', {}, [tr]), tb])]));
+    corps.appendChild(creer('div', { classe: 's-pers-tableau' }, [creer('table', {}, [creer('caption', { classe: 'fr-sr-only', texte: 'Personnes du poste : ' + pluriel(l.length, 'personne') }), creer('thead', {}, [tr]), tb])]));
 }
 function corpsAccesSalles() {
     var l = accesSallesATraiter().sort(function (a, b) { return (a.recue || 0) - (b.recue || 0); });
@@ -15703,7 +15772,10 @@ async function enregistrerReservation() {
             })(), 'Mise à jour après la réservation');
         };
         if (etat.v && ['list', 'salles', 'libres', 'stats'].indexOf(etat.v.mode) === -1) {
-            etat.v.date = Math.floor(occ[0].s / JOUR) * JOUR;
+            var jOcc = Math.floor(occ[0].s / JOUR) * JOUR;
+            if (!fenetreGlissante() || jOcc < etat.v.date || jOcc >= etat.v.date + 7 * JOUR) {
+                etat.v.date = jOcc;
+            }
             memoriserEtatVue();
             planifierRafraichissement();
         }
@@ -17706,10 +17778,10 @@ function rendreSemaineAgent() {
     var maint = maintenantMur(tz);
     var auj = aujourdhuiMur(tz);
     var v = etat.v;
-    var lundi = v.date - rangJour(v.date) * JOUR;
+    var lundi = fenetreGlissante() ? v.date : v.date - rangJour(v.date) * JOUR;
     var jours = [];
     for (var k = 0; k < 7; k++) {
-        if (jourOuvertRegle(r, k)) {
+        if (jourOuvertRegle(r, rangJour(lundi + k * JOUR))) {
             jours.push(lundi + k * JOUR);
         }
     }
