@@ -39,9 +39,6 @@
     @media (max-width: 30em) { .w-bandeau__role.fr-badge { font-size: .75rem; line-height: 1rem; min-height: 1rem; padding: 0 .375rem; } }
     .w-bandeau__aide-bloc {position:relative;flex-shrink:0;margin-left:auto}
     .w-bandeau__version {position:absolute;right:0;bottom:100%;margin-bottom:.125rem;font-size:.75rem;line-height:1;color:var(--text-mention-grey);font-weight:400;white-space:nowrap}
-    .w-bandeau__fuseau { display: inline-flex; align-items: center; gap: .25rem; margin-right: .75rem; font-size: .75rem; line-height: 1.5; color: var(--text-mention-grey); white-space: nowrap; vertical-align: middle; }
-    .w-bandeau__fuseau-court { display: none; }
-    @media (max-width: 75em) { .w-bandeau__fuseau-nom { display: none; } .w-bandeau__fuseau-court { display: inline; } }
     .w-bandeau__homologue{margin-left:.5rem;white-space:nowrap}
     .w-bandeau__homologue[hidden]{display:none}
     .w-bandeau .fr-logo::after{display:none}
@@ -625,7 +622,7 @@
       <div class="w-bandeau__sep"></div>
       <h1 class="w-bandeau__titre" id="bandeauTitre">✈️ WuitBillets</h1><span class="fr-badge fr-badge--sm fr-badge--no-icon w-bandeau__role" id="bandeauRole" hidden></span><span class="fr-badge fr-badge--success fr-badge--sm w-bandeau__homologue" id="bandeauHomologue" hidden><span class="fr-sr-only">Version homologuée</span></span>
     </div>
-    <div class="w-bandeau__aide-bloc"><span class="w-bandeau__version" id="bandeauVersion"></span><span class="w-bandeau__fuseau" id="bandeauFuseau" hidden></span><button type="button" class="fr-btn fr-btn--secondary fr-btn--sm fr-icon-book-2-line fr-btn--icon-left w-bandeau__aide" id="bandeauAide" aria-expanded="false" aria-controls="wPanneauAide">Guide<span class="w-bandeau__aide-suite">&nbsp;d'utilisation</span></button></div>
+    <div class="w-bandeau__aide-bloc"><span class="w-bandeau__version" id="bandeauVersion"></span><button type="button" class="fr-btn fr-btn--secondary fr-btn--sm fr-icon-book-2-line fr-btn--icon-left w-bandeau__aide" id="bandeauAide" aria-expanded="false" aria-controls="wPanneauAide">Guide<span class="w-bandeau__aide-suite">&nbsp;d'utilisation</span></button></div>
   </div>
   <div class="w-toast fr-alert fr-alert--sm fr-alert--info" id="wToast" role="status" aria-live="polite" hidden><p class="w-toast__message" id="wToastMsg"></p><span class="w-toast__action" id="wToastAction"></span><button type="button" class="fr-btn fr-btn--tertiary-no-outline fr-btn--sm fr-btn--icon-only fr-icon-close-line w-infobulle" id="wToastFermer" aria-label="Fermer le message" data-infobulle="Fermer"><span class="fr-sr-only">Fermer le message</span></button></div>
   <p class="fr-sr-only" id="annonce" role="status" aria-live="polite"></p>
@@ -642,7 +639,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.19';
+var VERSION_WIDGET = '1.2.20';
 var ID_TRAITEMENT = 'TRAITEMENT_WUITBILLETS', TITRE_TRAITEMENT = '🔑 TRAITEMENT WUITBILLETS ⚡', NOM_PAGE_TRAITEMENT = '📥 ✈️ Traiter les billets';
 var SCENES_GESTION_SEULES = ['traiter', 'toutes', 'stats'];
 var SCENES_TRAITEMENT = ["traiter", "toutes", "stats"];
@@ -897,10 +894,11 @@ function anneeDoc(sec) {
 function jourNaissance(v) { return typeof v === 'number' && isFinite(v) ? Math.floor(v / 86400) : null; }
 function jourDeSec(v) { return typeof v === 'number' && isFinite(v) && v !== 0 ? Math.floor(v / 86400) : null; }
 function secDeJour(j) { return j * 86400; }
+function heureLocale(t) { return t ? t + ' (heure locale)' : ''; }
 function texteJour(j, o) {
     o = o || {};
     var d = new Date(j * 86400000);
-    var t = d.toLocaleDateString('fr-FR', { timeZone: 'UTC', weekday: o.sansJour ? undefined : 'long', day: 'numeric', month: o.court ? 'short' : 'long', year: o.annee ? 'numeric' : undefined });
+    var t = d.toLocaleDateString('fr-FR', { timeZone: 'UTC', weekday: o.naissance ? undefined : (o.court ? 'short' : 'long'), day: 'numeric', month: o.court ? 'short' : 'long', year: 'numeric' });
     t = t.replace(/(^|\s)1 /, '$11er ').replace(/(\d(?:er)?) (?=\S)/g, '$1\u00a0').replace(/ (\d{4})$/, '\u00a0$1');
     return o.majuscule ? t.charAt(0).toUpperCase() + t.slice(1) : t;
 }
@@ -918,7 +916,7 @@ function texteHorodatage(sec) {
         return '';
     }
     try {
-        return new Date(sec * 1000).toLocaleDateString('fr-FR', { timeZone: fuseauAffiche(), day: 'numeric', month: 'short', year: 'numeric' });
+        return new Date(sec * 1000).toLocaleDateString('fr-FR', { timeZone: fuseauAffiche(), weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).replace(/(^|\s)1 /, '$11er ');
     }
     catch (e) {
         logSecurite('INFO', 'Date affichée sans fuseau', e);
@@ -982,7 +980,7 @@ function configValide(o) {
         modes: o.modes === undefined ? d.modes.slice() : listeTextes(o.modes, 20),
         services: listeTextes(o.services, 100),
         regles: { type: booleen(r.type, d.regles.type), preavis: booleen(r.preavis, d.regles.preavis), heures: entierBorne(r.heures, 1, 720, d.regles.heures),
-            horsPays: booleen(r.horsPays, d.regles.horsPays), montant: booleen(r.montant, d.regles.montant), seuil: entierBorne(r.seuil, 0, 1000000, d.regles.seuil), toujours: booleen(r.toujours, d.regles.toujours) },
+            horsPays: booleen(r.horsPays, d.regles.horsPays), montant: booleen(r.montant, d.regles.montant), seuil: entierBorne(r.seuil, 0, 1e12, d.regles.seuil), toujours: booleen(r.toujours, d.regles.toujours) },
         pays: texteBorne(o.pays, 80),
         hebergement: o.hebergement === true,
         pourAutrui: booleen(o.pourAutrui, d.pourAutrui),
@@ -1024,12 +1022,18 @@ async function lireBibliotheque() {
     etat.cfg = null;
     etat.cleLigne = null;
     etat.temoinParam = false;
+    etat.devise = '';
     etat.biblio = trouverCentrale();
     if (!etat.biblio) {
         return;
     }
     var d = await lireTable(etat.biblio);
+    var deviseLue = false;
     for (var i = 0; i < (d.id || []).length; i++) {
+        if (!deviseLue && colonneDe(d, 'WIDGET', i) === WIDGET_ADMIN && colonneDe(d, 'CLE', i) === CLE_DEVISE) {
+            etat.devise = deviseValide(colonneDe(d, 'VALEUR', i));
+            deviseLue = true;
+        }
         if (colonneDe(d, 'WIDGET', i) !== NOM_WIDGET) {
             continue;
         }
@@ -1105,7 +1109,7 @@ function lirePrestations(v) {
         return (Array.isArray(l) ? l : []).slice(0, 10).map(function (p) {
             p = p && typeof p === 'object' ? p : {};
             var m = Number(p.montant);
-            return { nature: texteBorne(p.nature, 60), texte: texteBorne(p.texte, 500), montant: isFinite(m) && m >= 0 ? Math.round(m * 100) / 100 : null };
+            return { nature: texteBorne(p.nature, 60), texte: texteBorne(p.texte, 500), montant: isFinite(m) && m >= 0 ? Math.round(m * 10000) / 10000 : null };
         }).filter(function (p) { return p.nature; });
     }
     catch (e) {
@@ -1591,11 +1595,78 @@ function etapesCircuit(dem) {
     var ici = { 'À valoriser': 1, 'À valider': l.indexOf('Validée'), 'Validée': l.length - 1, 'Billets émis': l.length }[dem.STATUT];
     return { etapes: l, ici: ici === undefined ? -1 : ici };
 }
+var WIDGET_ADMIN = 'WuitAdmin', CLE_DEVISE = 'DEVISE_POSTE';
+var DEVISES_RECENTES = ['SLE', 'XCG', 'ZWG'];
+function deviseValide(v) {
+    var d = typeof v === 'string' ? v.trim() : '';
+    if (!/^[A-Z]{3}$/.test(d)) {
+        return '';
+    }
+    try {
+        if (DEVISES_RECENTES.indexOf(d) === -1 && typeof Intl.supportedValuesOf === 'function' && Intl.supportedValuesOf('currency').indexOf(d) === -1) {
+            logSecurite('INFO', 'Devise ' + d + ' non reconnue par le navigateur : montants sans devise');
+            return '';
+        }
+        new Intl.NumberFormat('fr-FR', { style: 'currency', currency: d });
+    }
+    catch (e) {
+        logSecurite('INFO', 'Devise non reconnue : montants sans devise', e);
+        return '';
+    }
+    return d;
+}
+function decimalesDevise() {
+    if (!etat.devise) {
+        return 2;
+    }
+    try {
+        return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: etat.devise }).resolvedOptions().maximumFractionDigits;
+    }
+    catch (e) {
+        return 2;
+    }
+}
+var _formatMontant = {};
+function decimalesValeur(n) {
+    var c = Math.abs(Math.round(n * 100));
+    return c % 100 === 0 ? 0 : c % 10 === 0 ? 1 : 2;
+}
+function formatMontant(n) {
+    var d = etat.devise || '';
+    var dec = decimalesDevise();
+    var max = Math.max(dec, decimalesValeur(n));
+    var min = decimalesValeur(n) ? Math.min(dec, max) : 0;
+    var cle = d + '|' + min + '|' + max;
+    if (!_formatMontant[cle]) {
+        var o = { minimumFractionDigits: min, maximumFractionDigits: max };
+        if (d) {
+            try {
+                _formatMontant[cle] = new Intl.NumberFormat('fr-FR', Object.assign({ style: 'currency', currency: d }, o));
+            }
+            catch (e) {
+                logSecurite('INFO', 'Devise non reconnue : montants sans devise', e);
+            }
+        }
+        _formatMontant[cle] = _formatMontant[cle] || new Intl.NumberFormat('fr-FR', o);
+    }
+    return _formatMontant[cle];
+}
 function texteMontant(n) {
     if (typeof n !== 'number' || !isFinite(n)) {
         return '';
     }
-    return n.toLocaleString('fr-FR', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }) + ' €';
+    return formatMontant(n).format(n);
+}
+function arrondiMontant(n) {
+    var f = Math.pow(10, Math.max(decimalesDevise(), 2));
+    return Math.round(n * f) / f;
+}
+function suffixeDevise() { return etat.devise ? ' (' + etat.devise + ')' : ''; }
+function rappelDevise(classe) {
+    if (etat.devise) {
+        return null;
+    }
+    return creer('p', { classe: 'w-mention' + (classe ? ' ' + classe : ''), texte: 'Devise du pays à choisir dans la page Admin : en attendant, les montants s\'affichent sans devise.' });
 }
 function dernierJour(dem) { return dem.TRAJET === 'Aller-retour' && dem.DATE_RETOUR !== null ? dem.DATE_RETOUR : dem.DATE_ALLER; }
 function estCloturee(dem) {
@@ -2081,18 +2152,12 @@ function nomFuseau(style) {
         return '';
     }
 }
-function afficherFuseau() {
-    var z = document.getElementById('bandeauFuseau');
-    if (!z) {
-        return;
+var _texteFuseau = '';
+function texteFuseau() {
+    if (!_texteFuseau) {
+        _texteFuseau = 'Heures : heure de l\'ordinateur, ' + (nomFuseau('longGeneric') || fuseauAffiche());
     }
-    var nom = nomFuseau('longGeneric') || fuseauAffiche(), decalage = nomFuseau('shortOffset');
-    vider(z);
-    z.appendChild(creer('span', { classe: 'fr-icon-time-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }));
-    z.appendChild(creer('span', { classe: 'fr-sr-only', texte: 'Dates et heures affichées à l\'heure de votre ordinateur : ' + nom + (decalage ? ', ' + decalage : '') + '.' }));
-    z.appendChild(creer('span', { classe: 'w-bandeau__fuseau-nom', texte: 'Heures affichées : ' + nom + (decalage ? ' (' + decalage + ')' : ''), attrs: { 'aria-hidden': 'true' } }));
-    z.appendChild(creer('span', { classe: 'w-bandeau__fuseau-court', texte: 'Heures : ' + (decalage || nom), attrs: { 'aria-hidden': 'true' } }));
-    z.hidden = false;
+    return _texteFuseau;
 }
 function typeAvecFuseau(t) { return typeof t === 'string' && t.indexOf('DateTime') === 0 ? 'DateTime:' + fuseauDoc() : t; }
 function lireFuseauDoc() {
@@ -4010,9 +4075,6 @@ function ligneDemande(dem, mode, id) {
         actions.appendChild(bouton('Refuser', 'secondaire', null, function () { ouvrirMotif(dem, 'refuser'); }, { petit: true, id: id + 'X', aria: 'Refuser la demande ' + dem.NUMERO }));
     }
     else {
-        if (dem.STATUT === ST.emis && dem.BILLETS.length) {
-            actions.appendChild(boutonLien(dem.BILLETS.length > 1 ? 'Mes billets (' + dem.BILLETS.length + ')' : 'Mes billets', function () { ouvrirFicheDemande(dem); }, { id: id + 'B', classe: 'wb-lien--fort' }));
-        }
         if (mode === 'agent' && dem.STATUT === ST.completer && concerneMoi(dem)) {
             actions.appendChild(boutonLien('Compléter', function () { ouvrirDemande({ mode: 'modifier', dem: dem }); }, { id: id + 'C', classe: 'wb-lien--fort' }));
         }
@@ -4025,7 +4087,9 @@ function ligneDemande(dem, mode, id) {
         if (mode === 'agent' && peutAnnuler(dem)) {
             actions.appendChild(boutonLien('Annuler', function () { ouvrirMotif(dem, 'annuler'); }, { id: id + 'A' }));
         }
-        actions.appendChild(boutonLien('Voir', function () { ouvrirFicheDemande(dem); }, { id: id + 'O', aria: 'Voir la demande ' + dem.NUMERO }));
+        var billetsPrets = dem.STATUT === ST.emis && dem.BILLETS.length > 0;
+        actions.appendChild(billetsPrets ? boutonLien(dem.BILLETS.length > 1 ? 'Mes billets (' + dem.BILLETS.length + ')' : 'Mes billets', function () { ouvrirFicheDemande(dem, { billets: true }); }, { id: id + 'O', classe: 'wb-lien--fort', aria: 'Voir la demande ' + dem.NUMERO + ' et ses billets' })
+            : boutonLien('Voir', function () { ouvrirFicheDemande(dem); }, { id: id + 'O', aria: 'Voir la demande ' + dem.NUMERO }));
     }
     var voyageurP = personneParId(dem.VOYAGEUR);
     var qui = mode === 'agent' ? (vs.length > 1 ? pluriel(vs.length, 'voyageur') : '') : nomPersonne(voyageurP) + (vs.length > 1 ? ' + ' + (vs.length - 1) : '');
@@ -4036,7 +4100,7 @@ function ligneDemande(dem, mode, id) {
         etatNoeud, actions
     ]);
 }
-function ouvrirFicheDemande(dem) {
+function ouvrirFicheDemande(dem, o) {
     var vs = voyageursDe(dem);
     var corps = [circuitNoeud(dem)];
     if (dem.MOTIF && [ST.completer, ST.refusee, ST.annulee].indexOf(dem.STATUT) !== -1) {
@@ -4045,17 +4109,24 @@ function ouvrirFicheDemande(dem) {
     corps.push(tableauVoyageurs(vs, 'fV'));
     corps.push(recapDemande(dem));
     if (dem.BILLETS.length) {
-        corps.push(creer('h3', { classe: 'bi-sous-titre', texte: 'Billets et confirmations' }), listePieces(dem.BILLETS, 'fB', 'billet.pdf'));
+        corps.push(creer('h3', { classe: 'bi-sous-titre', id: 'fBTitre', texte: 'Billets et confirmations', attrs: { tabindex: '-1' } }), listePieces(dem.BILLETS, 'fB', 'billet.pdf', cellulePiece(dem, 'BILLETS')));
     }
     if (dem.LIEN && /^https:\/\//i.test(dem.LIEN)) {
         corps.push(creer('p', {}, [creer('a', { classe: 'fr-link', texte: 'Ouvrir la réservation', attrs: { href: dem.LIEN, target: '_blank', rel: 'noopener noreferrer' } })]));
     }
     if (dem.ORDRE_MISSION.length) {
-        corps.push(creer('h3', { classe: 'bi-sous-titre', texte: 'Ordre de mission' }), listePieces(dem.ORDRE_MISSION, 'fO', 'ordre-de-mission.pdf'));
+        corps.push(creer('h3', { classe: 'bi-sous-titre', texte: 'Ordre de mission' }), listePieces(dem.ORDRE_MISSION, 'fO', 'ordre-de-mission.pdf', cellulePiece(dem, 'ORDRE_MISSION')));
     }
     corps.push(blocHistorique(dem));
     corps.push(ligneMeta(dem));
     ouvrirPanneau({ titre: dem.NUMERO || 'Demande', sousTitre: dem.TYPE + ' · demandée ' + (texteHorodatage(dem.creeLe) ? 'le ' + texteHorodatage(dem.creeLe) + ' ' : '') + 'par ' + nomPersonne(personneParId(dem.DEMANDEUR)), cle: 'fiche', large: true, corps: corps });
+    if (o && o.billets) {
+        var tb = document.getElementById('fBTitre');
+        if (tb) {
+            tb.scrollIntoView({ block: 'start' });
+            tb.focus({ preventScroll: true });
+        }
+    }
 }
 function tableauVoyageurs(vs, prefixe) {
     if (!vs.length) {
@@ -4067,7 +4138,7 @@ function tableauVoyageurs(vs, prefixe) {
         var naiss = v.naissance !== null ? v.naissance : (pf && pf.naissance !== null ? pf.naissance : null);
         var autres = v.autresPrenoms || (pf ? pf.autresPrenoms : '');
         return ligneTableau([[v.prenom, autres ? '(' + autres + ')' : '', String(v.nom || '').toUpperCase()].filter(Boolean).join(' ') + (v.principal ? '' : ' · ayant droit'),
-            naiss !== null ? texteJour(naiss, { sansJour: true, court: true, annee: true }) : '',
+            naiss !== null ? texteJour(naiss, { naissance: true, court: true }) : '',
             v.aller !== null ? texteJour(v.aller, { sansJour: true, court: true }) : '', v.retour !== null ? texteJour(v.retour, { sansJour: true, court: true }) : '']);
     }), { legende: 'Voyageurs', id: prefixe });
 }
@@ -4078,9 +4149,9 @@ function recapDemande(dem) {
         l.push(creer('dt', { texte: k }), creer('dd', { texte: v }));
     } };
     ajout('Raison', dem.RAISON);
-    ajout('Aller', [dem.DATE_ALLER !== null ? texteJour(dem.DATE_ALLER, { court: true }) : '', [dem.DEPART_ALLER, dem.ARRIVEE_ALLER].join(' → '), dem.CONTRAINTES_ALLER].filter(Boolean).join(' · '));
+    ajout('Aller', [dem.DATE_ALLER !== null ? texteJour(dem.DATE_ALLER, { court: true }) : '', [dem.DEPART_ALLER, dem.ARRIVEE_ALLER].join(' → '), heureLocale(dem.CONTRAINTES_ALLER)].filter(Boolean).join(' · '));
     if (dem.TRAJET === 'Aller-retour') {
-        ajout('Retour', [dem.DATE_RETOUR !== null ? texteJour(dem.DATE_RETOUR, { court: true }) : '', [dem.DEPART_RETOUR, dem.ARRIVEE_RETOUR].join(' → '), dem.CONTRAINTES_RETOUR].filter(Boolean).join(' · '));
+        ajout('Retour', [dem.DATE_RETOUR !== null ? texteJour(dem.DATE_RETOUR, { court: true }) : '', [dem.DEPART_RETOUR, dem.ARRIVEE_RETOUR].join(' → '), heureLocale(dem.CONTRAINTES_RETOUR)].filter(Boolean).join(' · '));
     }
     else {
         ajout('Trajet', 'Aller simple');
@@ -4120,7 +4191,7 @@ function recapDemande(dem) {
     }
     ajout('Frais sur place', dem.FRAIS.join(', '));
     if (!estAgentSeul() && dem.PRESTATIONS.length) {
-        ajout('Prestations proposées', dem.PRESTATIONS.map(function (p) { return p.nature + ' : ' + p.texte + (p.montant !== null ? ' (' + texteMontant(p.montant) + ')' : ''); }).join(' ; '));
+        ajout('Prestations proposées (horaires en heure locale)', dem.PRESTATIONS.map(function (p) { return p.nature + ' : ' + p.texte + (p.montant !== null ? ' (' + texteMontant(p.montant) + ')' : ''); }).join(' ; '));
     }
     if (!estAgentSeul() && dem.FRAIS_PREV !== null) {
         ajout('Frais prévisionnels', texteMontant(dem.FRAIS_PREV));
@@ -4138,6 +4209,7 @@ function blocHistorique(dem) {
         return null;
     }
     return creer('details', { classe: 'bi-histo' }, [creer('summary', { texte: 'Historique (' + dem.HISTORIQUE.length + ')' }),
+        dem.HISTORIQUE.some(function (h) { return !!h.le; }) ? creer('p', { classe: 'w-mention', texte: texteFuseau() }) : null,
         creer('ol', {}, dem.HISTORIQUE.slice().reverse().map(function (h) {
             return creer('li', {}, [h.le ? texteHorodatageHeure(h.le) + ' · ' : '', creer('strong', { texte: h.statut }), h.par ? ' · ' + h.par : '', h.motif ? ' · « ' + h.motif + ' »' : '']);
         }))]);
@@ -4147,7 +4219,7 @@ function texteHorodatageHeure(sec) {
         return '';
     }
     try {
-        return new Date(sec * 1000).toLocaleString('fr-FR', { timeZone: fuseauAffiche(), day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+        return new Date(sec * 1000).toLocaleString('fr-FR', { timeZone: fuseauAffiche(), weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(/(^|\s)1 /, '$11er ');
     }
     catch (e) {
         logSecurite('INFO', 'Heure affichée sans fuseau', e);
@@ -4888,7 +4960,7 @@ function etapeDeplacement() {
         var profilAy = _dem.b.nouveau || b.voyageur !== etat.moi.id ? [] : ayantsDe(b.voyageur);
         profilAy.forEach(function (a, k) {
             var deja = b.autres.some(function (x) { return normaliser(x.prenom) === normaliser(a.prenom) && normaliser(x.nom) === normaliser(a.nom) && x.naissance === a.naissance; });
-            bloc.appendChild(caseACocher('dAyP' + k, [a.prenom, String(a.nom).toUpperCase()].join(' ') + (a.naissance !== null ? ' · né(e) le ' + texteJour(a.naissance, { sansJour: true, court: true, annee: true }) : ''), deja, {
+            bloc.appendChild(caseACocher('dAyP' + k, [a.prenom, String(a.nom).toUpperCase()].join(' ') + (a.naissance !== null ? ' · né(e) le ' + texteJour(a.naissance, { naissance: true, court: true }) : ''), deja, {
                 change: function (e) {
                     if (e.target.checked) {
                         b.autres.push({ prenom: a.prenom, autresPrenoms: a.autresPrenoms, nom: a.nom, naissance: a.naissance, aller: null, retour: null });
@@ -4931,7 +5003,7 @@ function etapeTrajet() {
     var b = _dem.b;
     var t = typeCourant();
     var auj = aujourdhui();
-    var l = [creer('p', { classe: 'w-mention', texte: 'Indiquez la plage horaire souhaitée et vos contraintes (par exemple : ne pas partir avant 18 h, arriver impérativement avant 10 h).' })];
+    var l = [creer('p', { classe: 'w-mention', texte: 'Indiquez la plage horaire souhaitée et vos contraintes, en heure locale : celle du lieu de départ pour le départ, celle du lieu d\'arrivée pour l\'arrivée (par exemple : ne pas partir avant 18 h, arriver impérativement avant 10 h).' })];
     l.push(groupeRadios('Type de trajet', 'dTrajet', TRAJETS.map(function (x) { return { valeur: x, libelle: x }; }), b.trajet, function (v) { maj('trajet', v, true, 'dTrajet_' + TRAJETS.indexOf(v)); }, { enLigne: true }));
     if (b.autres.length) {
         l.push(caseDem('dMemes', 'Mêmes dates pour tous les voyageurs', 'memesDates', { redessiner: true }));
@@ -4960,7 +5032,7 @@ function etapeTrajet() {
     var msgRetour = function (aller) { return function (j) { return aller() !== null && j < aller() ? 'Le retour ne peut pas être avant l\'aller.' : 'Cette date est déjà passée.'; }; };
     var allerPrincipal = function () { return b.aller.date; };
     l.push(creer('div', { classe: 'bi-bloc' }, [creer('h3', { classe: 'bi-sous-titre', texte: 'Aller' }),
-        creer('div', { classe: 'bi-deux' }, [champDate('dAllerDate', 'Date', 'aller.date', { jourSemaine: true, min: auj, messageMin: 'La date aller ne peut pas être passée.', apres: majTrajet }), champTexte('dAllerContr', 'Contraintes horaires', 'aller.contraintes')]),
+        creer('div', { classe: 'bi-deux' }, [champDate('dAllerDate', 'Date', 'aller.date', { jourSemaine: true, min: auj, messageMin: 'La date aller ne peut pas être passée.', apres: majTrajet }), champTexte('dAllerContr', 'Contraintes horaires (heure locale)', 'aller.contraintes')]),
         zoneAvert,
         creer('div', { classe: 'bi-deux' }, [
             champTexte('dAllerDep', 'Ville ou gare de départ', 'aller.depart', { indice: 'Par exemple : Paris gare de Lyon',  sortie: function () { if (!b.retour.arrivee) {
@@ -4979,7 +5051,7 @@ function etapeTrajet() {
             } } })])]));
     if (b.trajet === 'Aller-retour') {
         l.push(creer('div', { classe: 'bi-bloc' }, [creer('h3', { classe: 'bi-sous-titre', texte: 'Retour' }),
-            creer('div', { classe: 'bi-deux' }, [(function () { var g = champDate('dRetourDate', 'Date', 'retour.date', { jourSemaine: true, min: minRetour(allerPrincipal), messageMin: msgRetour(allerPrincipal), apres: majTrajet }); champsRetour.push(g); return g; })(), champTexte('dRetourContr', 'Contraintes horaires', 'retour.contraintes')]),
+            creer('div', { classe: 'bi-deux' }, [(function () { var g = champDate('dRetourDate', 'Date', 'retour.date', { jourSemaine: true, min: minRetour(allerPrincipal), messageMin: msgRetour(allerPrincipal), apres: majTrajet }); champsRetour.push(g); return g; })(), champTexte('dRetourContr', 'Contraintes horaires (heure locale)', 'retour.contraintes')]),
             creer('div', { classe: 'bi-deux' }, [champTexte('dRetourDep', 'Ville ou gare de départ', 'retour.depart'), champTexte('dRetourArr', 'Ville ou gare d\'arrivée', 'retour.arrivee')])]));
     }
     if (b.autres.length && !b.memesDates) {
@@ -5108,9 +5180,9 @@ function etapeRecap() {
     } };
     var voy = [];
     if (!b.ayantsSeuls) {
-        voy.push(nomVoyageurCourant() + (b.naissance !== null ? ', né(e) le ' + texteJour(b.naissance, { sansJour: true, court: true, annee: true }) : ''));
+        voy.push(nomVoyageurCourant() + (b.naissance !== null ? ', né(e) le ' + texteJour(b.naissance, { naissance: true, court: true }) : ''));
     }
-    b.autres.forEach(function (a) { voy.push([a.prenom, String(a.nom || '').toUpperCase()].join(' ') + (a.naissance !== null ? ', né(e) le ' + texteJour(a.naissance, { sansJour: true, court: true, annee: true }) : '')); });
+    b.autres.forEach(function (a) { voy.push([a.prenom, String(a.nom || '').toUpperCase()].join(' ') + (a.naissance !== null ? ', né(e) le ' + texteJour(a.naissance, { naissance: true, court: true }) : '')); });
     ajout('Voyageurs', voy.join(' ; '));
     ajout('Déplacement', [b.type, b.raison].filter(Boolean).join(' · '));
     if (t.ouverture && b.ouverture !== null) {
@@ -5122,9 +5194,9 @@ function etapeRecap() {
     if (t.om) {
         ajout('Ordre de mission', b.omPermanent ? 'Permanent' : (b.fichier ? b.fichier.name : (b.omExistant.length ? 'Déjà joint' : 'L\'ordre de mission devra être transmis au service des billets')), !b.omPermanent && !b.fichier && !b.omExistant.length);
     }
-    ajout('Aller', [b.aller.date !== null ? texteJour(b.aller.date, { court: true }) : '', b.aller.depart + ' → ' + b.aller.arrivee, b.aller.contraintes].filter(Boolean).join(' · '));
+    ajout('Aller', [b.aller.date !== null ? texteJour(b.aller.date, { court: true }) : '', b.aller.depart + ' → ' + b.aller.arrivee, heureLocale(b.aller.contraintes)].filter(Boolean).join(' · '));
     if (b.trajet === 'Aller-retour') {
-        ajout('Retour', [b.retour.date !== null ? texteJour(b.retour.date, { court: true }) : '', b.retour.depart + ' → ' + b.retour.arrivee, b.retour.contraintes].filter(Boolean).join(' · '));
+        ajout('Retour', [b.retour.date !== null ? texteJour(b.retour.date, { court: true }) : '', b.retour.depart + ' → ' + b.retour.arrivee, heureLocale(b.retour.contraintes)].filter(Boolean).join(' · '));
     }
     if (t.posteAPoste) {
         ajout('Poste à poste', b.posteAPoste ? 'Oui' : 'Non');
@@ -5484,7 +5556,7 @@ function ouvrirTraitement(dem, focus) {
     corps.push(tableauVoyageurs(vs, 'tV'));
     corps.push(recapDemande(dem));
     if (dem.ORDRE_MISSION.length) {
-        corps.push(creer('h3', { classe: 'bi-sous-titre', texte: 'Ordre de mission' }), listePieces(dem.ORDRE_MISSION, 'tO', 'ordre-de-mission.pdf'));
+        corps.push(creer('h3', { classe: 'bi-sous-titre', texte: 'Ordre de mission' }), listePieces(dem.ORDRE_MISSION, 'tO', 'ordre-de-mission.pdf', cellulePiece(dem, 'ORDRE_MISSION')));
     }
     var presta = prestationsPrevues(dem);
     var gest = liste('tGest', etat.personnes.filter(function (p) { return aRole(p, ROLE_GESTION) && p.actif; }).sort(function (a, b) { return comparerTexte(nomListe(a), nomListe(b)); }).map(function (p) { return { valeur: p.id, libelle: nomListe(p) }; }), dem.GESTIONNAIRE || '', { vide: 'Non attribuée' });
@@ -5493,25 +5565,30 @@ function ouvrirTraitement(dem, focus) {
     var majTotal = function () {
         var s = 0, aucun = true;
         presta.forEach(function (p) { if (typeof p.montant === 'number') {
-            s += p.montant;
+            s += arrondiMontant(p.montant);
             aucun = false;
         } });
-        total.textContent = aucun ? 'à saisir' : texteMontant(Math.round(s * 100) / 100);
-        return aucun ? null : Math.round(s * 100) / 100;
+        total.textContent = aucun ? 'à saisir' : texteMontant(arrondiMontant(s));
+        return aucun ? null : arrondiMontant(s);
     };
     var fichiers = [];
-    var cout = creer('input', { classe: 'fr-input bi-montant', id: 'tCout', valeur: dem.COUT === null ? '' : String(dem.COUT), attrs: { type: 'number', min: 0, step: '0.01' } });
+    var cout = creer('input', { classe: 'fr-input bi-montant', id: 'tCout', valeur: dem.COUT === null ? '' : String(dem.COUT), attrs: { type: 'number', min: 0, step: 'any' } });
     var lien = creer('input', { classe: 'fr-input', id: 'tLien', valeur: dem.LIEN, attrs: { type: 'url', placeholder: 'https://' } });
     if (!lect) {
         var lignesP = presta.map(function (p, k) {
             var tx = creer('input', { classe: 'fr-input', id: 'tPt' + k, valeur: p.texte, attrs: { maxlength: 500, 'aria-label': 'Proposition : ' + p.nature } });
             tx.addEventListener('input', function () { p.texte = tx.value; });
-            var mt = creer('input', { classe: 'fr-input bi-montant', id: 'tPm' + k, valeur: p.montant === null ? '' : String(p.montant), attrs: { type: 'number', min: 0, step: '0.01', 'aria-label': 'Montant en euros : ' + p.nature } });
+            var mt = creer('input', { classe: 'fr-input bi-montant', id: 'tPm' + k, valeur: p.montant === null ? '' : String(p.montant), attrs: { type: 'number', min: 0, step: 'any', 'aria-label': 'Montant' + (etat.devise ? ' en ' + etat.devise : '') + ' : ' + p.nature } });
             mt.addEventListener('input', function () { var v = parseFloat(mt.value); p.montant = isFinite(v) && v >= 0 ? v : null; majTotal(); });
             return ligneTableau([p.nature, tx, mt], { entete: true });
         });
         lignesP.push(ligneTableau([{ noeuds: [creer('strong', { texte: 'Frais prévisionnels' })] }, '', { noeuds: [total] }]));
-        corps.push(creer('h3', { classe: 'bi-sous-titre', texte: 'Valorisation' }), tableau(['Prestation', 'Proposition du service des billets', 'Montant (€)'], lignesP, { legende: 'Prestations proposées', classe: 'bi-presta' }));
+        corps.push(creer('h3', { classe: 'bi-sous-titre', texte: 'Valorisation' }));
+        if (rappelDevise()) {
+            corps.push(rappelDevise());
+        }
+        corps.push(creer('p', { classe: 'w-mention', texte: 'Horaires des propositions en heure locale : celle du lieu de départ pour le départ, celle du lieu d\'arrivée pour l\'arrivée.' }));
+        corps.push(tableau(['Prestation', 'Proposition du service des billets', 'Montant' + suffixeDevise()], lignesP, { legende: 'Prestations proposées', classe: 'bi-presta' }));
         majTotal();
         corps.push(creer('div', { classe: 'bi-deux' }, [champ('Agent responsable', gest), champ('Observation', obs)]));
         if (dem.STATUT === ST.validee || dem.STATUT === ST.emis) {
@@ -5519,14 +5596,14 @@ function ouvrirTraitement(dem, focus) {
             f.addEventListener('change', function () { fichiers = Array.prototype.slice.call(f.files || []); });
             corps.push(creer('h3', { classe: 'bi-sous-titre', texte: 'Billets' }));
             if (dem.BILLETS.length) {
-                corps.push(listePieces(dem.BILLETS, 'tB', 'billet.pdf'));
+                corps.push(listePieces(dem.BILLETS, 'tB', 'billet.pdf', cellulePiece(dem, 'BILLETS')));
             }
             corps.push(creer('div', { classe: 'fr-upload-group' }, [creer('label', { classe: 'fr-label', attrs: { for: 'tBillets' } }, [dem.BILLETS.length ? 'Ajouter des fichiers' : 'Déposer les billets et confirmations', creer('span', { classe: 'fr-hint-text', texte: 'PDF ou images. Le voyageur les télécharge depuis sa page.' })]), f]));
-            corps.push(creer('div', { classe: 'bi-deux' }, [champ('Lien de réservation', lien), champ('Coût réel (€)', cout)]));
+            corps.push(creer('div', { classe: 'bi-deux' }, [champ('Lien de réservation', lien), champ('Coût réel' + suffixeDevise(), cout)]));
         }
     }
     else if (dem.BILLETS.length) {
-        corps.push(creer('h3', { classe: 'bi-sous-titre', texte: 'Billets' }), listePieces(dem.BILLETS, 'tB', 'billet.pdf'));
+        corps.push(creer('h3', { classe: 'bi-sous-titre', texte: 'Billets' }), listePieces(dem.BILLETS, 'tB', 'billet.pdf', cellulePiece(dem, 'BILLETS')));
     }
     corps.push(blocHistorique(dem));
     corps.push(ligneMeta(dem));
@@ -5535,7 +5612,7 @@ function ouvrirTraitement(dem, focus) {
         var c = parseFloat(cout.value);
         var l = texteBorne(lien.value, 300);
         return { PRESTATIONS: JSON.stringify(p2), FRAIS_PREV: majTotal(), GESTIONNAIRE: gest.value ? Number(gest.value) : 0, OBSERVATION: texteBorne(obs.value, 2000),
-            COUT: isFinite(c) && c >= 0 ? Math.round(c * 100) / 100 : null, LIEN: /^https:\/\//i.test(l) ? l : '' };
+            COUT: isFinite(c) && c >= 0 ? arrondiMontant(c) : null, LIEN: /^https:\/\//i.test(l) ? l : '' };
     };
     var enregistrer = async function (statut, libelle, message) {
         var ch = lireChamps();
@@ -5673,7 +5750,10 @@ function vueToutes(main) {
         main.appendChild(creer('p', { classe: 'w-texte', texte: 'Aucune demande avec ces filtres.' }));
         return;
     }
-    main.appendChild(tableau(['Demande', 'Voyageur', 'Service', 'Trajet', 'Dates', 'Statut', 'Frais'], l.map(function (d, k) {
+    if (rappelDevise()) {
+        main.appendChild(rappelDevise('wb-hors-section'));
+    }
+    main.appendChild(tableau(['Demande', 'Voyageur', 'Service', 'Trajet', 'Dates', 'Statut', 'Frais' + suffixeDevise()], l.map(function (d, k) {
         var tr = ligneTableau([{ noeuds: [boutonLien(d.NUMERO || 'Demande', function () { ouvrirTraitement(d); }, { id: 'aD' + k })] }, nomListe(personneParId(d.VOYAGEUR)), serviceDe(d), trajetTexte(d), datesTexte(d),
             { noeuds: [badgeStatut(d, false)] }, texteMontant(d.COUT !== null ? d.COUT : d.FRAIS_PREV)]);
         return tr;
@@ -5688,7 +5768,7 @@ function celluleCsv(v) {
 }
 function exporterDemandes(l) {
     var ent = ['Numéro', 'Statut', 'Type', 'Demandeur', 'Voyageur principal', 'Service', 'Voyageurs', 'Raison', 'Trajet', 'Départ aller', 'Arrivée aller', 'Date aller', 'Départ retour', 'Arrivée retour', 'Date retour',
-        'Modes', 'Hébergement', 'Frais sur place', 'Frais prévisionnels', 'Coût réel', 'Agent responsable', 'Validée par', 'Motif'];
+        'Modes', 'Hébergement', 'Frais sur place', 'Frais prévisionnels' + suffixeDevise(), 'Coût réel' + suffixeDevise(), 'Agent responsable', 'Validée par', 'Motif'];
     var d = function (j) { return j === null ? '' : texteJour(j, { sansJour: true, annee: true }); };
     var lignes = [ent.map(celluleCsv).join(';')].concat(l.map(function (x) {
         return [x.NUMERO, libelleStatut(x, false), x.TYPE, nomListe(personneParId(x.DEMANDEUR)), nomListe(personneParId(x.VOYAGEUR)), serviceDe(x), voyageursDe(x).length, x.RAISON, x.TRAJET,
@@ -5719,10 +5799,13 @@ function vueStats(main) {
     var l = etat.demandes.filter(function (d) { return d.DATE_ALLER !== null && String(new Date(d.DATE_ALLER * 86400000).getUTCFullYear()) === annee; });
     var somme = function (f) { return l.reduce(function (a, d) { return a + (typeof d[f] === 'number' ? d[f] : 0); }, 0); };
     main.appendChild(creer('p', { classe: 'w-texte wb-hors-section', texte: 'Demandes dont le départ est en ' + annee + '.' }));
+    if (rappelDevise()) {
+        main.appendChild(rappelDevise('wb-hors-section'));
+    }
     main.appendChild(creer('div', { classe: 'wb-tuiles' }, [
         tuile('Demandes', String(l.length)), tuile('Billets émis', String(l.filter(function (d) { return d.STATUT === ST.emis; }).length)),
         tuile('Refusées', String(l.filter(function (d) { return d.STATUT === ST.refusee; }).length)), tuile('Annulées', String(l.filter(function (d) { return d.STATUT === ST.annulee; }).length)),
-        tuile('Coût réel', texteMontant(Math.round(somme('COUT') * 100) / 100) || '0 €'), tuile('Frais prévisionnels', texteMontant(Math.round(somme('FRAIS_PREV') * 100) / 100) || '0 €')]));
+        tuile('Coût réel', texteMontant(arrondiMontant(somme('COUT'))) || texteMontant(0)), tuile('Frais prévisionnels', texteMontant(arrondiMontant(somme('FRAIS_PREV'))) || texteMontant(0))]));
     var parCle = function (f) {
         var o = {};
         l.forEach(function (d) { var k = f(d) || 'Non renseigné'; o[k] = o[k] || { n: 0, cout: 0 }; o[k].n++; o[k].cout += typeof d.COUT === 'number' ? d.COUT : 0; });
@@ -5735,7 +5818,7 @@ function vueStats(main) {
             return;
         }
         main.appendChild(creer('h3', { classe: 'wb-sous-titre', texte: x[0] }));
-        main.appendChild(tableau([x[0].replace('Par ', '').replace(/^./, function (c) { return c.toUpperCase(); }), 'Demandes', '', 'Coût réel'], r.map(function (y) { return ligneTableau([y[0], String(y[1].n), { noeuds: [barre(y[1].n, max)], classe: 'wb-cell-barre' }, texteMontant(Math.round(y[1].cout * 100) / 100)], { entete: true }); }), { legende: x[0], id: 'aStat' + k }));
+        main.appendChild(tableau([x[0].replace('Par ', '').replace(/^./, function (c) { return c.toUpperCase(); }), 'Demandes', '', 'Coût réel'], r.map(function (y) { return ligneTableau([y[0], String(y[1].n), { noeuds: [barre(y[1].n, max)], classe: 'wb-cell-barre' }, texteMontant(arrondiMontant(y[1].cout))], { entete: true }); }), { legende: x[0], id: 'aStat' + k }));
     });
 }
 function adressesEnDouble() {
@@ -6259,8 +6342,9 @@ function vueCircuit(main) {
         creer('div', { classe: 'bi-regle-ligne' }, [coche('gRPreavis', 'Départ sous le préavis de', c.regles, 'preavis'), nombre('gHeures', c.regles, 'heures', 1, 720, 'Préavis en heures'), creer('span', { texte: 'heures' })]),
         coche('gRHors', 'Destination hors du pays du poste', c.regles, 'horsPays', 'Le demandeur indique si la destination est dans le pays du poste.', function () { zonePays.hidden = !c.regles.horsPays; }),
         zonePays,
-        creer('div', { classe: 'bi-regle-ligne' }, [coche('gRMontant', 'Frais prévisionnels au-dessus de', c.regles, 'montant', null), nombre('gSeuil', c.regles, 'seuil', 0, 1000000, 'Seuil en euros'), creer('span', { texte: 'euros' })]),
-        creer('p', { classe: 'w-mention', texte: 'Avec la règle sur les frais, le service des billets chiffre chaque demande avant la validation du service.' })
+        creer('div', { classe: 'bi-regle-ligne' }, [coche('gRMontant', 'Frais prévisionnels au-dessus de', c.regles, 'montant', null), nombre('gSeuil', c.regles, 'seuil', 0, 1e12, 'Seuil' + (etat.devise ? ' en ' + etat.devise : ', dans la devise du pays')), creer('span', { texte: etat.devise || 'dans la devise du pays' })]),
+        creer('p', { classe: 'w-mention', texte: 'Avec la règle sur les frais, le service des billets chiffre chaque demande avant la validation du service. Le seuil est dans la devise du pays, sans conversion.' }),
+        rappelDevise()
     ], lecture);
     var b2 = blocRegle(2, 'Sur place', [
         creer('p', { classe: 'w-mention', texte: 'Selon le fonctionnement du poste. Rien de coché : l\'étape « Sur place » n\'apparaît pas dans la demande.' }),
@@ -6825,7 +6909,7 @@ var AIDE = {
         'Suivre et télécharger': { titre: 'jusqu\'aux billets', points: ['Chaque ligne montre le statut et la personne qui doit agir.', 'Les billets se téléchargent depuis la demande, une fois émis.'] },
         'Installer': { titre: 'les listes et les réglages', points: ['Le widget crée ses listes et ses réglages dans le document.'] },
         'Types de déplacement': { titre: 'ce que chaque demande propose', points: ['Autres voyageurs, congés sur place, ordre de mission, poste à poste, validation.', 'Les modes de transport proposés.'] },
-        'Circuit et règles': { titre: 'qui valide, quand', points: ['Le service du voyageur valide selon les règles cochées.', 'Les options « Sur place » selon le fonctionnement du poste.'] },
+        'Circuit et règles': { titre: 'qui valide, quand', points: ['Le service du voyageur valide selon les règles cochées.', 'Les montants et le seuil des frais sont dans la devise du pays, choisie dans la page Admin ; aucun montant n\'est converti.', 'Les options « Sur place » selon le fonctionnement du poste.'] },
         'Partager': { titre: 'le formulaire et la page', points: ['« Créer le formulaire » (réservé aux propriétaires), sauf si le document en a un commun à tous les services : publiez-le avec le bouton « Publier » du formulaire et donnez son lien.', 'Partagez les pages des agents et de traitement (réservé aux propriétaires), puis réglez les droits.'] }
     },
     questions: [
@@ -7073,7 +7157,6 @@ async function actualiser(force) {
     }
 }
 document.getElementById('bandeauVersion').textContent = 'v' + VERSION_WIDGET;
-afficherFuseau();
 (function () { var b = document.getElementById('bandeauHomologue'); if (b) {
     b.hidden = !HOMOLOGUE;
 } })();
@@ -7438,13 +7521,23 @@ async function lireNomsPieces() {
     }
 }
 function nomPiece(id, defaut) { return _nomsPieces[id] || defaut || ('piece-' + id + '.pdf'); }
-async function telechargerPiece(id, nom) {
+function adressePiece(j, id, cellule) {
+    var u = j.baseUrl + '/attachments/' + encodeURIComponent(id) + '/download?auth=' + encodeURIComponent(j.token);
+    if (cellule && cellule.tableId && cellule.colId && typeof cellule.rowId === 'number' && cellule.rowId > 0) {
+        u += '&tableId=' + encodeURIComponent(cellule.tableId) + '&colId=' + encodeURIComponent(cellule.colId) + '&rowId=' + encodeURIComponent(String(cellule.rowId));
+    }
+    return u;
+}
+function cellulePiece(dem, colId) { return { tableId: etat.t.demandes, colId: colId, rowId: dem.id }; }
+async function telechargerPiece(id, nom, cellule) {
     try {
         afficherLoader('Téléchargement…');
         var j = await jeton(false);
-        var rep = await fetchDelai(j.baseUrl + '/attachments/' + encodeURIComponent(id) + '/download?auth=' + encodeURIComponent(j.token), {}, 120000);
+        var rep = await fetchDelai(adressePiece(j, id, cellule), {}, 120000);
         if (!rep.ok) {
-            throw new Error('Réponse ' + rep.status);
+            var eR = new Error('Réponse ' + rep.status);
+            eR.statut = rep.status;
+            throw eR;
         }
         var blob = await rep.blob();
         var url = URL.createObjectURL(blob);
@@ -7457,16 +7550,18 @@ async function telechargerPiece(id, nom) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur('Le fichier n\'a pas pu être téléchargé. Réessayez.', e);
+        var st = e && e.statut;
+        logSecurite('AVERTISSEMENT', 'Téléchargement de la pièce ' + id + (cellule ? ' (' + cellule.tableId + '.' + cellule.colId + ', ligne ' + cellule.rowId + ')' : '') + ' : ' + (st ? 'statut ' + st : 'sans réponse'));
+        afficherErreur(st === 403 ? 'Vos droits ne permettent pas d\'ouvrir ce fichier.' : st === 404 ? 'Ce fichier est introuvable, ou vos droits ne permettent pas de l\'ouvrir.' : 'Le fichier n\'a pas pu être téléchargé. Réessayez.', e);
     }
 }
-function listePieces(ids, prefixe, defaut) {
+function listePieces(ids, prefixe, defaut, cellule) {
     if (!ids.length) {
         return null;
     }
     return creer('ul', { classe: 'bi-pieces' }, ids.map(function (id, k) {
         var nom = nomPiece(id, defaut);
-        return creer('li', {}, [boutonLien(nom, function () { return telechargerPiece(id, nom); }, { id: prefixe + k, classe: 'bi-piece', aria: 'Télécharger ' + nom })]);
+        return creer('li', {}, [boutonLien(nom, function () { return telechargerPiece(id, nom, cellule); }, { id: prefixe + k, classe: 'bi-piece', aria: 'Télécharger ' + nom })]);
     }));
 }
 async function lienVoirEnTantQue(email) {
