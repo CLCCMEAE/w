@@ -641,7 +641,7 @@
         .ac-trait { grid-template-columns: 1fr; }
         .ac-trait__actions { justify-content: flex-start; }
         .ac-suivi__tete { flex-direction: column; align-items: stretch; }
-        .ac-lignes--stock td:nth-child(3) { display: none; }
+        .ac-lignes--stock th:nth-child(3), .ac-lignes--stock td:nth-child(3) { display: none; }
     }
   </style>
 </head>
@@ -685,7 +685,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.22';
+var VERSION_WIDGET = '1.2.23';
 var ID_TRAITEMENT = 'TRAITEMENT_WUITACHATS', TITRE_TRAITEMENT = '🔑 TRAITEMENT WUITACHATS ⚡', NOM_PAGE_TRAITEMENT = '📥 🛒 Traiter les achats';
 var SCENES_GESTION_SEULES = ['traiter', 'demandes', 'stats', 'acommander', 'commandes'];
 var SCENES_TRAITEMENT = ['traiter', 'demandes', 'stats', 'acommander', 'commandes', 'catalogue'];
@@ -5125,18 +5125,20 @@ function carteATraiter(g, k) {
     var benef = personneParId(g.beneficiaire);
     var depassee = g.lignes.some(echeanceDepassee);
     var resp = personneParId(g.lignes.map(function (l) { return l.AGENT_RESPONSABLE; }).filter(Boolean)[0]);
+    var stock = cfg().stock;
     return creer('li', { classe: 've-carte' + (depassee ? ' ac-carte--retard' : '') }, [
         creer('div', { classe: 've-carte__tete' }, [creer('div', {}, [creer('p', { classe: 'ac-numero', texte: g.numero }),
             creer('p', { classe: 'w-mention', texte: [nomPersonne(benef), benef && benef.service].filter(Boolean).join(' · ') + (g.creeLe ? ' · reçue le ' + texteHorodatage(g.creeLe) : '') })]),
             creer('div', { classe: 'ac-carte__droite' }, [g.echeance !== null ? creer('span', { classe: depassee ? 'bi-st ve-st--refusee' : 'w-mention', texte: depassee ? 'Échéance dépassée : ' + texteEcheance(g.echeance, { prefixe: false }) : texteEcheance(g.echeance) }) : null,
                 creer('span', { classe: 'w-mention', texte: resp ? nomPersonne(resp) : 'Non attribuée' }),
                 bouton('Traiter', null, null, function () { ouvrirTraitement(g.numero); }, { petit: true, id: 'aT' + k, aria: 'Traiter la demande ' + g.numero })])]),
-        creer('table', { classe: 'ac-lignes ac-lignes--stock' }, [creer('caption', { classe: 'fr-sr-only', texte: 'Articles de la demande ' + g.numero }),
-            creer('colgroup', {}, [creer('col', {}), creer('col', { classe: 'ac-lignes__qte' }), creer('col', { classe: 'ac-lignes__stock' }), creer('col', { classe: 'ac-lignes__statut' })]),
+        creer('table', { classe: 'ac-lignes' + (stock ? ' ac-lignes--stock' : '') }, [creer('caption', { classe: 'fr-sr-only', texte: 'Articles de la demande ' + g.numero }),
+            creer('colgroup', {}, [creer('col', {}), creer('col', { classe: 'ac-lignes__qte' }), stock ? creer('col', { classe: 'ac-lignes__stock' }) : null, creer('col', { classe: 'ac-lignes__statut' })]),
+            creer('thead', {}, [creer('tr', {}, [creer('th', { texte: 'Article', attrs: { scope: 'col' } }), creer('th', { texte: 'Quantité', attrs: { scope: 'col' } }), stock ? creer('th', { texte: 'Stock', attrs: { scope: 'col' } }) : null, creer('th', { texte: 'Statut', attrs: { scope: 'col' } })])]),
             creer('tbody', {}, g.lignes.map(function (l) {
             var a = l.HORS_CATALOGUE ? null : articleParId(l.ARTICLE);
             return creer('tr', {}, [creer('td', {}, [creer('span', { classe: 'ac-lib', texte: libelleLigne(l) }), l.HORS_CATALOGUE ? ' ' : null, l.HORS_CATALOGUE ? badgeHC() : null]),
-                creer('td', { texte: texteQuantite(l.QUANTITE, l) }), creer('td', { classe: 'w-mention', texte: texteStock(a) }), creer('td', {}, [badgeStatut(l)])]);
+                creer('td', { texte: texteQuantite(l.QUANTITE, l) }), stock ? creer('td', { classe: 'w-mention', texte: texteStock(a) }) : null, creer('td', {}, [badgeStatut(l)])]);
         }))])]);
 }
 function vueTraiter(main) {
