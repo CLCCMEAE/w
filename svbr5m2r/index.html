@@ -270,6 +270,7 @@
     .a-panneau__tete { display: flex; align-items: center; gap: .5rem; padding: .5rem .75rem; background: var(--background-contrast-yellow-tournesol); color: var(--text-default-grey); }
     .a-panneau__titre { flex: 1; margin: 0; font-size: 1rem; font-weight: 700; }
     .a-panneau__corps { padding: 1rem; overflow-y: auto; flex: 1; }
+    .fr-select.a-devises { height: auto; background-image: none; padding-right: 1rem; }
     .a-panneau__pied { padding: .75rem 1rem; border-top: 1px solid var(--border-default-grey); display: flex; gap: .75rem; justify-content: flex-end; }
     @media (max-width: 48em) {
       .a-etapes > li.a-etape { grid-template-columns: 2.25rem minmax(0, 1fr); }
@@ -365,7 +366,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.4.22';
+var VERSION_WIDGET = '1.4.23';
 var HOMOLOGUE = false;
 /* Couleurs des choix définies dans Grist (fond, texte, gras, italique, souligné, barré) */
 var TAILLE_MAX_SVG = 200000;
@@ -1428,6 +1429,59 @@ function brancherAide() {
 }
 var WIDGET_CONFIG = 'WuitAdmin';
 var CLE_CONFIG = 'CONFIG';
+var CLE_DEVISE = 'DEVISE_POSTE';
+var DEVISES_ACTUELLES = ('AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BHD BIF BMD BND BOB BRL BSD BTN BWP BYN BZD CAD CDF CHF CLP CNY COP CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VES VND VUV WST XAF XCD XCG XOF XPF YER ZAR ZMW ZWG').split(' ');
+var NOMS_DEVISES_REPLI = { SLE: 'leone sierra-léonais', XCG: 'florin caribéen', ZWG: 'or du Zimbabwe' };
+var _devises = null;
+function deviseValide(v) {
+    var d = typeof v === 'string' ? v.trim() : '';
+    if (!/^[A-Z]{3}$/.test(d)) {
+        return '';
+    }
+    try {
+        if (DEVISES_ACTUELLES.indexOf(d) === -1 && typeof Intl.supportedValuesOf === 'function' && Intl.supportedValuesOf('currency').indexOf(d) === -1) {
+            logSecurite('INFO', 'Devise ' + d + ' non reconnue par le navigateur : traitée comme aucune devise');
+            return '';
+        }
+    }
+    catch (e) {
+        logSecurite('INFO', 'Contrôle de la devise impossible', e);
+    }
+    return d;
+}
+function listeDevises() {
+    if (_devises) {
+        return _devises;
+    }
+    var codes = [];
+    var noms = null;
+    try {
+        codes = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('currency') : [];
+        noms = new Intl.DisplayNames('fr', { type: 'currency' });
+    }
+    catch (e) {
+        logSecurite('INFO', 'Liste des devises du navigateur indisponible : liste courte', e);
+    }
+    _devises = DEVISES_ACTUELLES.map(function (c) {
+        var n = '';
+        try {
+            n = noms ? noms.of(c) : '';
+        }
+        catch (e) {
+            n = '';
+        }
+        if (!n || n === c) {
+            n = NOMS_DEVISES_REPLI[c] || c;
+        }
+        n = String(n).replace(/[\u2013\u2014]/g, '-').replace(/\s*\(\d{4}\s*-\s*\d{4}\)/, '').replace(/\s*\(([^()]*)\)/g, ' $1').replace(/\s+/g, ' ').trim();
+        return { code: c, nom: n, libelle: n === c ? c : n + ' (' + c + ')' };
+    }).sort(function (a, b) { return a.nom.localeCompare(b.nom, 'fr', { sensitivity: 'base' }) || a.code.localeCompare(b.code); });
+    return _devises;
+}
+function libelleDevise(code) {
+    var d = listeDevises().filter(function (x) { return x.code === code; })[0];
+    return d ? d.libelle : code;
+}
 var DELAI_API_MS = 30000;
 var ONGLETS_AIDE = [{ cle: 'resume', libelle: 'À quoi ça sert' }, { cle: 'questions', libelle: 'Questions' }];
 var CODES_PROPRES = ['mykc8qs8', 'svbr5m2r', 'gs4dm7tq', 'wuitaccueil', 'wuitadmin', 'wuitgestion'];
@@ -1516,6 +1570,8 @@ async function lireBiblio() {
     etat.lignes = [];
     etat.cfg = null;
     etat.cfgLigne = null;
+    etat.devise = '';
+    etat.deviseLigne = null;
     if (!etat.biblio) {
         return;
     }
@@ -1525,6 +1581,10 @@ async function lireBiblio() {
         var r = {};
         cols.forEach(function (k) { r[k] = d[k][i]; });
         etat.lignes.push(r);
+        if (r.WIDGET === WIDGET_CONFIG && r.CLE === CLE_DEVISE && !etat.deviseLigne) {
+            etat.deviseLigne = r.id;
+            etat.devise = deviseValide(r.VALEUR);
+        }
         if (r.WIDGET === WIDGET_CONFIG && r.CLE === CLE_CONFIG && !etat.cfgLigne) {
             etat.cfgLigne = r.id;
             etat.cfg = configValide(jsonSur(r.VALEUR, {}));
@@ -2303,7 +2363,7 @@ function accordeonParDefaut(liste) {
     if (etat.etapesOuvertes) {
         return;
     }
-    var premiere = liste.querySelector('.a-etape:not(.a-etape--faite) .a-etape__bascule') || liste.querySelector('.a-etape__bascule');
+    var premiere = liste.querySelector('.a-etape:not(.a-etape--faite):not(.a-etape--facultative) .a-etape__bascule') || liste.querySelector('.a-etape__bascule');
     Array.prototype.forEach.call(liste.querySelectorAll('.a-etape__bascule'), function (b) {
         var c = document.getElementById(b.getAttribute('aria-controls')) || liste.querySelector('#' + b.getAttribute('aria-controls'));
         var ici = b === premiere;
@@ -2317,13 +2377,14 @@ function etapeOuverte(num, fait) {
     var o = (etat.etapesOuvertes || {})[num];
     return o === undefined ? !fait : o;
 }
-function etapeAdmin(num, fait, titre, corps, action) {
-    var ouverte = etapeOuverte(num, fait);
+function etapeAdmin(num, fait, titre, corps, action, opts) {
+    var facultatif = !!(opts && opts.facultatif);
+    var ouverte = etapeOuverte(num, fait || facultatif);
     var idCorps = 'aEtapeCorps' + num;
     var contenu = creer('div', { classe: 'a-etape__contenu', id: idCorps, attrs: { hidden: ouverte ? null : true } }, corps);
     var bouton = creer('button', { classe: 'a-etape__bascule', id: 'aEtapeBascule' + num, attrs: { type: 'button', 'aria-expanded': ouverte ? 'true' : 'false', 'aria-controls': idCorps } }, [
         creer('span', { classe: 'a-etape__titre' }, [titre]),
-        creer('span', { classe: 'a-etape__etat' }, [fait ? 'Fait' : 'À faire']),
+        creer('span', { classe: 'a-etape__etat' }, [fait ? 'Fait' : (facultatif ? 'Facultatif' : 'À faire')]),
         creer('span', { classe: 'a-etape__fleche fr-icon-arrow-down-s-line', attrs: { 'aria-hidden': 'true' } })
     ]);
     bouton.addEventListener('click', function () {
@@ -2340,7 +2401,7 @@ function etapeAdmin(num, fait, titre, corps, action) {
             etat.etapesOuvertes[b.id.replace('aEtapeBascule', '')] = ici;
         });
     });
-    return creer('li', { classe: 'a-etape' + (fait ? ' a-etape--faite' : '') }, [
+    return creer('li', { classe: 'a-etape' + (fait ? ' a-etape--faite' : '') + (facultatif ? ' a-etape--facultative' : '') }, [
         creer('span', { classe: 'a-rond a-rond--grand' + (fait ? ' a-rond--fait' : ''), texte: String(num), attrs: { 'aria-hidden': 'true' } }),
         creer('div', { classe: 'a-etape__corps' }, [creer('h3', { classe: 'a-etape__entete' }, [bouton]), contenu]),
         action || creer('span')
@@ -2414,8 +2475,10 @@ function rendreAdmin(zone) {
             tous.length ? (typeof grilleServicesAdmin === 'function' ? grilleServicesAdmin(tous) : tableau) : null]);
     var eMot = etapeAdmin(4, !!(a.texte || a.contact), 'Écrire les mots d\'accueil et le contact', [creer('p', { classe: 'a-etape__texte', texte: (a.texte ? 'Le mot des agents s\'affiche en haut de leur page d\'accueil.' : 'Sans mot d\'accueil, les agents voient un texte général : ajoutez la personne à contacter.') + ' Le mot des gestionnaires s\'affiche en haut de « 📥 Gestion des demandes ».' })],
         creer('div', { classe: 'a-actions a-actions--ligne' }, [bouton('Mot des agents', 'tertiaire', 'edit-line', ouvrirMotAccueil, { petit: true, id: 'aMot' }), bouton('Mot des gestionnaires', 'tertiaire', 'edit-line', ouvrirMotGestion, { petit: true, id: 'aMotGestion' })]));
+    var ePoste = etapeAdmin(5, !!etat.devise, 'Le poste', [creer('p', { classe: 'a-etape__texte', texte: 'Utile si le poste suit des prix (achats).' }), creer('p', { classe: 'a-etape__texte', texte: etat.devise ? 'Devise du pays : ' + libelleDevise(etat.devise) + '. Les services qui affichent des prix, comme WuitAchats, l\'utilisent.' : 'Devise du pays : pas encore choisie. Les services qui affichent des prix, comme WuitAchats, montrent les montants sans devise.' })],
+        creer('div', { classe: 'a-actions a-actions--ligne' }, [bouton('Devise du pays', 'tertiaire', 'edit-line', ouvrirDevise, { petit: true, id: 'aDevise', desactive: !etat.proprietaire })]), { facultatif: true });
     var ePers = etapePersonnes(publies, attente);
-    [eServices, ePers, eDroits, eMot].forEach(function (x) {
+    [eServices, ePers, eDroits, eMot, ePoste].forEach(function (x) {
         if (x) {
             etapes.appendChild(x);
         }
@@ -2469,6 +2532,109 @@ function ouvrirMotGestion() {
     document.body.classList.add('a-panneau-ouvert');
     _panneau = { el: el, retour: document.activeElement };
     t.focus();
+}
+function ouvrirDevise() {
+    if (!etat.proprietaire) {
+        return;
+    }
+    fermerPanneau();
+    var vue = etat.devise;
+    var choix = etat.devise;
+    var cherche = saisie('pDeviseCherche', '', { type: 'search', indice: 'Nom ou code, par exemple dirham ou MAD' });
+    cherche.setAttribute('autocomplete', 'off');
+    var sel = creer('select', { classe: 'fr-select a-devises', id: 'pDevise', attrs: { size: '8' } });
+    var compte = creer('p', { classe: 'w-mention', id: 'pDeviseCompte', attrs: { 'aria-live': 'polite' } });
+    var choisie = creer('p', { classe: 'a-etape__texte', id: 'pDeviseChoisie' });
+    var avert = creer('div', { id: 'pDeviseAvert' }, [alerte('warning', null, 'Les montants déjà saisis ne sont pas convertis.')]);
+    var majChoix = function () {
+        choisie.textContent = choix ? 'Devise choisie : ' + libelleDevise(choix) + '.' : 'Aucune devise choisie : les montants s\'affichent sans devise.';
+        avert.hidden = !(vue && choix !== vue);
+    };
+    var remplir = function () {
+        var q = normaliser(cherche.value);
+        var l = listeDevises().filter(function (d) { return !q || normaliser(d.libelle).indexOf(q) !== -1; });
+        if (choix && !listeDevises().some(function (d) { return d.code === choix; }) && (!q || normaliser(choix).indexOf(q) !== -1)) {
+            l = [{ code: choix, libelle: choix }].concat(l);
+        }
+        vider(sel);
+        if (!q) {
+            sel.appendChild(creer('option', { texte: 'Aucune devise', attrs: { value: '' } }));
+        }
+        l.forEach(function (d) { sel.appendChild(creer('option', { texte: d.libelle, attrs: { value: d.code } })); });
+        sel.value = choix;
+        compte.textContent = l.length ? pluriel(l.length, 'devise') + (q ? ' trouvée' + (l.length > 1 ? 's' : '') : '') + '.' : 'Aucune devise ne correspond.';
+    };
+    cherche.addEventListener('input', remplir);
+    cherche.addEventListener('keydown', function (e) { if (e.key === 'ArrowDown' && sel.options.length) {
+        e.preventDefault();
+        sel.focus();
+    } });
+    sel.addEventListener('change', function () {
+        choix = sel.value;
+        majChoix();
+    });
+    remplir();
+    majChoix();
+    var enregistrer = async function () {
+        if (!etat.proprietaire) {
+            return;
+        }
+        if (choix === vue) {
+            fermerPanneau();
+            return;
+        }
+        var ecriture = false;
+        afficherLoader('Enregistrement…');
+        try {
+            var lignes = enLignes(await lireTable(etat.biblio)).filter(function (x) { return x.WIDGET === WIDGET_CONFIG && x.CLE === CLE_DEVISE; });
+            var actuelle = lignes.length ? deviseValide(lignes[0].VALEUR) : '';
+            if (actuelle !== vue) {
+                await lireBiblio();
+                masquerLoader();
+                fermerPanneau();
+                afficherVue('admin', true);
+                afficherErreur('La devise a été changée entre-temps : ' + (actuelle ? 'elle est maintenant ' + libelleDevise(actuelle) : 'elle a été retirée') + '. Rien n\'a été enregistré : vérifiez avant de recommencer.');
+                return;
+            }
+            ecriture = true;
+            await agir([lignes.length ? ['UpdateRecord', etat.biblio, lignes[0].id, { VALEUR: choix, VERSION_MODIF: VERSION_WIDGET }]
+                : ['AddRecord', etat.biblio, null, { WIDGET: WIDGET_CONFIG, CLE: CLE_DEVISE, VALEUR: choix, VERSION_CREATION: VERSION_WIDGET, VERSION_MODIF: VERSION_WIDGET }]]);
+            await lireBiblio();
+            masquerLoader();
+            fermerPanneau();
+            afficherVue('admin', true);
+            afficherSucces(choix ? 'Devise du pays enregistrée : ' + libelleDevise(choix) + '.' : 'Devise du pays retirée : les montants s\'affichent sans devise.');
+        }
+        catch (e) {
+            masquerLoader();
+            if (ecriture && /Délai dépassé/.test(String(e && e.message))) {
+                try {
+                    await lireBiblio();
+                }
+                catch (e2) {
+                    logSecurite('INFO', 'Relecture de la bibliothèque impossible', e2);
+                }
+                fermerPanneau();
+                afficherVue('admin', true);
+                afficherErreur('L\'enregistrement n\'a pas pu être confirmé : vérifiez avant de recommencer.', e);
+                return;
+            }
+            afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas d\'enregistrer la devise du pays.' : 'La devise du pays n\'a pas été enregistrée. Réessayez.', e);
+        }
+    };
+    var el = creer('aside', { classe: 'a-panneau', attrs: { role: 'region', 'aria-labelledby': 'pTitre' } }, [
+        creer('div', { classe: 'a-panneau__tete' }, [creer('h2', { classe: 'a-panneau__titre', id: 'pTitre', texte: 'Devise du pays' }), bouton('Fermer', 'discret', 'close-line', fermerPanneau, { petit: true, id: 'pFermer' })]),
+        creer('div', { classe: 'a-panneau__corps' }, [groupeChamp('Rechercher une devise', cherche), groupeChamp('Devise du pays', sel, 'Celle dans laquelle le poste paie. Les prix sont saisis et affichés dans cette devise, toutes taxes comprises.'), compte, choisie, avert]),
+        creer('div', { classe: 'a-panneau__pied' }, [bouton('Annuler', 'secondaire', null, fermerPanneau, { id: 'pAnnuler' }), bouton('Enregistrer', null, 'check-line', enregistrer, { id: 'pEnregistrer' })])
+    ]);
+    el.addEventListener('keydown', function (e) { if (e.key === 'Escape') {
+        e.preventDefault();
+        fermerPanneau();
+    } });
+    document.body.appendChild(el);
+    document.body.classList.add('a-panneau-ouvert');
+    _panneau = { el: el, retour: document.activeElement };
+    cherche.focus();
 }
 function ouvrirMotAccueil() {
     fermerPanneau();
@@ -2866,7 +3032,8 @@ var AIDE = {
         '« Fermer aux agents » met un service en pause : la page des agents est cachée, les gestionnaires gardent leur page, rien n\'est supprimé. « Publier » le rouvre.',
         'Un service que le poste n\'utilise pas : fermez-le, puis « Supprimer le service ». Ses pages sont supprimées, les demandes déjà faites sont gardées.',
         'Donner à chaque personne son service et son rôle dans chaque service : demander, valider ou traiter les demandes. Un rôle par service : on peut traiter les billets et seulement demander ailleurs.',
-        'Accepter ou refuser les demandes d\'accès reçues par le formulaire, et ajouter soi-même une personne ou un admin.'
+        'Accepter ou refuser les demandes d\'accès reçues par le formulaire, et ajouter soi-même une personne ou un admin.',
+        'Choisir la devise du pays (étape « Le poste », facultative, utile si le poste suit des prix) : les services qui affichent des prix, comme WuitAchats, montrent leurs montants TTC dans cette devise.'
     ],
     avant: [
         'WuitAdmin est réservé aux propriétaires du document.',
@@ -2883,6 +3050,7 @@ var AIDE = {
         { q: 'Comment ouvrir la structure du document ?', r: 'C\'est un verrou contre les modifications de structure accidentelles (tables, colonnes, formules, pages), même par un propriétaire. Une fois la règle posée (étape 3), ouvrez votre fiche à l\'étape 2 (bouton « Fiche » sur votre ligne), puis « Ouvrir la structure pour ' + DUREE_STRUCTURE_H + ' heures » : la structure s\'ouvre pour vous seul, puis se referme. Votre fiche doit avoir la case « Administratrice ou administrateur du document ». Publier une page, créer la liste des demandes ou supprimer un service sont des modifications de structure.' },
         { q: 'Où indiquer la personne à contacter ?', r: 'À l\'étape « Écrire les mots d\'accueil et le contact » : « Personne à contacter » et « Comment la joindre ». Ils s\'affichent sous « Une question ? » sur la page d\'accueil des agents.' },
         { q: 'Une personne a quitté le poste.', r: 'Ouvrez sa fiche, puis « Rendre inactive » : elle ne peut plus rien demander, ses demandes passées restent. Retirez-la aussi de « Partager ».' },
+        { q: 'Où choisir la devise du pays ?', r: 'À l\'étape « Le poste » (facultative, utile si le poste suit des prix), « Devise du pays » : cherchez par nom ou par code (dirham, MAD), choisissez, enregistrez. Seuls les propriétaires la changent. Changer de devise ne convertit pas les montants déjà saisis : vérifiez les prix ensuite. Sans devise choisie, les montants s\'affichent sans devise.' },
         { q: 'Le bouton « Publier » est grisé.', r: 'La règle d\'accès sur ' + TITRE_OWNER + ' n\'est pas encore posée (étape 3). Sans elle, une page cachée resterait visible des agents.' }
     ]
 };
