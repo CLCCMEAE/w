@@ -1,0 +1,2698 @@
+<!DOCTYPE html>
+<html lang="fr" data-fr-scheme="light" data-fr-theme="light" data-outil="mise-a-jour-du-document">
+<head>
+<meta name="robots" content="noindex, nofollow">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Mettre à jour le document</title>
+
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@gouvfr/dsfr@1.13.1/dist/dsfr/dsfr.min.css" integrity="sha384-hglg7vJT63v4rqjYrTSDzREjGYZb//5qqtcs8/7Ng8v1ihSg4LgdB+5lYdzAZXOt" crossorigin="anonymous">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@gouvfr/dsfr@1.13.1/dist/utility/utility.min.css" integrity="sha384-OF3yqHNd9CODR/aJcL4+uKOtkKyHvJxfNMO3eBRtIZpFy/iMuNJCyd0HbVArmrUC" crossorigin="anonymous">
+    <script src="https://docs.getgrist.com/grist-plugin-api.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sql.js@1.15.2/dist/sql-wasm.js" integrity="sha384-xT9kd8BCaJ6QIR2xaUGPFFe0H6o0Vzj8ANZG2XVd0UtJ/Xu3r3aTaB0h7tzXD0pE" crossorigin="anonymous"></script>
+
+    <style>
+
+        html, body {background-color: var(--background-default-grey) !important; color: var(--text-default-grey) !important; color-scheme: light !important}
+        * { box-sizing: border-box; color-scheme: light !important; }
+        body {margin: 0; font-family: Marianne, Arial, sans-serif; font-size: .875rem; line-height: 1.5; height: 100vh; display: flex; flex-direction: column; overflow: hidden}
+        #skipLink:focus {position: fixed; top: 0; left: 0; z-index: 9999; padding: .5rem 1rem; background-color: var(--background-default-grey); color: var(--text-action-high-blue-france); clip: auto; width: auto; height: auto; overflow: visible; white-space: nowrap}
+
+        .entete { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .75rem 1rem; border-bottom: 1px solid var(--border-default-grey); flex-shrink: 0; flex-wrap: wrap }
+        .entete h1 { font-size: 1.5rem; font-weight: 700; color: var(--text-title-blue-france); margin: 0 }
+
+        .contenu { flex: 1; min-height: 0; overflow-y: auto; padding: 1.25rem 1.5rem }
+        .aide { margin: 0 0 1rem; color: var(--text-mention-grey); max-width: 60rem }
+        .bloc { border: 1px solid var(--border-default-grey); padding: 1rem 1.25rem; margin: 0 0 1rem }
+        [hidden] { display: none !important }
+
+        .depot { border: 2px dashed var(--border-default-grey); padding: 2rem 1rem; text-align: center; cursor: pointer; background-color: var(--background-alt-grey) }
+        .depot.survol { border-color: var(--border-active-blue-france); background-color: var(--background-alt-blue-france) }
+        .depot .fr-icon-upload-2-line { color: var(--text-action-high-blue-france) }
+        .depot p { margin: .25rem 0 }
+        .fichier-lu { margin: .75rem 0 0; color: var(--text-mention-grey) }
+
+        .resume { display: grid; grid-template-columns: repeat(4, 1fr); gap: .75rem; margin: 0 0 1rem }
+        .tuile { border: 1px solid var(--border-default-grey); padding: .75rem 1rem }
+        .tuile strong { display: block; font-size: 1.5rem; color: var(--text-title-blue-france) }
+
+        .barre { display: flex; gap: .5rem; flex-wrap: wrap; margin: 0 0 1rem }
+
+        .groupe { margin: 0 0 1.25rem }
+        .groupe h2 { font-size: 1rem; margin: 0 0 .5rem; color: var(--text-title-grey) }
+        .changement { display: grid; grid-template-columns: minmax(0, 1fr) auto; overflow-wrap: anywhere; gap: .5rem; align-items: start; padding: .5rem .25rem; border-bottom: 1px solid var(--border-default-grey) }
+        .changement .fr-checkbox-group > :is(p, details) { margin-left: 2rem }
+        .changement .libelle { font-weight: 600 }
+        .changement .detail { color: var(--text-mention-grey); margin: .125rem 0 0 }
+        .changement .risque { color: var(--text-default-error); margin: .125rem 0 0 }
+        .changement details { margin: .25rem 0 0 }
+        .changement details summary { cursor: pointer; color: var(--text-action-high-blue-france) }
+        .changement pre { margin: .25rem 0; padding: .5rem; background: var(--background-alt-grey); border: 1px solid var(--border-default-grey); white-space: pre-wrap; word-break: break-word; max-height: 16rem; overflow: auto; font-size: .75rem }
+        .changement pre.avant { border-left: 3px solid var(--border-plain-error) }
+        .changement pre.apres { border-left: 3px solid var(--border-plain-success) }
+        .changement.info { grid-template-columns: 1fr auto; padding-left: .5rem }
+        .champ-admin { margin: .5rem 0 0; max-width: 28rem }
+        .champ-admin label { font-weight: 600 }
+        .champ-admin .etat { margin: .25rem 0 0 }
+
+        .pied-fixe { flex-shrink: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 1rem; padding: .75rem 1.5rem; background: var(--background-default-grey); border-top: 1px solid var(--border-default-grey) }
+
+        .w-loader { display: none; position: fixed; inset: 0; z-index: 9998; background: rgba(0, 0, 0, .5); flex-direction: column; align-items: center; justify-content: center; gap: .75rem; color: var(--text-inverted-grey) }
+        .w-loader.actif { display: flex }
+        .w-loader__spinner { width: 2rem; height: 2rem; border: 3px solid var(--border-default-grey); border-top-color: var(--background-action-high-blue-france); border-radius: 50%; animation: wSpin 1s linear infinite }
+        @keyframes wSpin { to { transform: rotate(360deg) } }
+        .w-loader__texte { font-size: .875rem; color: var(--text-inverted-grey) }
+
+        dialog.fr-modal { max-width: none; max-height: none }
+        dialog.fr-modal::backdrop { background: transparent }
+        .toast-container { flex: none; max-height: 25vh; overflow-y: auto; overflow-wrap: anywhere }
+        .toast-container:not(:empty) { margin: .75rem 1.5rem }
+        .pied-fixe { order: 1 }
+        @media (max-width: 40rem) {
+            .resume { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+            .contenu { overflow-wrap: anywhere }
+            .changement, .changement.info { grid-template-columns: minmax(0, 1fr) }
+            .changement .fr-badge { margin-left: 2rem; justify-self: start }
+        }
+        .alerte-page { margin: 0 0 1rem }
+    </style>
+</head>
+<body>
+<a href="#contenu" class="fr-sr-only" id="skipLink">Aller au contenu</a>
+
+    <header class="entete">
+        <h1>Mettre à jour le document</h1>
+    </header>
+
+    <main id="contenu" class="contenu">
+        <p class="aide">Glissez ici le fichier .grist de la version corrigée de ce document. Les changements de structure sont listés, et seuls ceux que vous cochez sont appliqués. Aucune ligne métier du fichier n’est importée. Vérifiez les retraits et les conversions : ils peuvent supprimer ou transformer vos saisies. Le fichier est lu dans votre navigateur : il n'est envoyé nulle part.</p>
+        <p class="aide">Avant de valider, gardez une sauvegarde du document : menu Partager, puis « Télécharger le document ».</p>
+
+        <div id="alerte-page" class="alerte-page"></div>
+
+        <div class="bloc fr-upload-group" id="bloc-depot" hidden>
+            <div class="depot" id="depot" tabindex="0" role="button" aria-describedby="depot-aide">
+                <span class="fr-icon-upload-2-line fr-icon--lg" aria-hidden="true"></span>
+                <p><strong>Glissez le fichier .grist ici</strong></p>
+                <p id="depot-aide">ou cliquez pour le choisir</p>
+            </div>
+            <input type="file" class="fr-upload" id="fichier" aria-labelledby="depot" accept=".grist" hidden>
+            <p class="fichier-lu" id="fichier-lu" hidden></p>
+        </div>
+
+        <section id="resultat" hidden>
+            <div class="resume" id="resume"></div>
+            <div class="barre">
+                <button class="fr-btn fr-btn--tertiary fr-btn--sm" type="button" id="btn-tout">Tout cocher</button>
+                <button class="fr-btn fr-btn--tertiary fr-btn--sm" type="button" id="btn-rien">Tout décocher</button>
+            </div>
+            <div id="zone-admin"></div>
+            <div id="groupes"></div>
+        </section>
+    </main>
+
+    <div class="pied-fixe" id="pied" hidden>
+        <span id="compteur"></span>
+        <button class="fr-btn" type="button" id="btn-appliquer" aria-controls="modal-confirmer" aria-haspopup="dialog" disabled>Appliquer la sélection</button>
+    </div>
+
+    <dialog class="fr-modal" id="modal-confirmer" aria-hidden="true" aria-labelledby="modal-titre">
+        <div class="fr-container">
+            <div class="fr-grid-row fr-grid-row--center">
+                <div class="fr-col-12 fr-col-md-8 fr-col-lg-6">
+                    <div class="fr-modal__body">
+                        <div class="fr-modal__header">
+                            <button class="fr-btn--close fr-btn" type="button" data-fermer aria-controls="modal-confirmer">Fermer</button>
+                        </div>
+                        <div class="fr-modal__content">
+                            <h2 class="fr-modal__title" id="modal-titre">Appliquer les changements</h2>
+                            <p id="modal-texte"></p>
+                            <p>Les personnes connectées verront les changements au prochain chargement de la page.</p>
+                            <p>Gardez d'abord une sauvegarde : menu Partager, puis « Télécharger le document ».</p>
+                        </div>
+                        <div class="fr-modal__footer">
+                            <ul class="fr-btns-group fr-btns-group--right fr-btns-group--inline-md">
+                                <li><button class="fr-btn fr-btn--secondary" type="button" data-fermer>Annuler</button></li>
+                                <li><button class="fr-btn" type="button" id="btn-confirmer">Appliquer</button></li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </dialog>
+
+    <div class="w-loader" id="loader" role="status" aria-live="polite">
+        <div class="w-loader__spinner" aria-hidden="true"></div>
+        <div class="w-loader__texte" id="loader-texte"></div>
+    </div>
+    <div class="toast-container" id="toast-container" role="status" aria-live="polite"></div>
+
+    <script>
+    'use strict';
+
+    var REPERE = 'mise-a-jour-du-document';
+    var SQLJS = 'https://cdn.jsdelivr.net/npm/sql.js@1.15.2/dist/';
+    var META = ['_grist_DocInfo', '_grist_Tables', '_grist_Tables_column', '_grist_Views', '_grist_Pages',
+                '_grist_Views_section', '_grist_Views_section_field', '_grist_Filters', '_grist_ACLResources', '_grist_ACLRules'];
+    var COLONNE_CHAMPS = ['type', 'isFormula', 'formula', 'label', 'description', 'widgetOptions', 'visible',
+                          'recalcWhen', 'recalcDeps', 'regles'];
+    var SECTION_CHAMPS = ['title', 'description', 'options', 'borderWidth', 'theme', 'chartType',
+                          'filterSpec', 'filtres', 'tri', 'champs', 'reglages', 'liaison'];
+    var ACL_CHAMPS = ['permissions', 'principals', 'aclFormula', 'aclFormulaParsed', 'permissionsText',
+                      'rulePos', 'userAttributes', 'memo'];
+
+    var fichier = null;
+    var copie = null;
+    var enService = null;
+    var changements = [];
+
+    function journal(niveau, message, details) {
+        var ligne = '[' + new Date().toISOString() + '] [' + niveau + '] ' + message;
+        if (niveau === 'ERREUR') console.error(ligne, details === undefined ? '' : details);
+        else console.log(ligne, details === undefined ? '' : details);
+    }
+
+    function toast(message, type) {
+        var c = document.getElementById('toast-container');
+        var erreur = type === 'error';
+        var a = document.createElement('div');
+        a.className = 'fr-alert fr-alert--sm ' + (erreur ? 'fr-alert--error' : 'fr-alert--success');
+        a.setAttribute('role', erreur ? 'alert' : 'status');
+        var p = document.createElement('p');
+        p.textContent = message;
+        a.appendChild(p);
+        c.appendChild(a);
+        setTimeout(function () { a.remove(); }, erreur ? 9000 : 5000);
+    }
+
+    function chargement(actif, texteAttente) {
+        document.getElementById('loader-texte').textContent = texteAttente || '';
+        document.getElementById('loader').classList.toggle('actif', !!actif);
+    }
+
+    function alertePage(type, titre, corps) {
+        var z = document.getElementById('alerte-page');
+        z.textContent = '';
+        if (!type) return;
+        var a = document.createElement('div');
+        a.className = 'fr-alert fr-alert--' + type;
+        a.setAttribute('role', type === 'error' || type === 'warning' ? 'alert' : 'status');
+        var h = document.createElement('p');
+        h.className = 'fr-alert__title';
+        h.textContent = titre;
+        a.appendChild(h);
+        if (corps) { var p = document.createElement('p'); p.textContent = corps; a.appendChild(p); }
+        z.appendChild(a);
+    }
+
+    function el(balise, classe, contenu) {
+        var e = document.createElement(balise);
+        if (classe) e.className = classe;
+        if (contenu !== undefined && contenu !== null) e.textContent = contenu;
+        return e;
+    }
+
+    function pluriel(n, un, plusieurs) { return n + ' ' + (n > 1 ? plusieurs : un); }
+    function texte(v) { return (v === null || v === undefined) ? '' : String(v); }
+
+    function canonique(v) {
+        if (Array.isArray(v)) return '[' + v.map(canonique).join(',') + ']';
+        if (v && typeof v === 'object') {
+            return '{' + Object.keys(v).sort().map(function (k) {
+                return JSON.stringify(k) + ':' + canonique(v[k]);
+            }).join(',') + '}';
+        }
+        return JSON.stringify(v === undefined ? null : v);
+    }
+
+    function ouvrir(v) {
+        if (typeof v === 'string') {
+            var t = v.trim();
+            if (t && (t[0] === '{' || t[0] === '[')) {
+                try { return ouvrir(JSON.parse(t)); } catch (e) { return v; }
+            }
+            return v;
+        }
+        if (Array.isArray(v)) return v.map(ouvrir);
+        if (v && typeof v === 'object') {
+            var o = {};
+            Object.keys(v).forEach(function (k) { o[k] = ouvrir(v[k]); });
+            return o;
+        }
+        return v;
+    }
+    function memeJson(a, b) { return canonique(ouvrir(texte(a))) === canonique(ouvrir(texte(b))); }
+
+    function ecartLignes(avant, apres) {
+        var compte = {};
+        texte(avant).split('\n').forEach(function (l) { compte[l] = (compte[l] || 0) + 1; });
+        var ajout = 0;
+        texte(apres).split('\n').forEach(function (l) { if (compte[l]) compte[l]--; else ajout++; });
+        var retrait = Object.keys(compte).reduce(function (s, k) { return s + compte[k]; }, 0);
+        return '+' + ajout + ' / −' + retrait + ' lignes';
+    }
+
+    function sansParametres(u) {
+        return texte(u).trim().split('#')[0].split('?')[0]
+            .replace(/index\.html?$/i, '').replace(/\/+$/, '').toLowerCase();
+    }
+    var ADRESSE = /^https?:/i.test(location.href) ? sansParametres(location.href) : '';
+    function estCetEcran(options) {
+        if (texte(options).indexOf(REPERE) >= 0) return true;
+        if (!ADRESSE) return false;
+        var o = ouvrir(texte(options));
+        var cv = o && o.customView;
+        return !!(cv && typeof cv === 'object' && cv.url && sansParametres(cv.url) === ADRESSE);
+    }
+
+    function codeDuWidget(options) {
+        var o = ouvrir(texte(options));
+        var cv = o && o.customView;
+        var w = cv && cv.widgetOptions;
+        return w && typeof w === 'object' ? { html: texte(w._html), js: texte(w._js) } : null;
+    }
+
+    function versionDuCode(code) {
+        var m = /Version\s*:\s*(\d+(?:\.\d+)*)/.exec(texte(code.html) + '\n' + texte(code.js));
+        return m ? m[1] : null;
+    }
+    function comparerVersions(a, b) {
+        var x = a.split('.').map(Number), y = b.split('.').map(Number);
+        for (var i = 0; i < Math.max(x.length, y.length); i++) {
+            var d = (x[i] || 0) - (y[i] || 0);
+            if (d) return d < 0 ? -1 : 1;
+        }
+        return 0;
+    }
+
+    function enLignes(t) {
+        if (!t || !t.id) return [];
+        var cles = Object.keys(t);
+        return t.id.map(function (_, i) {
+            var r = {};
+            cles.forEach(function (k) { r[k] = t[k][i]; });
+            return r;
+        });
+    }
+
+    function synthesesSansVue(brut) {
+        return brut._grist_Tables.filter(function (t) {
+            return t.summarySourceTable && !brut._grist_Views_section.some(function (s) { return s.tableRef === t.id && s.parentId; });
+        }).map(function (t) { return texte(t.tableId); });
+    }
+
+    async function verifierAcces() {
+        var regles = await grist.docApi.fetchTable('_grist_ACLRules');
+        if (!regles || !regles.id || !regles.id.length) throw new Error('Règles d’accès non visibles.');
+    }
+
+    function lireDocument() {
+        return Promise.all(META.map(function (n) { return grist.docApi.fetchTable(n); }))
+            .then(function (ts) {
+                var brut = {};
+                META.forEach(function (n, i) { brut[n] = enLignes(ts[i]); });
+                return brut;
+            });
+    }
+
+    function lireFichier(base) {
+        var brut = {};
+        META.forEach(function (n) {
+            var r = base.exec('select * from ' + n);
+            brut[n] = r.length ? r[0].values.map(function (v) {
+                var o = {};
+                r[0].columns.forEach(function (c, i) { o[c] = v[i]; });
+                return o;
+            }) : [];
+        });
+        return brut;
+    }
+
+    function idsDeListe(v) {
+        if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } }
+        if (!Array.isArray(v)) return [];
+        return v[0] === 'L' ? v.slice(1) : v;
+    }
+
+    function traduireAttribut(txt, traduire) {
+        var a;
+        try { a = JSON.parse(txt); } catch (e) { return txt; }
+        if (!a || !a.tableId) return txt;
+        var table = traduire(a.tableId, a.lookupColId);
+        if (table === a.tableId) return txt;
+        a.tableId = table;
+        return JSON.stringify(a);
+    }
+
+    function modele(brut) {
+        var m = { tables: {}, syntheses: {}, colonnes: {}, colParId: {}, tableParId: {}, pages: [], vues: {}, sections: {},
+                  acl: [], schema: (brut._grist_DocInfo[0] || {}).schemaVersion,
+                  ressourcesBrutes: brut._grist_ACLResources, reglesBrutes: brut._grist_ACLRules };
+        brut._grist_Tables.forEach(function (t) {
+            m.tableParId[t.id] = t.tableId;
+            if (t.summarySourceTable) return;
+            if (/^GristHidden/.test(texte(t.tableId))) return;
+            m.tables[t.tableId] = { id: t.id, tableId: t.tableId, colonnes: [], brute: t.rawViewSectionRef || 0, titre: '' };
+        });
+
+        brut._grist_Views_section.forEach(function (s) {
+            Object.keys(m.tables).forEach(function (k) { if (m.tables[k].brute === s.id) m.tables[k].titre = texte(s.title); });
+        });
+        brut._grist_Tables_column.forEach(function (c) { m.colParId[c.id] = c; });
+        function nomCol(id) { var c = m.colParId[id]; return c ? texte(c.colId) : ''; }
+
+        m.syntheseParNom = Object.create(null);
+        brut._grist_Tables.forEach(function (t) {
+            if (!t.summarySourceTable) return;
+            m.syntheseParNom[t.tableId] = null;
+            var source = m.tableParId[t.summarySourceTable];
+            if (!m.tables[source]) return;
+            var groupes = brut._grist_Tables_column.filter(function (c) {
+                return c.parentId === t.id && c.summarySourceCol;
+            }).map(function (c) {
+                var col = m.colParId[c.summarySourceCol];
+                return col && col.parentId === t.summarySourceTable ? nomCol(c.summarySourceCol) : '';
+            }).sort();
+            if (groupes.indexOf('') >= 0) return;
+            var cle = '∑ ' + source + ' [' + groupes.join(', ') + ']';
+            m.tableParId[t.id] = cle;
+            m.syntheseParNom[t.tableId] = cle;
+            if (m.syntheses[cle]) { m.syntheses[cle].ambigue = true; return; }
+
+            var sections = brut._grist_Views_section.filter(function (s) { return s.tableRef === t.id && s.parentId; });
+            m.syntheses[cle] = { id: t.id, tableId: t.tableId, source: source, groupes: groupes, colonnes: [], sections: sections };
+        });
+
+        m.optionsEnNoms = function (txt) {
+            return remapperColonnesWidget(txt, function (n) {
+                var c = m.colParId[n];
+                return c ? texte(m.tableParId[c.parentId]) + '.' + texte(c.colId) : null;
+            });
+        };
+        function reglesDuChamp(f) { return idsDeListe(f.rules).map(function (r) { return texte((m.colParId[r] || {}).formula); }); }
+        m.reglesDuChamp = reglesDuChamp;
+        m.champDeLaVue = function (f, tableRef) {
+            var c = m.colParId[f.colRef];
+            return !!c && c.parentId === tableRef && !/^gristHelper_/.test(texte(c.colId));
+        };
+
+        brut._grist_Tables_column.slice().sort(function (a, b) { return (a.parentPos || 0) - (b.parentPos || 0); })
+            .forEach(function (c) {
+                var table = m.tableParId[c.parentId];
+                var support = m.tables[table] || m.syntheses[table];
+                if (!support) return;
+                if (!c.colId || /^gristHelper_/.test(c.colId) || c.colId === 'manualSort') return;
+                var col = {
+                    id: c.id, table: table, colId: c.colId,
+                    type: texte(c.type), isFormula: !!c.isFormula, formula: texte(c.formula),
+                    label: texte(c.label), description: texte(c.description),
+                    widgetOptions: texte(c.widgetOptions), visible: nomCol(c.visibleCol),
+
+                    recalcWhen: Number(c.recalcWhen) || 0,
+                    recalcDeps: idsDeListe(c.recalcDeps).map(nomCol).filter(Boolean).sort().join(','),
+
+                    regles: JSON.stringify(reglesDuChamp(c)),
+                    reglesIds: idsDeListe(c.rules),
+
+                    untie: !!c.untieColIdFromLabel
+                };
+                support.colonnes.push(col);
+                m.colonnes[table + '.' + c.colId] = col;
+            });
+
+        var filtresParSection = {};
+        (brut._grist_Filters || []).forEach(function (f) { (filtresParSection[f.viewSectionRef] = filtresParSection[f.viewSectionRef] || []).push(f); });
+        var champsParSection = {};
+        brut._grist_Views_section_field.slice().sort(function (a, b) { return (a.parentPos || 0) - (b.parentPos || 0); })
+            .forEach(function (f) { (champsParSection[f.parentId] = champsParSection[f.parentId] || []).push(f); });
+        brut._grist_Views.forEach(function (v) {
+            m.vues[v.id] = { id: v.id, name: texte(v.name), layoutSpec: texte(v.layoutSpec), sections: [] };
+        });
+        var pages = brut._grist_Pages.slice().sort(function (a, b) { return (a.pagePos || 0) - (b.pagePos || 0); })
+            .filter(function (p) { return m.vues[p.viewRef]; })
+            .map(function (p) { return { id: p.id, viewRef: p.viewRef, indentation: p.indentation || 0 }; });
+        var vuesDePage = {};
+        pages.forEach(function (p) { vuesDePage[p.viewRef] = true; });
+
+        var vuesDeTable = {};
+        brut._grist_Tables.forEach(function (t) { if (t.primaryViewId) vuesDeTable[t.primaryViewId] = true; });
+        m.vuesHorsMenu = brut._grist_Views.map(function (v) { return v.id; })
+            .filter(function (id) { return !vuesDePage[id] && !vuesDeTable[id]; }).sort(function (a, b) { return a - b; });
+
+        brut._grist_Views_section.forEach(function (s) {
+            if (!vuesDePage[s.parentId]) return;
+
+            var champsVus = (champsParSection[s.id] || []).filter(function (f) { return m.champDeLaVue(f, s.tableRef); });
+            var champs = champsVus.map(function (f) { return nomCol(f.colRef); }).filter(Boolean);
+            var tri = [];
+            try {
+
+                tri = JSON.parse(texte(s.sortColRefs) || '[]').map(function (r) {
+                    var t = String(r), i = t.indexOf(':'), n = parseInt(t, 10);
+                    return (n < 0 ? '-' : '') + nomCol(Math.abs(n)) + (i < 0 ? '' : t.slice(i));
+                });
+            } catch (e) { tri = []; }
+            var table = m.tableParId[s.tableRef] || '';
+            var sec = {
+                id: s.id, vue: s.parentId, table: table, indisponible: !m.tables[table] && !m.syntheses[table],
+                parentKey: texte(s.parentKey), title: texte(s.title), description: texte(s.description),
+                options: texte(s.options), optionsNorm: m.optionsEnNoms(texte(s.options)), borderWidth: s.borderWidth, theme: texte(s.theme),
+                chartType: texte(s.chartType), filterSpec: texte(s.filterSpec),
+                tri: JSON.stringify(tri), champs: JSON.stringify(champs), listeChamps: champs,
+                champsBruts: champsParSection[s.id] || [],
+
+                reglages: canonique(champsVus.map(function (f) {
+                    return [nomCol(f.colRef), ouvrir(texte(f.widgetOptions)), f.width || 0, reglesDuChamp(f)];
+                })),
+                filtresBruts: filtresParSection[s.id] || [],
+                filtres: canonique((filtresParSection[s.id] || []).map(function (f) {
+                    return [nomCol(f.colRef), ouvrir(texte(f.filter)), !!f.pinned];
+                }).sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; })),
+                lienSource: s.linkSrcSectionRef || 0,
+                lienColSource: nomCol(s.linkSrcColRef), lienColCible: nomCol(s.linkTargetColRef),
+                propre: estCetEcran(s.options)
+            };
+            m.sections[s.id] = sec;
+            m.vues[s.parentId].sections.push(sec);
+        });
+
+        Object.keys(m.sections).forEach(function (id) {
+            if (m.sections[id].propre && !m.ecran) m.ecran = m.sections[id];
+        });
+        m.pages = pages.filter(function (p) {
+            var v = m.vues[p.viewRef];
+            var avant = v.sections.length;
+            v.sections = v.sections.filter(function (s) { return !s.propre; });
+            var seul = avant > 0 && v.sections.length === 0;
+
+            if (seul && !m.pageEcran) m.pageEcran = p;
+            return !seul;
+        });
+
+        var ressources = {};
+        function nomRegle(table) {
+            var cle = m.syntheseParNom[table];
+            if (cle === null || (cle && m.syntheses[cle].ambigue)) return '∑ ? ' + table;
+            return cle || texte(table);
+        }
+        brut._grist_ACLResources.forEach(function (r) { ressources[r.id] = nomRegle(r.tableId) + ' · ' + texte(r.colIds); });
+        m.acl = brut._grist_ACLRules.slice().sort(function (a, b) { return (a.rulePos || 0) - (b.rulePos || 0); })
+            .map(function (r) {
+                return { ressource: ressources[r.resource] || '', aclFormula: texte(r.aclFormula),
+                         permissionsText: texte(r.permissionsText), memo: texte(r.memo),
+                         userAttributes: traduireAttribut(texte(r.userAttributes), nomRegle) };
+            });
+        return m;
+    }
+
+    function liaison(m, s) {
+        var src = m.sections[s.lienSource];
+        if (!src) return '';
+        var v = m.vues[src.vue];
+        return (v ? v.name : '') + ' / ' + (src.title || src.table) + ' / ' + s.lienColSource + ' → ' + s.lienColCible;
+    }
+
+    function associer(gauche, droite, nom, id, compatibles) {
+        var paires = [], resteG = gauche.slice(), resteD = droite.slice();
+        function prendre(filtre) {
+            resteD.slice().forEach(function (d) {
+                var trouves = resteG.filter(function (g) { return filtre(g, d); });
+                if (trouves.length === 1) {
+                    paires.push([trouves[0], d]);
+                    resteG.splice(resteG.indexOf(trouves[0]), 1);
+                    resteD.splice(resteD.indexOf(d), 1);
+                }
+            });
+        }
+        prendre(function (g, d) { return id(g) === id(d) && nom(g) === nom(d); });
+        prendre(function (g, d) { return nom(g) === nom(d); });
+
+        var parNom = {};
+        resteG.forEach(function (g) { (parNom[nom(g)] = parNom[nom(g)] || { g: [], d: [] }).g.push(g); });
+        resteD.forEach(function (d) { if (parNom[nom(d)]) parNom[nom(d)].d.push(d); });
+        Object.keys(parNom).forEach(function (n) {
+            var x = parNom[n];
+            if (x.g.length < 2 || x.g.length !== x.d.length) return;
+            x.g.forEach(function (g, i) {
+                paires.push([g, x.d[i]]);
+                resteG.splice(resteG.indexOf(g), 1);
+                resteD.splice(resteD.indexOf(x.d[i]), 1);
+            });
+        });
+
+        var memesNumeros = paires.filter(function (q) { return id(q[0]) === id(q[1]); }).length;
+        if (paires.length && memesNumeros / paires.length >= 0.8) {
+            prendre(function (g, d) { return id(g) === id(d) && (!compatibles || compatibles(g, d)); });
+        }
+        return { paires: paires, retires: resteG, ajoutes: resteD };
+    }
+
+    function feuilleTraduite(correspondance, n) {
+        return (correspondance && Object.prototype.hasOwnProperty.call(correspondance, n)) ? correspondance[n] : 0;
+    }
+
+    function repliesDeDisposition(o, correspondance) {
+        var gardees = [], oubliees = [];
+        ((o && Array.isArray(o.collapsed)) ? o.collapsed : []).forEach(function (c) {
+            if (!c || typeof c !== 'object' || !('leaf' in c)) return;
+            var n = correspondance ? feuilleTraduite(correspondance, c.leaf) : c.leaf;
+            if (correspondance && !n) { oubliees.push(c.leaf); return; }
+            var entree = {};
+            Object.keys(c).forEach(function (k) { entree[k] = c[k]; });
+            entree.leaf = n;
+            gardees.push(entree);
+        });
+        return { gardees: gardees, oubliees: oubliees };
+    }
+
+    function repliesDuTexte(spec, correspondance) {
+        var o;
+        try { o = JSON.parse(spec || '{}'); } catch (e) { return []; }
+        return repliesDeDisposition(o, correspondance).gardees.map(function (c) { return c.leaf; });
+    }
+
+    function repliesDeLaPage(vue) {
+        var presentes = {};
+        ((vue && vue.sections) || []).forEach(function (s) { presentes[s.id] = true; });
+        return repliesDuTexte(vue && vue.layoutSpec, null).filter(function (n) { return presentes[n]; });
+    }
+
+    function partiesDisposition(spec, correspondance) {
+        var o;
+        try { o = JSON.parse(spec || '{}'); } catch (e) { return { arbre: spec || '', repliees: '' }; }
+        function parcourir(n) {
+            if (!n || typeof n !== 'object') return n;
+            var r = {};
+            Object.keys(n).sort().forEach(function (k) {
+                if (k === 'leaf') r.leaf = correspondance ? (feuilleTraduite(correspondance, n.leaf) || ('?' + n.leaf)) : n.leaf;
+                else if (k === 'children') r.children = Array.isArray(n.children) ? n.children.map(parcourir) : n.children;
+                else if (k === 'size') r[k] = n[k];
+            });
+            return r;
+        }
+        var repliees = repliesDeDisposition(o, correspondance).gardees;
+        return { arbre: canonique(parcourir(o)), repliees: repliees.length ? canonique(repliees) : '' };
+    }
+
+    function disposition(spec, correspondance) {
+        var p = partiesDisposition(spec, correspondance);
+        return p.arbre + (p.repliees ? ' | repliées ' + p.repliees : '');
+    }
+
+    function remapperDisposition(spec, correspondance, repliesEnService) {
+        var o;
+        try { o = JSON.parse(spec || '{}'); } catch (e) { return null; }
+        if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+        var complet = true, citees = {};
+        (function parcourir(n) {
+            if (!n || typeof n !== 'object') return;
+            if ('leaf' in n) {
+                var traduite = feuilleTraduite(correspondance, n.leaf);
+                if (traduite) { n.leaf = traduite; citees[traduite] = true; }
+                else complet = false;
+            }
+            if (Array.isArray(n.children)) n.children.forEach(parcourir);
+        })(o);
+        if (!complet) return null;
+        var avaitDesRepliees = Array.isArray(o.collapsed);
+        var repliees = repliesDeDisposition(o, correspondance).gardees;
+        if (repliees.some(function (c) { return citees[c.leaf]; })) return null;
+        repliees.forEach(function (c) { citees[c.leaf] = true; });
+        (repliesEnService || []).forEach(function (n) {
+            if (!citees[n]) { repliees.push({ leaf: n }); citees[n] = true; }
+        });
+        delete o.collapsed;
+        if (repliees.length || avaitDesRepliees) o.collapsed = repliees;
+        return JSON.stringify(o);
+    }
+
+    function elaguer(n, ids) {
+        if (!n || typeof n !== 'object') return n;
+        if ('leaf' in n) return ids[n.leaf] ? null : n;
+        if (!Array.isArray(n.children)) return n;
+        var enfants = n.children.map(function (e) { return elaguer(e, ids); }).filter(Boolean);
+        if (!enfants.length) return null;
+        if (enfants.length < n.children.length && enfants.length === 1) {
+            var seul = enfants[0];
+            if ('size' in n) seul.size = n.size; else delete seul.size;
+            return seul;
+        }
+        n.children = enfants;
+        return n;
+    }
+
+    function remapperRepliees(specFichier, correspondance, vue) {
+        var oL, oC;
+        try { oL = JSON.parse((vue && vue.layoutSpec) || '{}'); oC = JSON.parse(specFichier || '{}'); } catch (e) { return null; }
+        if (!oL || typeof oL !== 'object' || Array.isArray(oL) || !oC || typeof oC !== 'object' || Array.isArray(oC)) return null;
+        var presentes = {}, voulues = {};
+        ((vue && vue.sections) || []).forEach(function (s) { presentes[s.id] = true; });
+        var duFichier = repliesDeDisposition(oC, correspondance).gardees;
+        duFichier.forEach(function (c) { voulues[c.leaf] = true; });
+        var duDocument = repliesDeDisposition(oL, null).gardees
+            .filter(function (c) { return presentes[c.leaf] && !voulues[c.leaf]; });
+        var avaitDesRepliees = Array.isArray(oL.collapsed);
+        delete oL.collapsed;
+        var racine = elaguer(oL, voulues) || {};
+        var toutes = duFichier.concat(duDocument);
+        if (toutes.length || avaitDesRepliees) racine.collapsed = toutes;
+        return JSON.stringify(racine);
+    }
+
+    function nomsDesRepliees(vue, numeros) {
+        var parId = {};
+        ((vue && vue.sections) || []).forEach(function (s) { parId[s.id] = s; });
+        return numeros.map(function (n) {
+            var s = parId[n];
+            return s ? (s.title || s.table) : 'vue n° ' + n + ' (absente de la page)';
+        }).join(', ') || '(aucune)';
+    }
+
+    function associerSections(vl, vc) {
+        return associer(vl.sections, vc.sections,
+            function (s) { return s.title + '|' + s.table + '|' + s.parentKey; }, function (s) { return s.id; },
+            function (g, d) { return g.table === d.table; });
+    }
+
+    function gardeDesVues(vl, vc, correspondance, retraits) {
+        return vl && vl.sections.some(function (s) {
+            return retraits.indexOf(s.id) < 0 && !vc.sections.some(function (sc) { return correspondance[sc.id] === s.id; });
+        });
+    }
+
+    function comparer(L, C) {
+        var liste = [];
+        liste.vues = {};
+        liste.sections = {};
+
+        function ajouter(c) {
+            var base = c.groupe + '|' + c.nature + '|' + c.libelle, k = base, n = 1;
+            while (liste.some(function (x) { return x.cle === k; })) k = base + '#' + (++n);
+            c.cle = k;
+            liste.push(c);
+        }
+
+        function colonnesDeDonnees(t) { return t.colonnes.map(function (c) { return c.colId; }).filter(function (k) { return k !== 'manualSort' && !/^gristHelper_/.test(k); }); }
+        var tables = associer(Object.values(L.tables), Object.values(C.tables),
+            function (t) { return t.tableId; }, function (t) { return t.id; },
+            function (g, d) {
+                var a = colonnesDeDonnees(g), b = colonnesDeDonnees(d);
+                var communes = a.filter(function (k) { return b.indexOf(k) >= 0; }).length;
+                return communes > 0 && communes * 2 >= Math.max(a.length, b.length);
+            });
+        tables.paires.forEach(function (p) {
+            if (p[0].tableId !== p[1].tableId) {
+                ajouter({ groupe: 'Tables', nature: 'renommage', libelle: p[0].tableId + ' devient ' + p[1].tableId,
+                          defaut: true, avant: p[0].tableId, op: { type: 'renommerTable', de: p[0].tableId, vers: p[1].tableId } });
+            }
+        });
+
+        tables.paires.forEach(function (p) {
+            if (p[0].tableId !== p[1].tableId || !p[1].titre || p[0].titre === p[1].titre) return;
+            ajouter({ groupe: 'Tables', nature: 'modif', libelle: p[1].tableId + ' · nom affiché',
+                      detail: '« ' + (p[0].titre || p[0].tableId) + ' » devient « ' + p[1].titre + ' ». L\'identifiant de la table ne change pas.',
+                      defaut: true, avant: p[0].titre, op: { type: 'nomTable', table: p[1].tableId } });
+        });
+        tables.ajoutes.forEach(function (t) {
+            ajouter({ groupe: 'Tables', nature: 'ajout', libelle: t.tableId,
+                      detail: pluriel(t.colonnes.length, 'colonne', 'colonnes') + ' : ' + t.colonnes.map(function (c) { return c.colId; }).join(', ') + (TABLES_CONTENU.indexOf(t.tableId) < 0 ? '. Ses données ne sont pas reprises.' : '.'),
+                      defaut: true, avant: 'absente', op: { type: 'ajouterTable', table: t.tableId } });
+        });
+        tables.retires.forEach(function (t) {
+            ajouter({ groupe: 'Tables', nature: 'retrait', libelle: t.tableId, defaut: false,
+                      risque: 'La table et toutes ses lignes seront supprimées.',
+                      avant: 'presente', op: { type: 'retirerTable', table: t.tableId } });
+        });
+
+        var NOMS_COL = { type: 'type', isFormula: 'formule ou donnée', formula: 'formule', label: 'libellé',
+                         description: 'description', widgetOptions: 'options d\'affichage', visible: 'colonne affichée',
+                         recalcWhen: 'moment du calcul automatique', recalcDeps: 'colonnes qui déclenchent le calcul',
+                         regles: 'mise en forme conditionnelle' };
+
+        var renommage = {};
+        tables.paires.forEach(function (p) { renommage[p[0].tableId] = p[1].tableId; });
+        function typeApres(t) {
+            return t.replace(/^(Ref(List)?):(.+)$/, function (m, a, b, cible) { return a + ':' + (renommage[cible] || cible); });
+        }
+        tables.paires.forEach(function (p) {
+            var lt = p[0], ct = p[1];
+            var cols = associer(lt.colonnes, ct.colonnes, function (c) { return c.colId; }, function (c) { return c.id; },
+                function (g, d) { return typeApres(g.type) === d.type; });
+            cols.paires.forEach(function (q) {
+                var a = q[0], b = q[1];
+                if (a.colId !== b.colId) {
+                    ajouter({ groupe: 'Colonnes', nature: 'renommage', libelle: ct.tableId + ' · ' + a.colId + ' devient ' + b.colId,
+                              defaut: true, avant: a.colId, op: { type: 'renommerColonne', table: ct.tableId, de: a.colId, vers: b.colId } });
+                }
+                var ecarts = COLONNE_CHAMPS.filter(function (k) {
+                    if (k === 'type') return typeApres(a.type) !== b.type;
+                    return k === 'widgetOptions' ? !memeJson(a[k], b[k]) : a[k] !== b[k];
+                });
+                if (!ecarts.length) return;
+                var conversion = ecarts.indexOf('type') >= 0 || ecarts.indexOf('isFormula') >= 0;
+                var comparaisons = [];
+                if (ecarts.indexOf('formula') >= 0) comparaisons.push(['Formule', a.formula, b.formula]);
+                if (ecarts.indexOf('widgetOptions') >= 0) comparaisons.push(['Options d\'affichage', a.widgetOptions, b.widgetOptions]);
+                if (ecarts.indexOf('type') >= 0) comparaisons.push(['Type', a.type, b.type]);
+                if (ecarts.indexOf('label') >= 0) comparaisons.push(['Libellé', a.label, b.label]);
+                if (ecarts.indexOf('description') >= 0) comparaisons.push(['Description', a.description, b.description]);
+                if (ecarts.indexOf('visible') >= 0) comparaisons.push(['Colonne affichée', a.visible, b.visible]);
+                if (ecarts.indexOf('isFormula') >= 0) comparaisons.push(['Formule ou donnée', a.isFormula ? 'formule' : 'donnée', b.isFormula ? 'formule' : 'donnée']);
+                if (ecarts.indexOf('recalcDeps') >= 0) comparaisons.push(['Colonnes qui déclenchent le calcul', a.recalcDeps, b.recalcDeps]);
+                if (ecarts.indexOf('regles') >= 0) comparaisons.push(['Mise en forme conditionnelle', JSON.parse(a.regles).join('\n'), JSON.parse(b.regles).join('\n')]);
+                ajouter({ groupe: 'Colonnes', nature: 'modif', libelle: ct.tableId + ' · ' + b.colId,
+                          detail: ecarts.map(function (k) { return NOMS_COL[k]; }).join(', '),
+                          comparaisons: comparaisons, defaut: !conversion,
+                          risque: conversion ? 'Les valeurs déjà saisies dans cette colonne seront converties.' : '',
+                          avant: canonique(COLONNE_CHAMPS.map(function (k) { return a[k]; })),
+                          op: { type: 'modifierColonne', table: ct.tableId, colonne: b.colId, champs: ecarts } });
+            });
+            cols.ajoutes.forEach(function (b) {
+                var homonyme = cols.retires.filter(function (a) { return a.colId.toLowerCase() === b.colId.toLowerCase(); })[0];
+                ajouter({ groupe: 'Colonnes', nature: 'ajout', libelle: ct.tableId + ' · ' + b.colId,
+                          detail: (b.isFormula ? 'Formule' : 'Donnée') + ', type ' + b.type + (b.label && b.label !== b.colId ? ', libellé « ' + b.label + ' »' : ''),
+                          risque: homonyme ? 'La colonne ' + homonyme.colId + ' porte le même nom aux majuscules près : cochez aussi son retrait, sinon la nouvelle colonne recevra un nom suffixé.' : '',
+                          comparaisons: b.formula ? [['Formule', '', b.formula]] : [],
+                          defaut: true, avant: 'absente', op: { type: 'ajouterColonne', table: ct.tableId, colonne: b.colId } });
+            });
+            cols.retires.forEach(function (a) {
+                ajouter({ groupe: 'Colonnes', nature: 'retrait', libelle: lt.tableId + ' · ' + a.colId, defaut: false,
+                          risque: 'La colonne et ses valeurs seront supprimées.',
+                          avant: 'presente', op: { type: 'retirerColonne', table: lt.tableId, colonne: a.colId } });
+            });
+        });
+
+        Object.keys(C.syntheses).forEach(function (cle) {
+            if (!L.syntheses[cle]) return;
+            C.syntheses[cle].colonnes.forEach(function (c) {
+                var avant = L.colonnes[cle + '.' + c.colId];
+                if (!calculADeposer(c, avant)) return;
+                ajouter({ groupe: 'Colonnes', nature: avant ? 'modif' : 'ajout',
+                          libelle: cle + ' · ' + c.colId, detail: 'Calcul de la synthèse',
+                          comparaisons: [['Formule', avant ? avant.formula : '', c.formula]],
+                          defaut: true, avant: canonique(avant || null),
+                          op: { type: 'calculSynthese', table: cle, colonne: c.colId } });
+            });
+        });
+
+        function tablesDeVue(v) { return v.sections.map(function (s) { return s.table; }).sort().join(','); }
+        var pages = associer(L.pages.map(function (p) { return L.vues[p.viewRef]; }), C.pages.map(function (p) { return C.vues[p.viewRef]; }),
+            function (v) { return v.name; }, function (v) { return v.id; },
+            function (g, d) { return tablesDeVue(g) === tablesDeVue(d); });
+        pages.paires.forEach(function (p) {
+            liste.vues[p[1].id] = p[0].id;
+            if (p[0].name !== p[1].name) {
+                ajouter({ groupe: 'Pages', nature: 'renommage', libelle: '« ' + p[0].name + ' » devient « ' + p[1].name + ' »',
+                          defaut: true, avant: p[0].name, op: { type: 'renommerPage', vueL: p[0].id, vueC: p[1].id } });
+            }
+        });
+        pages.ajoutes.forEach(function (v) {
+            var impossible = v.sections.some(function (s) { return s.indisponible; });
+            ajouter({ groupe: 'Pages', nature: 'ajout', libelle: v.name,
+                      detail: pluriel(v.sections.length, 'vue', 'vues') + ' : ' + v.sections.map(function (s) { return s.title || s.table; }).join(', '),
+                      risque: impossible ? 'Une vue de cette page a une source introuvable.' : '',
+                      bloque: impossible, defaut: !impossible, avant: 'absente', op: { type: 'ajouterPage', vueC: v.id } });
+        });
+        pages.retires.forEach(function (v) {
+            ajouter({ groupe: 'Pages', nature: 'retrait', libelle: v.name, defaut: false,
+                      detail: 'Les données ne sont pas touchées : seule la page disparaît.',
+                      avant: 'presente', op: { type: 'retirerPage', vueL: v.id } });
+        });
+        if (L.vuesHorsMenu.length) {
+            ajouter({ groupe: 'Pages', nature: 'retrait', libelle: pluriel(L.vuesHorsMenu.length, 'vue hors menu', 'vues hors menu'),
+                      detail: 'Invisibles : elles ne figurent dans aucune page du menu, restes d\'anciennes pages. Les données ne sont pas touchées ; les tables de synthèse qui ne servent qu\'à elles partent avec.',
+                      defaut: false, avant: L.vuesHorsMenu.join(','), op: { type: 'vuesHorsMenu', vues: L.vuesHorsMenu } });
+        }
+        var ordreL = L.pages.filter(function (p) { return pages.paires.some(function (q) { return q[0].id === p.viewRef; }); })
+            .map(function (p) { return p.viewRef + ':' + p.indentation; });
+        var ordreC = C.pages.filter(function (p) { return liste.vues[p.viewRef]; })
+            .map(function (p) { return liste.vues[p.viewRef] + ':' + p.indentation; });
+        if (ordreL.join(',') !== ordreC.join(',')) {
+            ajouter({ groupe: 'Pages', nature: 'modif', libelle: 'Ordre et retrait des pages dans le menu', defaut: true,
+                      avant: ordreL.join(','), op: { type: 'ordrePages' } });
+        }
+
+        var NOMS_SEC = { title: 'titre', description: 'description', options: 'options', borderWidth: 'bordure',
+                         theme: 'thème', chartType: 'graphique', filterSpec: 'filtres', filtres: 'filtres enregistrés', reglages: 'réglages des colonnes', tri: 'tri',
+                         champs: 'colonnes affichées', liaison: 'liaison', type: 'type de vue' };
+        pages.paires.forEach(function (p) {
+            var vl = p[0], vc = p[1];
+            var secs = associerSections(vl, vc);
+            secs.paires.forEach(function (q) {
+                var a = q[0], b = q[1];
+                liste.sections[b.id] = a.id;
+                var ecarts = SECTION_CHAMPS.filter(function (k) {
+                    if (k === 'liaison') return liaison(L, a) !== liaison(C, b);
+                    if (k === 'options') return !memeJson(a.optionsNorm, b.optionsNorm);
+                    if (k === 'filterSpec') return !memeJson(a[k], b[k]);
+                    return texte(a[k]) !== texte(b[k]);
+                });
+                var typeChange = a.parentKey !== b.parentKey;
+                if (typeChange) ecarts.push('type');
+                if (!ecarts.length) return;
+                var detail = ecarts.map(function (k) { return NOMS_SEC[k]; });
+                var comparaisons = [];
+                var ca = codeDuWidget(a.options), cb = codeDuWidget(b.options);
+                if (ca && cb && (ca.html !== cb.html || ca.js !== cb.js)) {
+                    detail[detail.indexOf('options')] = 'code de l\'écran (' + ecartLignes(ca.html + ca.js, cb.html + cb.js) + ')';
+                } else if (ecarts.indexOf('options') >= 0) {
+                    comparaisons.push(['Options', a.options, b.options]);
+                }
+                if (ecarts.indexOf('champs') >= 0) comparaisons.push(['Colonnes affichées', a.listeChamps.join(', '), b.listeChamps.join(', ')]);
+                if (ecarts.indexOf('title') >= 0) comparaisons.push(['Titre', a.title, b.title]);
+                ajouter({ groupe: 'Vues des pages', nature: 'modif', libelle: vc.name + ' · ' + (b.title || b.table),
+                          detail: detail.join(', '), comparaisons: comparaisons, bloque: typeChange,
+                          risque: typeChange ? 'Le type de vue a changé : refaites ce changement à la main.' : '',
+                          defaut: !typeChange,
+                          avant: canonique(SECTION_CHAMPS.map(function (k) { return k === 'liaison' ? liaison(L, a) : a[k]; })),
+                          op: { type: 'modifierSection', sectionL: a.id, sectionC: b.id } });
+            });
+            secs.ajoutes.forEach(function (b) {
+                ajouter({ groupe: 'Vues des pages', nature: 'ajout', libelle: vc.name + ' · ' + (b.title || b.table),
+                          detail: 'Vue sur ' + b.table,
+                          risque: b.indisponible ? 'La source de cette vue est introuvable.' : '',
+                          bloque: b.indisponible, defaut: !b.indisponible, avant: 'absente',
+                          op: { type: 'ajouterSection', vueL: vl.id, vueC: vc.id, sectionC: b.id } });
+            });
+            secs.retires.forEach(function (a) {
+                ajouter({ groupe: 'Vues des pages', nature: 'retrait', libelle: vl.name + ' · ' + (a.title || a.table),
+                          defaut: false, detail: 'Les données ne sont pas touchées.', avant: 'presente',
+                          op: { type: 'retirerSection', sectionL: a.id } });
+            });
+            if (!secs.ajoutes.length) {
+
+                var entiere = !secs.retires.length;
+                var voulu = entiere ? remapperDisposition(vc.layoutSpec, liste.sections, repliesDeLaPage(vl))
+                                    : remapperRepliees(vc.layoutSpec, liste.sections, vl);
+                if (voulu !== null || entiere) {
+                    var apresDispo = voulu === null ? partiesDisposition(vc.layoutSpec, liste.sections) : partiesDisposition(voulu, null);
+                    var avantDispo = partiesDisposition(vl.layoutSpec, null);
+                    var arbreChange = avantDispo.arbre !== apresDispo.arbre, repliesChangent = avantDispo.repliees !== apresDispo.repliees;
+                    if (arbreChange || repliesChangent) {
+                        var comparaisonsDispo = repliesChangent ? [['Vues repliées',
+                            nomsDesRepliees(vl, repliesDuTexte(vl.layoutSpec, null)),
+                            nomsDesRepliees(vl, repliesDuTexte(voulu === null ? vc.layoutSpec : voulu, voulu === null ? liste.sections : null))]] : [];
+                        ajouter({ groupe: 'Vues des pages', nature: 'modif',
+                                  libelle: vc.name + (entiere ? ' · disposition de la page' : ' · vues repliées de la page'),
+                                  detail: !entiere ? 'Vues repliées : la page garde des vues absentes du fichier, son agencement n\'est pas touché.'
+                                      : arbreChange && repliesChangent ? 'Emplacement des vues et vues repliées'
+                                      : arbreChange ? 'Emplacement des vues' : 'Vues repliées',
+                                  comparaisons: comparaisonsDispo,
+                                  defaut: true, avant: disposition(vl.layoutSpec, null),
+                                  op: { type: entiere ? 'disposition' : 'repliees', vueL: vl.id, vueC: vc.id } });
+                    }
+                }
+            }
+        });
+
+        var aclL = L.acl.map(canonique), aclC = C.acl.map(canonique);
+        if (aclL.join('\n') !== aclC.join('\n')) {
+            var enPlus = C.acl.filter(function (r) { return aclL.indexOf(canonique(r)) < 0; });
+            var enMoins = L.acl.filter(function (r) { return aclC.indexOf(canonique(r)) < 0; });
+            var decrire = function (r) { return r.ressource + ' : ' + (r.aclFormula || 'tout le monde') + ' → ' + r.permissionsText + (r.memo ? ' (' + r.memo + ')' : ''); };
+
+            var sansRegles = L.acl.every(function (r) { return !r.permissionsText && !r.aclFormula && !r.userAttributes; });
+            ajouter({ groupe: 'Règles d\'accès', nature: 'modif', libelle: 'Règles d\'accès du document',
+                      detail: pluriel(enPlus.length, 'règle seulement dans le fichier', 'règles seulement dans le fichier') + ', '
+                          + pluriel(enMoins.length, 'règle seulement dans le document', 'règles seulement dans le document')
+                          + (enPlus.length + enMoins.length === 0 ? ' : seul l\'ordre change.' : '.'),
+                      comparaisons: [['Règles', enMoins.map(decrire).join('\n'), enPlus.map(decrire).join('\n')]],
+                      risque: 'Toutes les règles d\'accès du document seront remplacées par celles du fichier.',
+                      defaut: sansRegles, avant: aclL.join('\n'), op: { type: 'acl' } });
+        }
+
+        var codeL = L.ecran && codeDuWidget(L.ecran.options), codeC = C.ecran && codeDuWidget(C.ecran.options);
+        if (codeL && codeC && (codeL.html !== codeC.html || codeL.js !== codeC.js)) {
+            var vL = versionDuCode(codeL), vC = versionDuCode(codeC);
+            var sens = vL && vC ? comparerVersions(vC, vL) : 1;
+            if (sens >= 0) {
+                ajouter({ groupe: 'Cet écran', nature: 'modif',
+                          libelle: 'Mettre à jour le document · ' + (sens > 0 ? 'nouvelle version' : 'même version, code différent'),
+                          detail: (vL && vC ? 'version ' + vL + (sens > 0 ? ' remplacée par la ' + vC : '') + ', ' : '')
+                              + 'code de l\'écran (' + ecartLignes(codeL.html + codeL.js, codeC.html + codeC.js) + ')',
+                          comparaisons: [],
+                          risque: 'Posée en dernier : l\'écran se recharge ensuite. Glissez de nouveau le fichier pour finir avec la nouvelle version.',
+                          defaut: sens > 0, avant: codeL.html + codeL.js, op: { type: 'ecran' } });
+            }
+        }
+        return liste;
+    }
+
+    var TABLES_CONTENU = ['BIBLIOTHEQUE_CENTRALE'];
+    var CLES_LIGNE = ['WIDGET', 'TYPE', 'CLE', 'NOM', 'QUESTION', 'NOM_PAGE', 'NOM_BLOC', 'EMAIL'];
+
+    function tablesAttributs(m, parCourriel) {
+        var t = [];
+        m.reglesBrutes.forEach(function (r) {
+            var a;
+            try { a = JSON.parse(texte(r.userAttributes) || 'null'); } catch (e) { a = null; }
+            if (!a || !a.tableId || !a.lookupColId) return;
+            if (parCourriel && !(a.charId ? /^email$/i.test(a.charId) : /^(email|courriel)$/i.test(a.lookupColId))) return;
+            t.push({ table: a.tableId, colonne: a.lookupColId });
+        });
+        return t;
+    }
+    function tablesDeComptes(m) { return tablesAttributs(m, true); }
+    function estCompte(m, table, ligne) {
+        return tablesDeComptes(m).some(function (a) {
+            return a.table === table && texte(ligne[a.colonne]).indexOf('@') >= 0;
+        });
+    }
+
+    function champsDuReglage(r) {
+        if (r.WIDGET === 'Gestion des utilisateurs' || r.WIDGET === 'utilisateurs') {
+            if (r.EMAIL !== '__PARAM__' || r.TYPE || r.STATUT) return null;
+            if (!r.NOM) return 'EMAIL';
+            if (r.NOM !== 'customFields' && r.NOM !== 'matriceDroits') return null;
+
+            var param;
+            try { param = JSON.parse(r.PRENOM); } catch (e) { return null; }
+            if (!param || JSON.stringify(param).indexOf('@') >= 0) return null;
+            if (r.NOM === 'customFields') {
+                if (!Array.isArray(param) || !param.every(function (champ) { return champ && typeof champ.id === 'string'; })) return null;
+            } else if (typeof param.champ !== 'string' || !param.cellules || typeof param.cellules !== 'object') return null;
+            return 'EMAIL NOM PRENOM';
+        }
+        if (r.EMAIL) return null;
+        if (r.WIDGET === 'FAQ' || r.WIDGET === 'faq') {
+            if (r.STATUT === 'Publiée' && !r.TYPE) return 'STATUT QUESTION REPONSE CATEGORIE EPINGLEE PUBLIEE_LE LIENS';
+            if (r.STATUT !== 'PARAM') return null;
+            if (r.QUESTION === 'copie' && (!r.TYPE || r.TYPE === 'COPIE') && /^COPIE:[\w-]+$/.test(r.CLE))
+                return 'STATUT QUESTION TYPE CLE VALEUR NOM';
+            if (!r.TYPE && ['categoriesOrder', 'allowPoser', 'showPending'].indexOf(r.QUESTION) >= 0)
+                return 'STATUT QUESTION REPONSE';
+            return null;
+        }
+        if (r.STATUT || r.QUESTION) return null;
+        if (['Documentation', 'doc', 'pages_speciales'].indexOf(r.WIDGET) >= 0) {
+            if (!r.TYPE && r.NOM_PAGE && r.TYPE_BLOC) return 'NOM_PAGE NOM_BLOC TYPE_BLOC CONTENU ORDRE ICONE HTML_COMPLET';
+            if (r.TYPE === 'PARAM') return 'TYPE CLE VALEUR NOM_PROJET DATE_MEP FINALITE VOLUMETRIE INTEGRATIONS REGLES_METIER';
+            if ((r.TYPE === 'COPIE' && /^COPIE:[\w-]+$/.test(r.CLE)) || ['URL_PAGE', 'DESC_PAGE', 'FORMULAIRES'].indexOf(r.TYPE) >= 0)
+                return 'TYPE CLE VALEUR';
+            return null;
+        }
+        if (r.TYPE) return null;
+        if (r.WIDGET === '__RESSOURCE__' && r.NOM === 'LOGO_SVG') return 'NOM CONTENU';
+        if (['Export Excel', 'export_excel', 'Générateur de graphiques', 'graphique'].indexOf(r.WIDGET) >= 0 && r.NOM && r.CONFIG)
+            return 'NOM BASE TABLE_SOURCE CONFIG DATE_CREATION DATE_MAJ';
+        if ((r.WIDGET === 'Import Excel' || r.WIDGET === 'import_excel') && r.NOM && r.PARAMETRES)
+            return 'NOM BASE PARAMETRES DATE_CREATION DATE_MAJ';
+        if (['Diploarchive', 'Diplofusion', 'Diplocarte', 'Diplokanban', 'Diplocalendrier', 'WuitViz'].indexOf(r.WIDGET) < 0) return null;
+
+        if (r.CLE === 'ACCES_EDITION' || r.CLE === 'ACCES_PARAMETRAGE') return 'CLE';
+        if (r.WIDGET === 'Diploarchive') return r.CLE === 'CONFIG' ? 'CLE VALEUR' : null;
+        if (r.WIDGET === 'Diplofusion' && r.CLE === 'PAGES_UTILISATEURS') return 'CLE VALEUR';
+        var cle = r.WIDGET === 'Diplocarte' ? /^(CARTE|COPIE):[\w-]+$/ : /^(CONFIG|COPIE):[\w-]+$/;
+        return cle.test(r.CLE) ? 'CLE VALEUR' : null;
+    }
+    function estReglage(m, t, r) {
+        return TABLES_CONTENU.indexOf(t) >= 0 && !estCompte(m, t, r) && champsDuReglage(r) !== null;
+    }
+    function reglages(m, t, lignes) {
+        return lignes.filter(function (r) { return estReglage(m, t, r); }).map(function (r) {
+            var ligne = { id: r.id };
+            ('WIDGET VERSION_CREATION VERSION_MODIF ' + champsDuReglage(r)).split(' ').forEach(function (k) {
+                if (r[k] !== undefined) ligne[k] = r[k];
+            });
+            if (r.DESCRIPTIF && texte(r.DESCRIPTIF).indexOf('@') < 0) ligne.DESCRIPTIF = r.DESCRIPTIF;
+            return ligne;
+        });
+    }
+
+    function colonnesReprisesDuFichier(C, table, avecReferences, lignes) {
+        var cols = colonnesReprises(C, table, avecReferences);
+        if (TABLES_CONTENU.indexOf(table) < 0) return cols;
+        return cols.filter(function (c) {
+            return (lignes || []).some(function (r) { return Object.prototype.hasOwnProperty.call(r, c.colId); });
+        });
+    }
+    function colonnesReprises(C, table, avecReferences) {
+        return (C.tables[table] ? C.tables[table].colonnes : []).filter(function (c) {
+            if (c.isFormula || c.type === 'Attachments') return false;
+            if (/\buser\.|NOW\(\)|TODAY\(\)/.test(c.formula)) return false;
+            if (!avecReferences && /^Ref(List)?:/.test(c.type)) return false;
+            return true;
+        });
+    }
+
+    function enListe(v) {
+        if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return null; } }
+        if (!Array.isArray(v)) return null;
+        return v[0] === 'L' ? v.slice(1) : v;
+    }
+
+    function normaliser(type, v) {
+        if (type === 'Bool') return v ? '1' : '0';
+        if (/^(ChoiceList|RefList)/.test(type)) { var l = enListe(v); return l && l.length ? JSON.stringify(l) : ''; }
+        if (v === null || v === undefined || v === '') return '';
+        if (/^(Numeric|Int|Date|DateTime|Ref:|ManualSortPos)/.test(type)) return String(Number(v));
+        return String(v);
+    }
+
+    function encoder(type, v) {
+        if (type === 'Bool') return !!v;
+        if (/^(ChoiceList|RefList)/.test(type)) { var l = enListe(v); return l && l.length ? ['L'].concat(l) : null; }
+        if (/^Ref:/.test(type)) return v ? Number(v) : 0;
+        return v === undefined ? null : v;
+    }
+
+    function lignesDuFichier(table) {
+        var r;
+        try { r = fichier.base.exec('select * from "' + table.replace(/"/g, '""') + '" order by id'); } catch (e) { return []; }
+        if (!r.length) return [];
+        return r[0].values.map(function (v) {
+            var o = {};
+            r[0].columns.forEach(function (c, i) { o[c] = v[i]; });
+            return o;
+        });
+    }
+
+    function lireContenu(L) {
+        var tables = TABLES_CONTENU.filter(function (t) { return L.tables[t] && copie && copie.tables[t]; });
+        var anciennes = anciennesTablesDeComptes(L);
+        var comptes = copie ? anciennes.concat(tablesDeComptes(copie)) : anciennes;
+        var toutes = new Set(tables);
+        comptes.forEach(function (a) { if (L.tables[a.table]) toutes.add(a.table); });
+        var noms = Array.from(toutes);
+        return Promise.all(noms.map(function (t) { return grist.docApi.fetchTable(t); })).then(function (ts) {
+            var docs = {};
+
+            Object.defineProperty(docs, 'comptes', { value: {}, enumerable: false });
+            noms.forEach(function (t, i) {
+                var lignes = enLignes(ts[i]);
+                if (tables.indexOf(t) >= 0) docs[t] = lignes;
+                else docs.comptes[t] = lignes;
+            });
+            return docs;
+        });
+    }
+
+    function anciennesTablesDeComptes(L) {
+        if (!copie) return [];
+        var nouvelles = tablesDeComptes(copie).map(function (a) { return a.table; });
+        var vues = {};
+        return tablesDeComptes(L).filter(function (a) {
+            if (!L.tables[a.table] || nouvelles.indexOf(a.table) >= 0 || vues[a.table]) return false;
+            return (vues[a.table] = true);
+        });
+    }
+
+    function compteActif(r) {
+        var cles = Object.keys(r).filter(function (k) { return /^(actif|statut)$/i.test(k); });
+        return cles.length > 0 && cles.every(function (k) {
+            var v = r[k];
+            if (/^actif$/i.test(k)) return v === true || v === 1 || v === '1' || v === 'true';
+            return typeof v === 'string' && /^(ACTIF|Autorisée)$/i.test(v.trim());
+        });
+    }
+    function roleUnique(r) {
+        var roles = new Set();
+        Object.keys(r).forEach(function (k) {
+            if (!/^r[oô]les?$/i.test(k)) return;
+            (enListe(r[k]) || [r[k]]).forEach(function (v) {
+                roles.add(typeof v === 'string' && v.indexOf('@') < 0 ? v.trim() : '');
+            });
+        });
+        return roles.size === 1 ? Array.from(roles)[0] : '';
+    }
+
+    function choixColonne(col) {
+        var choix;
+        try { choix = JSON.parse(col.widgetOptions || '{}').choices; } catch (e) { return []; }
+        return Array.isArray(choix) ? choix : [];
+    }
+
+    function accesLocal(m, a, role) {
+        var champs = {};
+        if (a.table === 'BIBLIOTHEQUE_CENTRALE') champs.WIDGET = 'Gestion des utilisateurs';
+        (m.tables[a.table].colonnes || []).forEach(function (col) {
+            var choix = choixColonne(col);
+            if (/^r[oô]le$/i.test(col.colId) && choix.indexOf(role) >= 0) champs[col.colId] = role;
+            if (/^actif$/i.test(col.colId)) champs[col.colId] = true;
+            if (/^statut$/i.test(col.colId)) {
+                if (choix.indexOf('ACTIF') >= 0) champs[col.colId] = 'ACTIF';
+                else if (choix.indexOf('Autorisée') >= 0 || (!choix.length && a.table === 'BIBLIOTHEQUE_CENTRALE')) champs[col.colId] = 'Autorisée';
+            }
+        });
+        return champs;
+    }
+
+    function comptesARepris(L, C, docs) {
+        var cible = tablesDeComptes(C).filter(function (a) { return C.tables[a.table]; })[0];
+        if (!cible) return { cible: null, personnes: [], ecartees: 0 };
+        var dejaLa = new Set(), candidats = new Map(), personnes = [], ecartees = 0;
+        function lignes(a) { return docs[a.table] || (docs.comptes || {})[a.table] || []; }
+        tablesDeComptes(C).forEach(function (a) {
+            lignes(a).forEach(function (r) { dejaLa.add(texte(r[a.colonne]).trim().toLowerCase()); });
+        });
+        anciennesTablesDeComptes(L).forEach(function (a) {
+            lignes(a).forEach(function (r) {
+                var courriel = texte(r[a.colonne]).trim().toLowerCase();
+                if (!courrielValide(courriel) || dejaLa.has(courriel)) return;
+                var role = compteActif(r) ? roleUnique(r) : '';
+
+                if (candidats.has(courriel) && candidats.get(courriel) !== role) role = '';
+                candidats.set(courriel, role);
+            });
+        });
+        var cibleLocale = L.tables[cible.table] ? L : C;
+        var colonnesRole = (cibleLocale.tables[cible.table].colonnes || []).filter(function (c) { return /^r[oô]le$/i.test(c.colId); });
+        var col = colonnesRole[0], roles = col ? choixColonne(col) : [];
+
+        if (candidats.size && !roles.length && (!col || col.type === 'Text')) {
+            roles = lignesDuFichier(cible.table).filter(function (r) {
+                return estCompte(C, cible.table, r) && compteActif(r);
+            }).map(roleUnique);
+        }
+        candidats.forEach(function (role, courriel) {
+            if (!role || colonnesRole.length > 1 || roles.indexOf(role) < 0) { ecartees++; return; }
+            var modele = accesLocal(cibleLocale, cible, role);
+            modele[col ? col.colId : 'role'] = role;
+            personnes.push({ courriel: courriel, modele: modele, role: role });
+        });
+        return { cible: cible, personnes: personnes, ecartees: ecartees };
+    }
+
+    function ficheSurModele(C, cible, modele, courriel) {
+        var champs = {};
+        if (modele) colonnesReprises(C, cible.table, false).forEach(function (c) {
+            if (!/^(WIDGET|STATUT|ACTIF|role|rôle)$/i.test(c.colId)) return;
+            var v = modele[c.colId];
+            if (v !== undefined && texte(v).indexOf('@') < 0) champs[c.colId] = encoder(c.type, v);
+        });
+        champs[cible.colonne] = courriel;
+        return champs;
+    }
+
+    function cleDeLigne(cols, ligne) {
+        return cols.map(function (c) { return normaliser('Text', ligne[c]).trim(); }).join('\u0001');
+    }
+    function nomDeLigne(ligne) {
+        var v = ['QUESTION', 'NOM_BLOC', 'NOM_PAGE', 'CLE', 'NOM', 'TYPE'].map(function (c) { return texte(ligne[c]).trim(); })
+            .filter(Boolean)[0];
+        if (!v) {
+            v = Object.keys(ligne).filter(function (k) { return k !== 'id' && k !== 'manualSort' && !/^gristHelper_/.test(k); })
+                .map(function (k) { return ligne[k]; })
+                .filter(function (x) { return typeof x === 'string' && x.trim() && !/^[[{]/.test(x.trim()); })[0];
+            v = v ? v.trim() : '';
+        }
+        return v ? v.slice(0, 70) : 'ligne ' + ligne.id;
+    }
+
+    function lignesReferentiel(C, t) {
+
+        if (!/^(Pays|Types|Categories|Nationalites|Villes|Infractions|Zones|Competences_consulaires)$/i.test(t)) return [];
+        var table = C.tables[t];
+        if (!table || TABLES_CONTENU.indexOf(t) >= 0 || tablesAttributs(C).some(function (a) { return a.table === t; })) return [];
+        if (!Object.keys(C.colonnes).some(function (k) {
+            var c = C.colonnes[k];
+            return c.table !== t && (c.type === 'Ref:' + t || c.type === 'RefList:' + t);
+        })) return [];
+        var cols = table.colonnes.filter(function (c) { return !c.isFormula; });
+        if (!cols.length || !cols.every(function (c) {
+            return /^(Code|Nom|Libelle|Categorie|Ordre|Type|Usage|Active|Latitude|Longitude|Zone_geographique|Direction_geographique|Duree_de_mandat)$/i.test(c.colId)
+                && !/^(Ref|Attachments)/.test(c.type) && !c.formula;
+        })) return [];
+        var lignes = lignesDuFichier(t);
+        return lignes.some(function (r) {
+            return cols.some(function (c) { return texte(r[c.colId]).indexOf('@') >= 0; });
+        }) ? [] : lignes;
+    }
+
+    function comparerContenu(L, C, docs, liste) {
+
+        function ajouter(c) {
+            var base = c.groupe + '|' + c.nature + '|' + c.libelle, k = base, n = 1;
+            while (liste.some(function (x) { return x.cle === k; })) k = base + '#' + (++n);
+            c.cle = k;
+            liste.push(c);
+        }
+        var renommees = liste.filter(function (c) { return c.op && c.op.type === 'renommerTable'; }).map(function (c) { return c.op.vers; });
+
+        TABLES_CONTENU.forEach(function (t) {
+            if (!C.tables[t] || L.tables[t] || renommees.indexOf(t) >= 0) return;
+            var lignes = lignesDuFichier(t).filter(function (r) { return estReglage(C, t, r); });
+            if (!lignes.length) return;
+            ajouter({ groupe: 'Contenu', nature: 'ajout', libelle: t + ' · réglages du fichier',
+                      detail: pluriel(lignes.length, 'ligne', 'lignes') + ' de réglages et de documentation, sans les comptes.',
+                      defaut: false, avant: 'absente', op: { type: 'lignesNouvelleTable', table: t } });
+        });
+
+        Object.keys(C.tables).forEach(function (t) {
+            if (L.tables[t] || renommees.indexOf(t) >= 0) return;
+            var lignes = lignesReferentiel(C, t);
+            if (!lignes.length) return;
+            ajouter({ groupe: 'Contenu', nature: 'ajout', libelle: t + ' · référentiel facultatif',
+                      detail: pluriel(lignes.length, 'ligne', 'lignes') + ' du fichier. Non inclus dans « Tout cocher ». Cochez uniquement pour une liste de référence vérifiée.',
+                      individuel: true, defaut: false, avant: 'absente', op: { type: 'referentiel', table: t } });
+        });
+
+        liste.forEach(function (c) {
+            if (c.op && c.op.type === 'acl') c.avant = canonique([c.avant, signatureComptes(L, C, docs)]);
+        });
+
+        var rc = comptesARepris(L, C, docs);
+        if (rc.personnes.length) {
+            var parRole = {};
+            rc.personnes.forEach(function (x) { parRole[x.role || '?'] = (parRole[x.role || '?'] || 0) + 1; });
+            ajouter({ groupe: 'Contenu', nature: 'ajout',
+                      libelle: rc.cible.table + ' · comptes repris de ' + anciennesTablesDeComptes(L).map(function (a) { return a.table; }).join(', '),
+                      detail: pluriel(rc.personnes.length, 'personne', 'personnes') + ' : '
+                          + Object.keys(parRole).map(function (k) { return parRole[k] + ' ' + k; }).join(', ') + '.'
+                          + ' Pour reprendre ces comptes, cochez cette case séparément de « Tout cocher ». '
+                          + (rc.ecartees ? ' ' + pluriel(rc.ecartees, 'personne désactivée ou sans rôle reconnu n\'est pas reprise', 'personnes désactivées ou sans rôle reconnu ne sont pas reprises') + '.' : ''),
+                      risque: 'Sans fiche active dans ' + rc.cible.table + ', une personne n\'a plus accès au document avec les nouvelles règles.',
+                      individuel: true, defaut: false, avant: canonique(rc.personnes.map(function (x) { return [x.courriel, x.role]; }).sort()),
+                      op: { type: 'comptes', table: rc.cible.table } });
+        }
+
+        Object.keys(docs).forEach(function (t) {
+            var cles = CLES_LIGNE.filter(function (k) { return C.colonnes[t + '.' + k] && L.colonnes[t + '.' + k]; });
+            if (!cles.length) return;
+            var duFichier = reglages(C, t, lignesDuFichier(t));
+            var duDoc = reglages(L, t, docs[t].filter(function (r) { return !estCompte(C, t, r); }));
+            var cols = colonnesReprisesDuFichier(C, t, false, duFichier.concat(duDoc)).filter(function (c) {
+                return L.colonnes[t + '.' + c.colId];
+            });
+            var restes = {};
+            duDoc.forEach(function (r) { var k = cleDeLigne(cles, r); (restes[k] = restes[k] || []).push(r); });
+            var parFamille = {};
+            function famille(r) {
+                var f = texte(r.WIDGET) || '(sans widget)';
+                return parFamille[f] = parFamille[f] || { ajouts: [], modifs: [], retraits: [] };
+            }
+            duFichier.forEach(function (rf) {
+                var k = cleDeLigne(cles, rf);
+                var rd = (restes[k] || []).shift();
+                if (!rd) { famille(rf).ajouts.push(rf); return; }
+                var ecarts = cols.filter(function (c) {
+                    if (rf[c.colId] === undefined) return false;
+                    var vf = normaliser(c.type, renumeroterTables(rf[c.colId], C, L)), vd = normaliser(c.type, rd[c.colId]);
+
+                    return vf !== vd && vf !== '' && !(c.type === 'Bool' && vf === '0' && rf[c.colId] === null);
+                });
+                if (ecarts.length) famille(rf).modifs.push({ doc: rd, fichier: rf, colonnes: ecarts });
+            });
+            Object.keys(restes).forEach(function (k) { restes[k].forEach(function (rd) { famille(rd).retraits.push(rd); }); });
+
+            Object.keys(parFamille).sort().forEach(function (f) {
+                var g = parFamille[f];
+                var sig = function (lignes) { return canonique(lignes.map(function (r) { return cols.map(function (c) { return normaliser(c.type, r[c.colId]); }); })); };
+                if (g.ajouts.length) {
+                    ajouter({ groupe: 'Contenu', nature: 'ajout', libelle: t + ' · ' + f + ' : ' + pluriel(g.ajouts.length, 'ligne nouvelle', 'lignes nouvelles'),
+                              detail: g.ajouts.slice(0, 6).map(nomDeLigne).join(' ; ') + (g.ajouts.length > 6 ? '…' : ''),
+                              defaut: false, avant: sig(duDoc.filter(function (r) { return texte(r.WIDGET) === f; })),
+                              op: { type: 'contenuAjout', table: t, lignes: g.ajouts.map(function (r) { return r.id; }) } });
+                }
+                if (g.modifs.length) {
+                    var noms = {};
+                    g.modifs.forEach(function (m) { m.colonnes.forEach(function (c) { noms[c.colId] = true; }); });
+                    ajouter({ groupe: 'Contenu', nature: 'modif', libelle: t + ' · ' + f + ' : ' + pluriel(g.modifs.length, 'ligne à mettre à jour', 'lignes à mettre à jour'),
+                              detail: 'Colonnes : ' + Object.keys(noms).join(', ') + '. ' + g.modifs.slice(0, 6).map(function (m) { return nomDeLigne(m.fichier); }).join(' ; ') + (g.modifs.length > 6 ? '…' : ''),
+                              comparaisons: g.modifs.slice(0, 3).map(function (m) {
+                                  return [nomDeLigne(m.fichier),
+                                      m.colonnes.map(function (c) { return c.colId + ' : ' + texte(m.doc[c.colId]); }).join('\n'),
+                                      m.colonnes.map(function (c) { return c.colId + ' : ' + texte(m.fichier[c.colId]); }).join('\n')];
+                              }),
+                              risque: 'Les valeurs du document seront remplacées par celles du fichier (une case vide du fichier ne vide rien).',
+                              defaut: false, avant: sig(g.modifs.map(function (m) { return m.doc; })),
+                              op: { type: 'contenuModif', table: t, paires: g.modifs.map(function (m) {
+                                  return { doc: m.doc.id, fichier: m.fichier.id, colonnes: m.colonnes.map(function (c) { return c.colId; }) };
+                              }) } });
+                }
+                if (g.retraits.length) {
+                    ajouter({ groupe: 'Contenu', nature: 'retrait', libelle: t + ' · ' + f + ' : ' + pluriel(g.retraits.length, 'ligne absente du fichier', 'lignes absentes du fichier'),
+                              detail: g.retraits.slice(0, 6).map(nomDeLigne).join(' ; ') + (g.retraits.length > 6 ? '…' : ''),
+                              risque: 'Ces lignes seront supprimées du document. Elles ont pu y être créées (question posée, bloc ajouté) : vérifiez avant de cocher.',
+                              defaut: false, avant: sig(g.retraits),
+                              op: { type: 'contenuRetrait', table: t, lignes: g.retraits.map(function (r) { return r.id; }) } });
+                }
+            });
+        });
+    }
+
+    function renumeroterTables(v, C, L) {
+        if (typeof v !== 'string' || v.indexOf('tableRef') < 0) return v;
+        return v.replace(/("tableRef"\s*:\s*)(\d+)/g, function (tout, debut, n) {
+            var nom = C.tableParId[Number(n)], t = nom && (L.tables[nom] || L.syntheses[nom]);
+            return t ? debut + t.id : tout;
+        });
+    }
+    function actionsContenu(p, C, L) {
+        var encoder2 = function (type, v) { return renumeroterTables(encoder(type, v), C, L); };
+
+        function colonnesDuLot(t, lignes) {
+            return colonnesReprisesDuFichier(C, t, false, lignes).filter(function (c) { return L.colonnes[t + '.' + c.colId]; });
+        }
+        var actions = [];
+        function inserer(op, lignes, nouvelle) {
+            if (!lignes.length) return;
+            var valeurs = {};
+            colonnesDuLot(op.table, lignes).forEach(function (c) {
+                valeurs[c.colId] = lignes.map(function (r) { return r[c.colId] === undefined ? null : encoder2(c.type, r[c.colId]); });
+            });
+            actions.push(['BulkAddRecord', op.table, lignes.map(function (r) { return nouvelle ? r.id : null; }), valeurs]);
+        }
+        (p.lignesNouvelleTable || []).forEach(function (op) {
+            if (TABLES_CONTENU.indexOf(op.table) < 0) return;
+            inserer(op, reglages(C, op.table, lignesDuFichier(op.table)), true);
+        });
+        (p.referentiel || []).forEach(function (op) {
+            if ((p.ajouterTable || []).some(function (a) { return a.table === op.table; })) inserer(op, lignesReferentiel(C, op.table), true);
+        });
+        (p.contenuAjout || []).forEach(function (op) {
+            var lignes = lignesDuFichier(op.table).filter(function (r) { return op.lignes.indexOf(r.id) >= 0; });
+            inserer(op, reglages(C, op.table, lignes), false);
+        });
+        (p.contenuModif || []).forEach(function (op) {
+            var parId = {};
+            reglages(C, op.table, lignesDuFichier(op.table)).forEach(function (r) { parId[r.id] = r; });
+            op.paires.forEach(function (paire) {
+                var rf = parId[paire.fichier], champs = {};
+                if (!rf) return;
+                colonnesDuLot(op.table, [rf]).forEach(function (c) {
+                    if (paire.colonnes.indexOf(c.colId) >= 0) champs[c.colId] = encoder2(c.type, rf[c.colId]);
+                });
+                if (Object.keys(champs).length) actions.push(['UpdateRecord', op.table, paire.doc, champs]);
+            });
+        });
+        (p.contenuRetrait || []).forEach(function (op) { actions.push(['BulkRemoveRecord', op.table, op.lignes]); });
+        return actions;
+    }
+
+    var courrielAdmin = '';
+    var courrielChange = false;
+    var adressesDuDocument = [];
+    function courrielValide(v) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v); }
+
+    async function adresseProposee(L) {
+        var vues = {};
+        var tables = tablesDeComptes(L).concat(copie ? tablesDeComptes(copie) : []).filter(function (a) {
+            var cle = a.table + '.' + a.colonne;
+            if (!L.tables[a.table] || !L.colonnes[cle] || vues[cle]) return false;
+            return (vues[cle] = true);
+        });
+        var adresses = [], candidats = new Map(), ecartes = new Set();
+        for (var i = 0; i < tables.length; i++) {
+            var a = tables[i];
+            var lignes = enLignes(await grist.docApi.fetchTable(a.table));
+            var auteurs = L.tables[a.table].colonnes.filter(function (c) {
+                return !c.isFormula && /\buser\./.test(c.formula);
+            }).map(function (c) { return c.colId; });
+            lignes.forEach(function (r) {
+                var courriel = texte(r[a.colonne]).trim().toLowerCase();
+                if (courriel.indexOf('@') < 0) return;
+                adresses.push(courriel);
+                if (!compteActif(r) || !/^administrateur$/i.test(roleUnique(r))) {
+                    ecartes.add(courriel);
+                    return;
+                }
+                var n = 0;
+                lignes.forEach(function (x) {
+                    auteurs.forEach(function (k) { if (texte(x[k]).trim().toLowerCase() === courriel) n++; });
+                });
+                candidats.set(courriel, Math.max(candidats.get(courriel) || 0, n));
+            });
+        }
+        var meilleure = '', score = -1;
+        candidats.forEach(function (n, courriel) {
+            if (!ecartes.has(courriel) && n > score) { score = n; meilleure = courriel; }
+        });
+        adressesDuDocument = adresses;
+        return meilleure;
+    }
+
+    function ficheAFaire() {
+        var courriel = courrielAdmin.trim().toLowerCase();
+        if (!copie || !enService || !courrielValide(courriel) || adressesDuDocument.indexOf(courriel) >= 0) return '';
+        return tablesDeComptes(copie).some(function (a) { return copie.tables[a.table] && enService.tables[a.table]; }) ? courriel : '';
+    }
+    async function ficheAdministrateur(C, L, instantane) {
+        var actions = [];
+        var courriel = courrielAdmin.trim().toLowerCase();
+
+        if (!courrielValide(courriel) || adressesDuDocument.indexOf(courriel) >= 0) return [];
+        var cibles = tablesDeComptes(C), lus = new Map(), prevues = new Set();
+        for (var a of tablesDeComptes(L).concat(cibles)) {
+            if (!L.tables[a.table] || !L.colonnes[a.table + '.' + a.colonne]) continue;
+            if (!lus.has(a.table)) {
+                var lignes = instantane ? instantane[a.table] || instantane.comptes[a.table] : enLignes(await grist.docApi.fetchTable(a.table));
+                if (!lignes) throw new Error('Impossible de vérifier les fiches du document.');
+                lus.set(a.table, lignes);
+            }
+            if (lus.get(a.table).some(function (r) { return texte(r[a.colonne]).trim().toLowerCase() === courriel; })) return [];
+        }
+        for (var a of cibles) {
+            if (!C.tables[a.table] || !L.colonnes[a.table + '.' + a.colonne] || prevues.has(a.table)) continue;
+            prevues.add(a.table);
+            var modele = accesLocal(L, a, 'Administrateur');
+            var fiche = ficheSurModele(C, a, modele, courriel);
+            Object.keys(fiche).forEach(function (k) { if (!L.colonnes[a.table + '.' + k]) delete fiche[k]; });
+            actions.push(['AddRecord', a.table, null, fiche]);
+        }
+        return actions;
+    }
+
+    function actionsComptes(p, C, L, docs) {
+        if (!p.comptes || !p.comptes.length) return [];
+        var r = comptesARepris(L, C, docs);
+        if (!r.cible || !p.comptes.some(function (op) { return op.table === r.cible.table; })) return [];
+        var actions = [];
+        r.personnes.forEach(function (x) {
+            var fiche = ficheSurModele(L, r.cible, x.modele, x.courriel);
+            if (roleUnique(fiche) !== x.role || !compteActif(fiche) || !L.colonnes[r.cible.table + '.' + r.cible.colonne]) return;
+            actions.push(['AddRecord', r.cible.table, null, fiche]);
+        });
+        return actions;
+    }
+
+    var NATURES = {
+        ajout: ['Ajout', 'fr-badge--success'], modif: ['Modification', 'fr-badge--info'],
+        renommage: ['Renommage', 'fr-badge--info'], retrait: ['Retrait', 'fr-badge--warning']
+    };
+    var GROUPES = ['Tables', 'Colonnes', 'Pages', 'Vues des pages', 'Contenu', 'Règles d\'accès', 'Cet écran'];
+
+    function afficherResume() {
+        var resume = document.getElementById('resume');
+        resume.textContent = '';
+        function tuile(n, libelle) {
+            var t = el('div', 'tuile');
+            t.appendChild(el('strong', '', String(n)));
+            t.appendChild(el('span', '', n === 1 ? libelle.slice(0, -1) : libelle));
+            resume.appendChild(t);
+        }
+        tuile(changements.length, 'changements');
+        tuile(changements.filter(function (c) { return c.nature === 'ajout'; }).length, 'ajouts');
+        tuile(changements.filter(function (c) { return c.nature === 'modif' || c.nature === 'renommage'; }).length, 'modifications');
+        tuile(changements.filter(function (c) { return c.nature === 'retrait'; }).length, 'retraits');
+
+    }
+
+    function afficher(ecartsDonnees) {
+        var zone = document.getElementById('groupes');
+        zone.textContent = '';
+        afficherResume();
+
+        var zoneAdmin = document.getElementById('zone-admin');
+        zoneAdmin.textContent = '';
+        var comptesFichier = (copie ? tablesDeComptes(copie) : []).concat(enService ? tablesDeComptes(enService) : [])
+            .map(function (a) { return a.table; }).filter(function (x, i, a) { return a.indexOf(x) === i; });
+        if (comptesFichier.length) {
+            var champ = el('div', 'fr-input-group champ-admin');
+            var lib = el('label', 'fr-label', 'Votre adresse de connexion à ce Grist');
+            lib.setAttribute('for', 'courriel-admin');
+            champ.appendChild(lib);
+            champ.appendChild(el('p', 'fr-hint-text', 'Les règles d\'accès reconnaissent les personnes par leur fiche dans ' + comptesFichier.join(', ')
+                + '. Remplie d\'office avec l\'adresse du document : vérifiez que c\'est la vôtre. Une autre adresse, sans fiche dans le document,'
+                + ' en reçoit une, sans reprendre les informations personnelles du fichier. Le rôle Administrateur est attribué uniquement si le document le prévoit. Obligatoire si vous cochez les règles d\'accès.'));
+            var saisie = el('input', 'fr-input');
+            saisie.type = 'email';
+            saisie.id = 'courriel-admin';
+            saisie.autocomplete = 'email';
+            saisie.value = courrielAdmin;
+            saisie.addEventListener('input', function () { courrielAdmin = saisie.value; courrielChange = true; compter(); });
+            champ.appendChild(saisie);
+            var etat = el('p', 'detail etat', '');
+            etat.id = 'etat-admin';
+            etat.setAttribute('aria-live', 'polite');
+            champ.appendChild(etat);
+            zoneAdmin.appendChild(champ);
+        }
+
+        GROUPES.forEach(function (g) {
+            var items = changements.filter(function (c) { return c.groupe === g; });
+            if (!items.length) return;
+            var bloc = el('div', 'groupe');
+            bloc.appendChild(el('h2', '', g + ' (' + items.length + ')'));
+            items.forEach(function (c) {
+                var ligne = el('div', 'changement');
+                var id = 'chg-' + changements.indexOf(c);
+                var caseACocher = el('input');
+                caseACocher.type = 'checkbox';
+                caseACocher.id = id;
+                caseACocher.checked = !!c.coche;
+                caseACocher.disabled = !!c.bloque;
+                caseACocher.addEventListener('change', function () { c.coche = caseACocher.checked; compter(); });
+                var corps = el('div', 'fr-checkbox-group');
+                corps.appendChild(caseACocher);
+                var lab = el('label', 'fr-label libelle', c.libelle);
+                lab.setAttribute('for', id);
+                corps.appendChild(lab);
+                if (c.detail) corps.appendChild(el('p', 'detail', c.detail));
+                if (c.risque) corps.appendChild(el('p', 'risque', c.risque));
+                (c.comparaisons || []).forEach(function (cmp) {
+                    var d = el('details');
+                    d.appendChild(el('summary', '', cmp[0] + ' : avant et après'));
+                    d.appendChild(el('p', 'detail', 'Dans le document'));
+                    d.appendChild(el('pre', 'avant', cmp[1] === '' ? '(vide)' : cmp[1]));
+                    d.appendChild(el('p', 'detail', 'Dans le fichier'));
+                    d.appendChild(el('pre', 'apres', cmp[2] === '' ? '(vide)' : cmp[2]));
+                    corps.appendChild(d);
+                });
+                ligne.appendChild(corps);
+                var n = NATURES[c.nature];
+                ligne.appendChild(el('p', 'fr-badge fr-badge--sm fr-badge--no-icon ' + n[1], n[0]));
+                bloc.appendChild(ligne);
+            });
+            zone.appendChild(bloc);
+        });
+
+        if (ecartsDonnees && ecartsDonnees.length) {
+            var bloc = el('div', 'groupe');
+            bloc.appendChild(el('h2', '', 'Données (jamais appliquées)'));
+            bloc.appendChild(el('p', 'detail', 'Ces tables n\'ont pas le même nombre de lignes dans le document et dans le fichier. C\'est normal si des personnes ont saisi des données depuis l\'export : elles restent telles quelles.'));
+            ecartsDonnees.forEach(function (e) {
+                var ligne = el('div', 'changement info');
+                ligne.appendChild(el('span', '', e.table));
+                ligne.appendChild(el('span', 'detail', e.document + ' dans le document, ' + e.fichier + ' dans le fichier'));
+                bloc.appendChild(ligne);
+            });
+            zone.appendChild(bloc);
+        }
+        document.getElementById('resultat').hidden = false;
+        compter();
+    }
+
+    function compter() {
+        var n = changements.filter(function (c) { return c.coche && !c.bloque; }).length;
+        var fiche = ficheAFaire();
+        document.getElementById('pied').hidden = changements.length === 0 && !fiche;
+        document.getElementById('compteur').textContent = pluriel(n, 'changement sélectionné', 'changements sélectionnés')
+            + ' sur ' + changements.length + (fiche ? ', et la fiche de ' + fiche : '');
+        document.getElementById('btn-appliquer').disabled = n === 0 && !fiche;
+        var etat = document.getElementById('etat-admin');
+        if (etat) {
+            var courriel = courrielAdmin.trim().toLowerCase();
+            etat.textContent = fiche ? 'Nouvelle adresse : sa fiche sera créée à l\'application.'
+                : (courrielValide(courriel) && adressesDuDocument.indexOf(courriel) >= 0) ? 'Adresse du document : rien n\'est changé.'
+                : '';
+        }
+    }
+
+    function ecartsDeDonnees() {
+        var communes = Object.keys(enService.tables).filter(function (t) { return copie.tables[t] && TABLES_CONTENU.indexOf(t) < 0; });
+        return Promise.all(communes.map(function (t) {
+            return grist.docApi.fetchTable(t).then(function (d) { return (d.id || []).length; }).catch(function () { return null; });
+        })).then(function (nombres) {
+            var sortie = [];
+            communes.forEach(function (t, i) {
+                if (nombres[i] === null) return;
+                var r = fichier.base.exec('select count(*) from "' + t.replace(/"/g, '""') + '"');
+                var f = r.length ? r[0].values[0][0] : 0;
+                if (f !== nombres[i]) sortie.push({ table: t, document: nombres[i], fichier: f });
+            });
+            return sortie;
+        });
+    }
+
+    function comparerTout(garderCoches) {
+        var precedents = {};
+        if (garderCoches) changements.forEach(function (c) { precedents[c.cle] = c.coche; });
+        return lireDocument().then(function (brut) {
+            enService = modele(brut);
+            return lireContenu(enService);
+        }).then(function (docs) {
+            return adresseProposee(enService).then(function (a) {
+                if (!courrielChange || !courrielAdmin.trim()) { courrielAdmin = a; courrielChange = false; }
+            }, function (err) { journal('ERREUR', 'adresse du document', err); }).then(function () { return docs; });
+        }).then(function (docs) {
+            var liste = comparer(enService, copie);
+            comparerContenu(enService, copie, docs, liste);
+            changements = liste;
+            changements.forEach(function (c) {
+                c.coche = (garderCoches && c.cle in precedents) ? precedents[c.cle] : c.defaut;
+                if (c.bloque) c.coche = false;
+            });
+            return ecartsDeDonnees();
+        }).then(function (donnees) {
+            afficher(donnees);
+            if (!changements.length) {
+                alertePage('success', 'Le document a déjà la structure du fichier.', 'Aucun changement à appliquer.');
+            } else if (copie.schema !== enService.schema) {
+                alertePage('warning', 'Le fichier vient d\'une autre version de Grist.',
+                    'Relisez les changements avec attention : certains écarts peuvent venir de cette différence de version.');
+            } else {
+                alertePage(null);
+            }
+        });
+    }
+
+    function chargerFichier(f) {
+        if (!f || enCours || document.getElementById('bloc-depot').hidden) return;
+        if (!/\.grist$/i.test(f.name)) { toast('Choisissez un fichier .grist.', 'error'); return; }
+
+        if (typeof initSqlJs !== 'function') {
+            alertePage('error', 'Le moteur de lecture des fichiers n\'a pas pu être chargé.',
+                'Il vient de cdn.jsdelivr.net (sql.js 1.15.2), que le réseau semble bloquer. Rechargez la page ; si rien ne change, signalez-le.');
+            return;
+        }
+        chargement(true, 'Lecture du fichier…');
+        var moteur, etapeLecture = 'moteur';
+        initSqlJs({ locateFile: function (n) { return SQLJS + n; } }).then(function (s) {
+            moteur = s;
+            etapeLecture = 'fichier';
+            return f.arrayBuffer();
+        }).then(function (tampon) {
+            var base = new moteur.Database(new Uint8Array(tampon));
+            if (!base.exec("select name from sqlite_master where name = '_grist_DocInfo'").length) {
+                base.close();
+                throw new Error('pas un document Grist');
+            }
+
+            var avant = { fichier: fichier, copie: copie, changements: changements };
+            try {
+                copie = modele(lireFichier(base));
+            } catch (e) { base.close(); copie = avant.copie; throw e; }
+            fichier = { nom: f.name, base: base };
+            chargement(true, 'Comparaison avec le document…');
+            return comparerTout(false).then(function () {
+                if (avant.fichier && avant.fichier.base) avant.fichier.base.close();
+            }, function (e) {
+                base.close();
+                fichier = avant.fichier; copie = avant.copie; changements = avant.changements;
+                throw e;
+            });
+        }).then(function () {
+            var info = document.getElementById('fichier-lu');
+            info.hidden = false;
+            info.textContent = 'Fichier comparé : ' + f.name + ' (' + Math.max(1, Math.round(f.size / 1048576)) + ' Mo).';
+        }).catch(function (err) {
+            journal('ERREUR', 'lecture_fichier', err);
+            if (etapeLecture === 'moteur') {
+                alertePage('error', 'Le moteur de lecture des fichiers n\'a pas pu démarrer.',
+                    'Son fichier sql-wasm.wasm vient de cdn.jsdelivr.net, que le réseau semble bloquer. Rechargez la page ; si rien ne change, signalez-le.');
+                return;
+            }
+            toast(/Grist/.test(String(err && err.message)) ? 'Ce fichier n\'est pas un document Grist.' : 'Le fichier n\'a pas pu être lu.', 'error');
+        }).finally(function () { chargement(false); });
+    }
+
+    var envoisFaits = 0;
+    function envoyer(actions) {
+        if (!actions.length) return Promise.resolve([]);
+        return grist.docApi.applyUserActions(actions).then(function (r) { envoisFaits++; return (r && r.retValues) || []; });
+    }
+
+    function infosColonne(c) {
+        return { type: c.type, isFormula: c.isFormula, formula: c.formula, label: c.label || c.colId,
+                 description: c.description, widgetOptions: c.widgetOptions, recalcWhen: c.recalcWhen,
+                 untieColIdFromLabel: true };
+    }
+
+    function remapperColonnesWidget(txt, f) {
+        var o, cv;
+        try { o = JSON.parse(txt || '{}'); } catch (e) { return txt; }
+        if (!o || typeof o.customView !== 'string') return txt;
+        try { cv = JSON.parse(o.customView); } catch (e) { return txt; }
+        if (!cv || !cv.columnsMapping || typeof cv.columnsMapping !== 'object') return txt;
+        var cm = {};
+        Object.keys(cv.columnsMapping).forEach(function (k) {
+            var v = cv.columnsMapping[k];
+            if (Array.isArray(v)) cm[k] = v.map(function (n) { return typeof n === 'number' ? f(n) : n; });
+            else cm[k] = typeof v === 'number' ? f(v) : v;
+        });
+        cv.columnsMapping = cm;
+        o.customView = JSON.stringify(cv);
+        return JSON.stringify(o);
+    }
+
+    function calculADeposer(c, avant) {
+        if (!c.isFormula || c.colId === 'group' || (avant && !avant.isFormula)) return false;
+        return !avant || avant.type !== c.type || avant.formula !== c.formula || avant.label !== c.label
+            || !memeJson(avant.widgetOptions, c.widgetOptions);
+    }
+
+    function actionsCalculs(C, L, avant, creees, p) {
+        var nouvelles = {}, actions = [];
+        Object.keys(creees).forEach(function (id) {
+            var s = C.sections[id];
+            if (s && C.syntheses[s.table] && !avant[s.table]) nouvelles[s.table] = true;
+        });
+        Object.keys(L.syntheses).forEach(function (cle) {
+            if (!C.syntheses[cle]) return;
+            C.syntheses[cle].colonnes.forEach(function (c) {
+                if (!nouvelles[cle] && !(p.calculSynthese || []).some(function (op) {
+                    return op.table === cle && op.colonne === c.colId;
+                })) return;
+                var actuelle = L.colonnes[cle + '.' + c.colId];
+                if (!calculADeposer(c, actuelle)) return;
+                var table = L.syntheses[cle].tableId;
+                actions.push([actuelle ? 'ModifyColumn' : 'AddColumn', table, c.colId, infosColonne(c)]);
+                if (!actuelle && c.description) actions.push(['ModifyColumn', table, c.colId, { description: c.description }]);
+            });
+        });
+        return actions;
+    }
+
+    function actionCreationVue(C, L, section, vue) {
+        var synthese = C.syntheses[section.table];
+        var table = synthese ? synthese.source : section.table;
+        var groupes = synthese ? synthese.groupes.map(function (nom) {
+            var ref = idColonne(L, table, nom);
+            if (!ref) throw new Error('Colonne de regroupement introuvable : ' + table + '.' + nom);
+            return ref;
+        }) : null;
+        if (!L.tables[table]) throw new Error('Table source introuvable : ' + table);
+        return ['CreateViewSection', L.tables[table].id, vue, section.parentKey, groupes, null];
+    }
+
+    function idColonne(m, table, colId) {
+        var c = m.colonnes[table + '.' + colId];
+        return c ? c.id : 0;
+    }
+
+    function citeTable(m, t) {
+        return m.ressourcesBrutes.some(function (r) { return texte(r.tableId) === t; })
+            || tablesAttributs(m).some(function (a) { return a.table === t; });
+    }
+    function cibleInconnue(L, C, nom) {
+        if (!nom || /^\*/.test(nom)) return false;
+        var cle = C.syntheseParNom[nom];
+        if (cle === undefined) return !Object.prototype.hasOwnProperty.call(C.tables, nom) || nom in L.syntheseParNom;
+        return !cle || C.syntheses[cle].ambigue || (L.syntheses[cle] && L.syntheses[cle].ambigue);
+    }
+    function regleOrpheline(C) {
+        var ids = new Set(C.ressourcesBrutes.map(function (r) { return r.id; }));
+        return C.reglesBrutes.some(function (r) { return !ids.has(r.resource); });
+    }
+    function dependancesManquantes(choix) {
+        var prevues = choix.filter(function (c) { return c.op.type === 'ajouterTable' || c.op.type === 'renommerTable'; })
+            .map(function (c) { return c.op.table || c.op.vers; });
+        var retirees = choix.filter(function (c) { return c.op.type === 'retirerTable'; }).map(function (c) { return c.op.table; });
+        var acl = choix.some(function (c) { return c.op.type === 'acl'; });
+        function existe(t) { return (!!enService.tables[t] && retirees.indexOf(t) < 0) || prevues.indexOf(t) >= 0; }
+        var manques = [];
+
+        var ajouts = [], vuesRetirees = [], sectionsRetirees = [];
+        choix.forEach(function (c) {
+            var op = c.op;
+            if (op.type === 'ajouterPage') ajouts = ajouts.concat(copie.vues[op.vueC].sections);
+            if (op.type === 'ajouterSection') ajouts.push(copie.sections[op.sectionC]);
+            if (op.type === 'retirerPage') vuesRetirees.push(op.vueL);
+            if (op.type === 'vuesHorsMenu') vuesRetirees = vuesRetirees.concat(op.vues);
+            if (op.type === 'retirerSection') sectionsRetirees.push(op.sectionL);
+        });
+
+        var pagesVerifiees = {};
+        choix.forEach(function (c) {
+            var op = c.op;
+            if (['ajouterPage', 'ajouterSection', 'disposition'].indexOf(op.type) < 0 || pagesVerifiees[op.vueC]) return;
+            pagesVerifiees[op.vueC] = true;
+            var vc = copie.vues[op.vueC], vl = enService.vues[op.vueL], presentes = {};
+            if (vl) associerSections(vl, vc).paires.forEach(function (paire) { presentes[paire[1].id] = paire[0].id; });
+            ajouts.forEach(function (s) { if (s.vue === vc.id) presentes[s.id] = -s.id; });
+            if (remapperDisposition(vc.layoutSpec, presentes, []) === null ||
+                (gardeDesVues(vl, vc, presentes, sectionsRetirees) && remapperRepliees(vc.layoutSpec, presentes, vl) === null)) {
+                manques.push('« ' + vc.name + ' » (vérifiez la disposition et cochez toutes les vues affichées de cette page)');
+            }
+        });
+        function vuePrevue(cle) {
+            if (ajouts.some(function (s) { return s.table === cle; })) return true;
+            var locale = enService.syntheses[cle];
+            return locale && locale.sections.some(function (s) {
+                return vuesRetirees.indexOf(s.parentId) < 0 && sectionsRetirees.indexOf(s.id) < 0;
+            });
+        }
+        if (!acl) {
+            Object.keys(enService.syntheses).forEach(function (cle) {
+                var t = enService.syntheses[cle];
+                if (!citeTable(enService, t.tableId)) return;
+                if ((t.sections.length && !vuePrevue(cle)) || retirees.indexOf(t.source) >= 0 || choix.some(function (x) {
+                    return x.op.type === 'retirerColonne' && x.op.table === t.source && t.groupes.indexOf(x.op.colonne) >= 0;
+                })) manques.push(cle + ' (les règles en place nécessitent cette synthèse)');
+            });
+            Object.keys(copie.syntheses).forEach(function (cle) {
+                if (!enService.syntheses[cle] && vuePrevue(cle) && citeTable(copie, copie.syntheses[cle].tableId)) {
+                    manques.push(cle + ' (cochez aussi les règles d’accès qui visent cette nouvelle synthèse)');
+                }
+            });
+        }
+
+        var ancienNom = {};
+        choix.forEach(function (c) { if (c.op.type === 'renommerTable') ancienNom[c.op.vers] = c.op.de; });
+        var colonnesRenommees = choix.filter(function (c) { return c.op.type === 'renommerColonne'; })
+            .map(function (c) { return c.op.table + '.' + c.op.vers; });
+        choix.forEach(function (c) {
+            var op = c.op, utiles = [];
+            if (op.type === 'ajouterColonne' || op.type === 'modifierColonne') {
+                utiles.push(op.table);
+                var ref = /^Ref(List)?:(.+)$/.exec(copie.colonnes[op.table + '.' + op.colonne].type);
+                if (ref) utiles.push(ref[2]);
+            }
+            if (op.type === 'modifierColonne' && existe(op.table)
+                && !enService.colonnes[(ancienNom[op.table] || op.table) + '.' + op.colonne]
+                && colonnesRenommees.indexOf(op.table + '.' + op.colonne) < 0) {
+                manques.push(c.libelle + ' (cochez aussi le renommage qui crée ' + op.colonne + ')');
+            }
+
+            if (op.type === 'ajouterTable') {
+                copie.tables[op.table].colonnes.forEach(function (col) {
+                    var r = /^Ref(List)?:(.+)$/.exec(col.type);
+                    if (r) utiles.push(r[2]);
+                });
+            }
+            function support(s) {
+                var synthese = copie.syntheses[s.table];
+                utiles.push(synthese ? synthese.source : s.table);
+                if (!synthese) return;
+                var table = synthese.source, avant = ancienNom[table] || table;
+                synthese.groupes.forEach(function (nom) {
+                    var presente = enService.colonnes[avant + '.' + nom] && !choix.some(function (x) {
+                        return x.op.table === avant && ((x.op.type === 'retirerColonne' && x.op.colonne === nom)
+                            || (x.op.type === 'renommerColonne' && x.op.de === nom));
+                    });
+                    if (!presente && !choix.some(function (x) {
+                        return x.op.table === table && (x.op.type === 'ajouterTable'
+                            || (x.op.type === 'ajouterColonne' && x.op.colonne === nom)
+                            || (x.op.type === 'renommerColonne' && x.op.vers === nom));
+                    })) manques.push(c.libelle + ' (colonne ' + table + '.' + nom + ')');
+                });
+            }
+            if (op.type === 'ajouterPage') copie.vues[op.vueC].sections.forEach(support);
+            if (op.type === 'ajouterSection' || op.type === 'modifierSection') support(copie.sections[op.sectionC]);
+            if (op.type === 'lignesNouvelleTable' || op.type === 'referentiel' || op.type === 'comptes') utiles.push(op.table);
+            function cibleRegle(nom, cols) {
+                if (cibleInconnue(enService, copie, nom)) {
+                    manques.push(c.libelle + ' (table ou synthèse non identifiable : ' + nom + ')');
+                    return;
+                }
+                var cle = copie.syntheseParNom[nom];
+                if (!cle) { utiles.push(nom); return; }
+                var locale = enService.syntheses[cle];
+                if (!vuePrevue(cle)) {
+                    manques.push(c.libelle + ' (cochez aussi une vue de ' + cle + ')');
+                    return;
+                }
+                colonnesDeRegle(cols).forEach(function (k) {
+                    if (idColonne(enService, cle, k)) return;
+                    if (!idColonne(copie, cle, k) || (locale && !choix.some(function (x) {
+                        return x.op.type === 'calculSynthese' && x.op.table === cle && x.op.colonne === k;
+                    }))) manques.push(c.libelle + ' (colonne ' + cle + '.' + k + ')');
+                });
+            }
+            if (op.type === 'acl') {
+                if (regleOrpheline(copie)) manques.push(c.libelle + ' (une règle du fichier est sans ressource)');
+                copie.ressourcesBrutes.forEach(function (r) { if (!/^\*/.test(texte(r.tableId))) cibleRegle(texte(r.tableId), colonnesRessource(copie, r)); });
+                tablesAttributs(copie).forEach(function (a) { cibleRegle(a.table, a.colonne); });
+            }
+            utiles.forEach(function (t) { if (t && !existe(t)) manques.push(c.libelle + ' (table ' + t + ')'); });
+            if (op.type === 'retirerTable' && !acl && citeTable(enService, op.table)) {
+                manques.push(c.libelle + ' (les règles d\'accès du document la lisent : cochez aussi les règles d\'accès)');
+            }
+        });
+        return Array.from(new Set(manques));
+    }
+
+    var enCours = false;
+    function verrouiller(oui) {
+        enCours = oui;
+        ['contenu', 'pied'].forEach(function (id) {
+            var z = document.getElementById(id);
+            if (oui) z.setAttribute('inert', ''); else z.removeAttribute('inert');
+        });
+        if (oui) document.getElementById('btn-appliquer').disabled = true; else compter();
+    }
+
+    function signatureDroits(ressources, regles) {
+        function ordonner(lignes) { return lignes.slice().sort(function (a, b) { return a.id - b.id; }); }
+        return canonique([ordonner(ressources), ordonner(regles)]);
+    }
+    function signatureReprise(L, C, docs) {
+        var r = comptesARepris(L, C, docs);
+        return canonique(r.personnes.map(function (x) { return [x.courriel, x.role]; }).sort());
+    }
+    function signatureComptes(L, C, docs) {
+
+        return canonique(tablesDeComptes(C).concat(anciennesTablesDeComptes(L)).map(function (a) {
+            var lignes = docs[a.table] || (docs.comptes || {})[a.table] || [];
+            return [a.table, a.colonne, lignes.filter(function (r) {
+                return texte(r[a.colonne]).indexOf('@') >= 0;
+            }).map(function (r) {
+                var f = { id: r.id, courriel: r[a.colonne] };
+                Object.keys(r).forEach(function (k) {
+                    if (/^(actif|statut|r[oô]les?|mode_admin)$/i.test(k)) f[k] = r[k];
+                });
+                return f;
+            }).sort(function (a, b) { return a.id - b.id; })];
+        }));
+    }
+
+    function adresseAncienne(L, docs, adresse) {
+        return anciennesTablesDeComptes(L).some(function (a) {
+            return ((docs.comptes || {})[a.table] || []).some(function (r) {
+                return texte(r[a.colonne]).trim().toLowerCase() === adresse;
+            });
+        });
+    }
+
+    async function envoyerContenu(p, C, L, initial, contenuInitial) {
+        var actions = actionsContenu(p, C, L);
+        if (!actions.length) return;
+        var tables = actions.map(function (a) { return a[1]; }).filter(function (t, i, ts) { return ts.indexOf(t) === i; });
+        var lectures = await Promise.all(tables.map(function (t) { return grist.docApi.fetchTable(t); }));
+        tables.forEach(function (t, i) {
+
+            var cols = colonnesReprises(C, t, false).filter(function (c) { return initial.colonnes[t + '.' + c.colId]; });
+            function signature(lignes) {
+                return canonique(lignes.map(function (r) {
+                    return [r.id, cols.map(function (c) { return normaliser(c.type, r[c.colId]); })];
+                }).sort(function (a, b) { return a[0] - b[0]; }));
+            }
+            if (signature(contenuInitial[t] || []) !== signature(enLignes(lectures[i]))) {
+                throw new Error('Le contenu de la table « ' + t + ' » a changé pendant la mise à jour.');
+            }
+        });
+        await envoyer(actions);
+    }
+
+    async function envoyerAcces(p, C, L, droits, comptesConfirmes, reprise, dernier, creerFiche) {
+        var lectures = await Promise.all([lireContenu(L), grist.docApi.fetchTable('_grist_ACLResources'),
+                                          grist.docApi.fetchTable('_grist_ACLRules')]);
+        var docs = lectures[0];
+        if (signatureDroits(enLignes(lectures[1]), enLignes(lectures[2])) !== droits ||
+            signatureComptes(L, C, docs) !== comptesConfirmes ||
+            (p.comptes && signatureReprise(L, C, docs) !== reprise)) {
+            throw new Error('Les comptes ou les règles ont changé pendant la mise à jour. Vérifiez la nouvelle liste.');
+        }
+        var comptes = actionsComptes(p, C, L, docs);
+
+        var nouvelle = creerFiche && !adresseAncienne(L, docs, courrielAdmin.trim().toLowerCase());
+        var fiches = nouvelle ? await ficheAdministrateur(C, L, docs) : [];
+
+        await envoyer(comptes.concat(fiches, dernier));
+        return fiches.length ? courrielAdmin.trim().toLowerCase() : '';
+    }
+
+    async function appliquer() {
+        if (enCours) return;
+        var envoisAvant = envoisFaits;
+        fermerModale();
+        verrouiller(true);
+        var choisis = changements.filter(function (c) { return c.coche && !c.bloque; });
+        var signatures = {};
+        choisis.forEach(function (c) { signatures[c.cle] = c.avant; });
+        var etape = 'relecture du document';
+        chargement(true, 'Vérification du document…');
+        try {
+            await verifierAcces();
+
+            var droitsConfirmes = signatureDroits(enService.ressourcesBrutes, enService.reglesBrutes);
+            enService = modele(await lireDocument());
+            var frais = comparer(enService, copie);
+            var initial = enService;
+            var contenuInitial = await lireContenu(initial);
+            var comptesConfirmes = signatureComptes(initial, copie, contenuInitial);
+            comparerContenu(enService, copie, contenuInitial, frais);
+            var bouge = droitsConfirmes !== signatureDroits(enService.ressourcesBrutes, enService.reglesBrutes) || choisis.some(function (c) {
+                var f = frais.filter(function (x) { return x.cle === c.cle; })[0];
+                return !f || f.avant !== signatures[c.cle];
+            });
+            if (bouge) {
+                await comparerTout(true);
+                toast('Le document a changé depuis la comparaison : la liste a été recalculée, rien n\'a été appliqué.', 'error');
+                return;
+            }
+            var choix = frais.filter(function (c) { return c.cle in signatures; });
+
+            if (!choix.length) {
+                var seule = ficheAFaire();
+                if (!seule) { toast('Rien n\'a été appliqué : aucun changement coché.', 'error'); return; }
+                etape = 'fiche de qui applique';
+                chargement(true, 'Fiche de ' + seule + '…');
+                var faites = await envoyerAcces({}, copie, enService, droitsConfirmes, comptesConfirmes, null, [], true);
+                await comparerTout(true);
+                if (faites.length) toast('Fiche locale créée pour ' + seule + '.', 'success');
+                else toast('Rien n\'a été appliqué : cette adresse a déjà sa fiche.', 'error');
+                return;
+            }
+            var manques = dependancesManquantes(choix);
+            if (manques.length) {
+                toast('Rien n\'a été appliqué. Il manque : ' + manques.slice(0, 3).join(' ; ') + '.', 'error');
+                return;
+            }
+            if (choix.some(function (c) { return c.op.type === 'acl'; }) && tablesDeComptes(copie).length && !courrielValide(courrielAdmin.trim())) {
+                toast('Rien n\'a été appliqué : indiquez votre adresse de connexion, en haut de la liste.', 'error');
+                return;
+            }
+            var p = {};
+            choix.forEach(function (c) { (p[c.op.type] = p[c.op.type] || []).push(c.op); });
+            var C = copie, L = enService;
+            var repriseConfirmee = p.comptes ? signatureReprise(L, C, contenuInitial) : null;
+            var adresse = courrielAdmin.trim().toLowerCase();
+            if (p.acl && tablesDeComptes(C).length && adresseAncienne(L, contenuInitial, adresse)) {
+                var existeDeja = tablesDeComptes(C).some(function (a) {
+                    return (contenuInitial[a.table] || contenuInitial.comptes[a.table] || []).some(function (r) { return texte(r[a.colonne]).trim().toLowerCase() === adresse; });
+                });
+                var repriseAdresse = p.comptes && comptesARepris(L, C, contenuInitial).personnes.some(function (x) { return x.courriel === adresse; });
+                if (!existeDeja && !repriseAdresse) {
+                    toast('Aucun changement appliqué. Votre ancienne fiche n’est pas reprise. Vérifiez son statut et les comptes sélectionnés.', 'error');
+                    return;
+                }
+            }
+            var creerFiche = !!ficheAFaire() || (courrielValide(courrielAdmin.trim()) && tablesDeComptes(C).some(function (a) {
+                return (p.ajouterTable || []).some(function (op) { return op.table === a.table; });
+            }));
+
+            etape = 'tables et colonnes';
+            chargement(true, 'Tables et colonnes…');
+            var actions = [];
+            (p.renommerTable || []).forEach(function (op) { actions.push(['RenameTable', op.de, op.vers]); });
+
+            (p.ajouterTable || []).forEach(function (op) { actions.push(['AddRawTable', op.table]); });
+            (p.ajouterTable || []).forEach(function (op) {
+                var t = C.tables[op.table];
+                var noms = t.colonnes.map(function (c) { return c.colId; });
+                t.colonnes.forEach(function (c) {
+                    var infos = infosColonne(c);
+                    var reprise = ['A', 'B', 'C'].indexOf(c.colId) >= 0;
+
+                    if (reprise) infos.untieColIdFromLabel = !!c.untie || infos.label !== c.colId;
+                    actions.push([reprise ? 'ModifyColumn' : 'AddColumn', op.table, c.colId, infos]);
+                });
+                ['A', 'B', 'C'].forEach(function (x) { if (noms.indexOf(x) < 0) actions.push(['RemoveColumn', op.table, x]); });
+            });
+            (p.renommerColonne || []).forEach(function (op) { actions.push(['RenameColumn', op.table, op.de, op.vers]); });
+
+            var ajoutsMin = (p.ajouterColonne || []).map(function (op) { return (op.table + '.' + op.colonne).toLowerCase(); });
+            var retraitsAvant = (p.retirerColonne || []).filter(function (op) { return ajoutsMin.indexOf((op.table + '.' + op.colonne).toLowerCase()) >= 0; });
+            retraitsAvant.forEach(function (op) { actions.push(['RemoveColumn', op.table, op.colonne]); });
+            (p.ajouterColonne || []).forEach(function (op) {
+                actions.push(['AddColumn', op.table, op.colonne, infosColonne(C.colonnes[op.table + '.' + op.colonne])]);
+            });
+            (p.modifierColonne || []).forEach(function (op) {
+                var c = C.colonnes[op.table + '.' + op.colonne];
+                var champs = {};
+                op.champs.forEach(function (k) { if (k !== 'visible' && k !== 'recalcDeps' && k !== 'regles') champs[k] = c[k]; });
+                if ('label' in champs) champs.untieColIdFromLabel = true;
+                if (Object.keys(champs).length) actions.push(['ModifyColumn', op.table, op.colonne, champs]);
+            });
+            (p.retirerColonne || []).forEach(function (op) { if (retraitsAvant.indexOf(op) < 0) actions.push(['RemoveColumn', op.table, op.colonne]); });
+
+            (p.modifierColonne || []).forEach(function (op) {
+                var c = C.colonnes[op.table + '.' + op.colonne];
+                if (op.champs.indexOf('label') >= 0 && !c.untie && c.label === c.colId && /^[A-Za-z_][A-Za-z0-9_]*$/.test(c.colId)) {
+                    actions.push(['ModifyColumn', op.table, op.colonne, { untieColIdFromLabel: false }]);
+                }
+            });
+
+            await envoyer(actions);
+
+            etape = 'colonnes affichées des références';
+            L = enService = modele(await lireDocument());
+            actions = [];
+            var aRegler = [];
+            (p.ajouterTable || []).forEach(function (op) { C.tables[op.table].colonnes.forEach(function (c) { if (c.visible) aRegler.push(c); }); });
+            (p.ajouterColonne || []).forEach(function (op) { var c = C.colonnes[op.table + '.' + op.colonne]; if (c.visible) aRegler.push(c); });
+            (p.modifierColonne || []).forEach(function (op) { if (op.champs.indexOf('visible') >= 0) aRegler.push(C.colonnes[op.table + '.' + op.colonne]); });
+            aRegler.forEach(function (c) {
+                var cible = (/^Ref(List)?:(.+)$/.exec(c.type) || [])[2];
+                var idCol = idColonne(L, c.table, c.colId);
+                var idVis = cible && c.visible ? idColonne(L, cible, c.visible) : 0;
+                if (!idCol) return;
+                actions.push(['ModifyColumn', c.table, c.colId, { visibleCol: idVis }]);
+                actions.push(['SetDisplayFormula', c.table, null, idCol, idVis ? '$' + c.colId + '.' + c.visible : '']);
+            });
+
+            var aDeclencher = [];
+            (p.ajouterTable || []).forEach(function (op) { C.tables[op.table].colonnes.forEach(function (c) { if (c.recalcDeps) aDeclencher.push(c); }); });
+            (p.ajouterColonne || []).forEach(function (op) { var c = C.colonnes[op.table + '.' + op.colonne]; if (c.recalcDeps) aDeclencher.push(c); });
+            (p.modifierColonne || []).forEach(function (op) { if (op.champs.indexOf('recalcDeps') >= 0) aDeclencher.push(C.colonnes[op.table + '.' + op.colonne]); });
+            aDeclencher.forEach(function (c) {
+                var ids = c.recalcDeps ? c.recalcDeps.split(',').map(function (n) { return idColonne(L, c.table, n); }).filter(Boolean) : [];
+
+                var fiche = idColonne(L, c.table, c.colId);
+                if (fiche) actions.push(['UpdateRecord', '_grist_Tables_column', fiche, { recalcDeps: ids.length ? ['L'].concat(ids) : null }]);
+            });
+
+            var nouvelles = [];
+            (p.ajouterTable || []).forEach(function (op) { nouvelles = nouvelles.concat(C.tables[op.table].colonnes); });
+            (p.ajouterColonne || []).forEach(function (op) { nouvelles.push(C.colonnes[op.table + '.' + op.colonne]); });
+            nouvelles.forEach(function (c) {
+                if (!idColonne(L, c.table, c.colId)) return;
+
+                var champs = {};
+                if (c.untie) champs.untieColIdFromLabel = true;
+                if (c.description) champs.description = c.description;
+                if (Object.keys(champs).length) actions.push(['ModifyColumn', c.table, c.colId, champs]);
+            });
+            await envoyer(actions);
+
+            var aStyler = [];
+            (p.ajouterTable || []).forEach(function (op) { C.tables[op.table].colonnes.forEach(function (c) { if (c.regles !== '[]') aStyler.push(c); }); });
+            (p.ajouterColonne || []).forEach(function (op) { var c = C.colonnes[op.table + '.' + op.colonne]; if (c.regles !== '[]') aStyler.push(c); });
+            (p.modifierColonne || []).forEach(function (op) { if (op.champs.indexOf('regles') >= 0) aStyler.push(C.colonnes[op.table + '.' + op.colonne]); });
+            if (aStyler.length) {
+                etape = 'mise en forme conditionnelle des colonnes';
+                L = enService = modele(await lireDocument());
+                for (var is = 0; is < aStyler.length; is++) {
+                    var cs = aStyler[is], cl = L.colonnes[cs.table + '.' + cs.colId];
+                    if (!cl || cl.regles === cs.regles) continue;
+                    if (cl.reglesIds.length) {
+                        var anciennes = [['UpdateRecord', '_grist_Tables_column', cl.id, { rules: null }]];
+                        cl.reglesIds.forEach(function (r) { if (L.colParId[r]) anciennes.push(['RemoveColumn', cs.table, texte(L.colParId[r].colId)]); });
+                        await envoyer(anciennes);
+                    }
+                    var formules = JSON.parse(cs.regles);
+                    for (var jf = 0; jf < formules.length; jf++) {
+                        var aide = await envoyer([['AddEmptyRule', cs.table, 0, cl.id]]);
+                        await envoyer([['UpdateRecord', '_grist_Tables_column', aide[0].colRef, { formula: formules[jf] }]]);
+                    }
+                }
+            }
+
+            etape = 'retrait de pages';
+            var brutAvantRetraits = await lireDocument();
+            var synthesesSansVueAvant = synthesesSansVue(brutAvantRetraits);
+            L = enService = modele(brutAvantRetraits);
+            actions = [];
+            (p.retirerPage || []).forEach(function (op) { if (L.vues[op.vueL]) actions.push(['RemoveView', op.vueL]); });
+            (p.vuesHorsMenu || []).forEach(function (op) {
+                op.vues.forEach(function (v) { if (L.vuesHorsMenu.indexOf(v) >= 0) actions.push(['RemoveView', v]); });
+            });
+
+            var aDifferer = {};
+            Object.keys(L.syntheses).forEach(function (cle) {
+                if (!C.syntheses[cle]) return;
+                L.syntheses[cle].sections.forEach(function (s) { aDifferer[s.parentId] = true; });
+            });
+            var retraitsDifferes = actions.filter(function (a) { return aDifferer[a[1]]; });
+            await envoyer(actions.filter(function (a) { return !aDifferer[a[1]]; }));
+
+            etape = 'création des pages';
+            chargement(true, 'Pages et vues…');
+            L = enService = modele(await lireDocument());
+            var synthesesAvant = L.syntheses;
+            var creees = {};
+            var vuesCreees = {};
+            for (var i = 0; i < (p.ajouterPage || []).length; i++) {
+                var vc = C.vues[p.ajouterPage[i].vueC];
+                var vueRef = 0;
+                for (var j = 0; j < vc.sections.length; j++) {
+                    var s = vc.sections[j];
+                    var r = await envoyer([actionCreationVue(C, L, s, vueRef)]);
+                    vueRef = r[0].viewRef;
+                    creees[s.id] = r[0].sectionRef;
+                }
+                vuesCreees[vc.id] = vueRef;
+            }
+            for (var k = 0; k < (p.ajouterSection || []).length; k++) {
+                var opS = p.ajouterSection[k];
+                var sc = C.sections[opS.sectionC];
+                var r2 = await envoyer([actionCreationVue(C, L, sc, opS.vueL)]);
+                creees[sc.id] = r2[0].sectionRef;
+            }
+
+            etape = 'retrait de vues';
+            L = enService = modele(await lireDocument());
+            actions = retraitsDifferes;
+            (p.retirerSection || []).forEach(function (op) { if (L.sections[op.sectionL]) actions.push(['RemoveViewSection', op.sectionL]); });
+            await envoyer(actions);
+
+            var duFichierSyntheses = [];
+            try { duFichierSyntheses = fichier.base.exec('select tableId from _grist_Tables where summarySourceTable > 0')[0].values.map(function (v) { return v[0]; }); } catch (e) { duFichierSyntheses = []; }
+            await envoyer(synthesesSansVue(await lireDocument()).filter(function (t) {
+                return synthesesSansVueAvant.indexOf(t) < 0 && duFichierSyntheses.indexOf(t) < 0;
+            }).map(function (t) { return ['RemoveTable', t]; }));
+
+            etape = 'noms affichés des tables';
+            L = enService = modele(await lireDocument());
+            var noms = (p.nomTable || []).map(function (op) { return op.table; })
+                .concat((p.ajouterTable || []).map(function (op) { return op.table; }))
+                .filter(function (t) { return L.tables[t] && C.tables[t] && C.tables[t].titre && L.tables[t].titre !== C.tables[t].titre && L.tables[t].brute; });
+            if (noms.length) {
+                var refs = {};
+                noms.forEach(function (t) { refs[L.tables[t].id] = t; });
+                await envoyer(noms.map(function (t) { return ['UpdateRecord', '_grist_Views_section', L.tables[t].brute, { title: C.tables[t].titre }]; }));
+                var apresNoms = modele(await lireDocument());
+                var remises = [];
+                Object.keys(apresNoms.tables).forEach(function (t) {
+                    var ancien = refs[apresNoms.tables[t].id];
+                    if (ancien && ancien !== t) remises.push(['RenameTable', t, ancien]);
+                });
+
+                Object.keys(apresNoms.vues).forEach(function (v) {
+                    if (L.vues[v] && L.vues[v].name !== apresNoms.vues[v].name) remises.push(['UpdateRecord', '_grist_Views', Number(v), { name: L.vues[v].name }]);
+                });
+                await envoyer(remises);
+            }
+
+            if (p.calculSynthese || Object.keys(creees).some(function (id) { return C.syntheses[C.sections[id].table]; })) {
+                etape = 'calculs des synthèses';
+                L = enService = modele(await lireDocument());
+                await envoyer(actionsCalculs(C, L, synthesesAvant, creees, p));
+            }
+
+            etape = 'réglage des vues et des pages';
+            L = enService = modele(await lireDocument());
+            actions = [];
+            var correspondance = Object.assign({}, frais.sections, creees);
+            var vuesL = Object.assign({}, frais.vues, vuesCreees);
+            var reglesAPoser = [];
+            var ordresDeChamps = [];
+            var aRegle = (p.modifierSection || []).map(function (op) { return [op.sectionC, op.sectionL]; });
+            Object.keys(creees).forEach(function (idC) { aRegle.push([idC, creees[idC]]); });
+            aRegle.forEach(function (paire) {
+                var sC = C.sections[paire[0]], idL = paire[1], sL = L.sections[idL];
+                if (!sC || !sL) return;
+                var tri = JSON.parse(sC.tri).map(function (n) {
+                    var i = n.indexOf(':'), suite = i < 0 ? '' : n.slice(i), nom = i < 0 ? n : n.slice(0, i);
+                    var desc = nom[0] === '-';
+                    var id = idColonne(L, sC.table, desc ? nom.slice(1) : nom);
+                    if (!id) return 0;
+                    return suite ? (desc ? '-' : '') + id + suite : (desc ? -id : id);
+                }).filter(Boolean);
+                var src = sC.lienSource ? (correspondance[sC.lienSource] || 0) : 0;
+                var srcL = src ? L.sections[src] : null;
+                actions.push(['UpdateRecord', '_grist_Views_section', idL, {
+                    title: sC.title, description: sC.description, borderWidth: sC.borderWidth || 1,
+
+                    options: remapperColonnesWidget(sC.options, function (n) {
+                        var c = C.colParId[n];
+                        return c ? idColonne(L, texte(C.tableParId[c.parentId]), texte(c.colId)) || null : null;
+                    }),
+                    theme: sC.theme, chartType: sC.chartType, filterSpec: sC.filterSpec, sortColRefs: JSON.stringify(tri),
+                    linkSrcSectionRef: srcL ? src : 0,
+                    linkSrcColRef: srcL && sC.lienColSource ? idColonne(L, srcL.table, sC.lienColSource) : 0,
+                    linkTargetColRef: srcL && sC.lienColCible ? idColonne(L, sC.table, sC.lienColCible) : 0
+                }]);
+
+                ordresDeChamps.push({ section: idL, noms: sC.listeChamps });
+
+                var gardes = {}, besoin = {};
+                sC.listeChamps.forEach(function (n) { besoin[n] = (besoin[n] || 0) + 1; });
+                var refL = (L.tables[sL.table] || L.syntheses[sL.table] || {}).id;
+                sL.champsBruts.forEach(function (f) {
+                    var nom = texte((L.colParId[f.colRef] || {}).colId);
+                    gardes[nom] = gardes[nom] || [];
+
+                    if (!L.champDeLaVue(f, refL) || gardes[nom].length >= (besoin[nom] || 0)) actions.push(['RemoveRecord', '_grist_Views_section_field', f.id]);
+                    else gardes[nom].push(f.id);
+                });
+                var idsGardes = [], optsGardes = [], largGardes = [];
+                var champC = {}, champL = {};
+                sC.champsBruts.forEach(function (f) { var n = texte((C.colParId[f.colRef] || {}).colId); (champC[n] = champC[n] || []).push(f); });
+                sL.champsBruts.forEach(function (f) { champL[f.id] = f; });
+                sC.listeChamps.forEach(function (nom) {
+                    var idCol = idColonne(L, sC.table, nom);
+                    var garde = (gardes[nom] || []).shift();
+                    if (!idCol && !garde) return;
+                    var fC = (champC[nom] || []).shift() || {};
+                    var wo = texte(fC.widgetOptions), larg = fC.width || 0;
+                    if (garde) {
+                        idsGardes.push(garde); optsGardes.push(wo); largGardes.push(larg);
+
+                        var fL = champL[garde];
+                        var avant = L.reglesDuChamp(fL), apres = C.reglesDuChamp(fC);
+                        if (JSON.stringify(avant) !== JSON.stringify(apres)) {
+                            if (avant.length) {
+                                actions.push(['UpdateRecord', '_grist_Views_section_field', fL.id, { rules: null }]);
+                                idsDeListe(fL.rules).forEach(function (r) {
+                                    if (L.colParId[r]) actions.push(['RemoveColumn', (L.syntheses[sL.table] || L.tables[sL.table]).tableId, texte(L.colParId[r].colId)]);
+                                });
+                            }
+                            if (apres.length) reglesAPoser.push({ section: idL, colonne: nom, table: sC.table, formules: apres });
+                        }
+                    } else {
+                        actions.push(['AddRecord', '_grist_Views_section_field', null, { parentId: idL, colRef: idCol, widgetOptions: wo, width: larg }]);
+                        if (C.reglesDuChamp(fC).length) reglesAPoser.push({ section: idL, colonne: nom, table: sC.table, formules: C.reglesDuChamp(fC) });
+                    }
+                });
+                if (idsGardes.length) actions.push(['BulkUpdateRecord', '_grist_Views_section_field', idsGardes, { widgetOptions: optsGardes, width: largGardes }]);
+
+                if (sL.filtres !== sC.filtres) {
+                    var vieux = sL.filtresBruts.map(function (f) { return f.id; });
+                    if (vieux.length) actions.push(['BulkRemoveRecord', '_grist_Filters', vieux]);
+                    var neufs = sC.filtresBruts.map(function (f) {
+                        return { colRef: idColonne(L, sC.table, texte((C.colParId[f.colRef] || {}).colId)), filter: texte(f.filter), pinned: !!f.pinned };
+                    }).filter(function (f) { return f.colRef; });
+                    if (neufs.length) {
+                        actions.push(['BulkAddRecord', '_grist_Filters', neufs.map(function () { return null; }), {
+                            viewSectionRef: neufs.map(function () { return idL; }),
+                            colRef: neufs.map(function (f) { return f.colRef; }),
+                            filter: neufs.map(function (f) { return f.filter; }),
+                            pinned: neufs.map(function (f) { return f.pinned; })
+                        }]);
+                    }
+                }
+            });
+            var dispositions = {};
+            Object.keys(vuesCreees).forEach(function (idC) { dispositions[idC] = vuesCreees[idC]; });
+            var repliesSeules = {};
+            (p.disposition || []).forEach(function (op) { dispositions[op.vueC] = op.vueL; });
+            (p.repliees || []).forEach(function (op) { dispositions[op.vueC] = op.vueL; repliesSeules[op.vueC] = true; });
+            (p.ajouterSection || []).forEach(function (op) {
+                dispositions[op.vueC] = op.vueL;
+                repliesSeules[op.vueC] = gardeDesVues(L.vues[op.vueL], C.vues[op.vueC], correspondance, []);
+            });
+            Object.keys(dispositions).forEach(function (idC) {
+                var champs = {};
+
+                var replisActuels = vuesCreees[idC] ? [] : repliesDeLaPage(L.vues[dispositions[idC]]);
+                var spec = repliesSeules[idC] ? remapperRepliees(C.vues[idC].layoutSpec, correspondance, L.vues[dispositions[idC]])
+                                              : remapperDisposition(C.vues[idC].layoutSpec, correspondance, replisActuels);
+                if (spec === null) throw new Error('Disposition incomplète : ' + C.vues[idC].name);
+                champs.layoutSpec = spec;
+                if (vuesCreees[idC]) champs.name = C.vues[idC].name;
+                if (Object.keys(champs).length) actions.push(['UpdateRecord', '_grist_Views', dispositions[idC], champs]);
+            });
+            (p.renommerPage || []).forEach(function (op) {
+                actions.push(['UpdateRecord', '_grist_Views', op.vueL, { name: C.vues[op.vueC].name }]);
+            });
+            actions = actions.concat(ordreDesPages(L, C, vuesL, vuesCreees, !!p.ordrePages));
+            await envoyer(actions);
+
+            if (ordresDeChamps.length) {
+                var brutFrais = await lireDocument();
+                var champsFrais = brutFrais._grist_Views_section_field.slice();
+                var sommet = 0;
+                champsFrais.forEach(function (f) { sommet = Math.max(sommet, f.parentPos || 0); });
+                var nomsFrais = modele(brutFrais);
+                var ordres = [];
+                ordresDeChamps.forEach(function (o) {
+                    var parNom = {};
+                    var champsSection = champsFrais.filter(function (f) { return f.parentId === o.section; })
+                        .sort(function (a, b) { return (a.parentPos || 0) - (b.parentPos || 0); });
+                    champsSection.forEach(function (f) {
+                        var nom = texte((nomsFrais.colParId[f.colRef] || {}).colId);
+                        (parNom[nom] = parNom[nom] || []).push(f.id);
+                    });
+                    var actuel = champsSection.map(function (f) { return texte((nomsFrais.colParId[f.colRef] || {}).colId); });
+                    var ids = [], voulu = [];
+                    o.noms.forEach(function (n) { var id = (parNom[n] || []).shift(); if (id) { ids.push(id); voulu.push(n); } });
+                    if (JSON.stringify(actuel) === JSON.stringify(voulu)) return;
+                    ordres.push(['BulkUpdateRecord', '_grist_Views_section_field', ids, {
+                        parentPos: ids.map(function () { return ++sommet; })
+                    }]);
+                });
+                await envoyer(ordres);
+            }
+
+            if (reglesAPoser.length) {
+                L = enService = modele(await lireDocument());
+                for (var ir = 0; ir < reglesAPoser.length; ir++) {
+                    var rg = reglesAPoser[ir];
+                    var champ = (L.sections[rg.section] || { champsBruts: [] }).champsBruts.filter(function (f) {
+                        return texte((L.colParId[f.colRef] || {}).colId) === rg.colonne;
+                    })[0];
+                    if (!champ) continue;
+                    for (var jr = 0; jr < rg.formules.length; jr++) {
+                        var cree = await envoyer([['AddEmptyRule', (L.syntheses[rg.table] || L.tables[rg.table]).tableId, champ.id, 0]]);
+                        await envoyer([['UpdateRecord', '_grist_Tables_column', cree[0].colRef, { formula: rg.formules[jr] }]]);
+                    }
+                }
+            }
+
+            etape = 'contenu';
+            chargement(true, 'Contenu…');
+            await envoyerContenu(p, C, L, initial, contenuInitial);
+            var ficheCreee = '';
+
+            var dernier = p.acl ? actionsAcl(L, C) : [];
+
+            var retirees = (p.retirerTable || []).map(function (op) { return op.table; });
+            if (L.ecran && retirees.indexOf(L.ecran.table) >= 0) {
+                var actuelles = enLignes(await grist.docApi.fetchTable('_grist_Tables')).filter(function (t) {
+                    var id = texte(t.tableId);
+                    return id && !t.summarySourceTable && id.indexOf('GristHidden') !== 0 && retirees.indexOf(id) < 0;
+                });
+                var ordre = Object.keys(C.tables);
+                actuelles.sort(function (a, b) {
+                    var ia = ordre.indexOf(texte(a.tableId)), ib = ordre.indexOf(texte(b.tableId));
+                    return (ia < 0 ? 1e9 : ia) - (ib < 0 ? 1e9 : ib);
+                });
+                var refuge = actuelles[0];
+                if (refuge) {
+                    var champsEcran = L.ecran.champsBruts.map(function (f) { return f.id; });
+                    if (champsEcran.length) dernier.push(['BulkRemoveRecord', '_grist_Views_section_field', champsEcran]);
+                    dernier.push(['UpdateRecord', '_grist_Views_section', L.ecran.id, { tableRef: refuge.id }]);
+                } else {
+
+                    retirees = retirees.filter(function (t) { return t !== L.ecran.table; });
+                }
+            }
+            retirees.forEach(function (t) { dernier.push(['RemoveTable', t]); });
+            if (p.ecran && L.ecran && C.ecran) {
+                dernier.push(['UpdateRecord', '_grist_Views_section', L.ecran.id, { options: C.ecran.options }]);
+            }
+            if (dernier.length) {
+                etape = p.acl ? 'règles d\'accès' : (p.retirerTable ? 'retrait de tables' : 'nouvelle version de cet écran');
+                chargement(true, p.acl ? 'Règles d\'accès…' : (p.retirerTable ? 'Retrait de tables…' : 'Nouvelle version de cet écran…'));
+                await memoriserFin(choix.length, !!p.acl, !!(p.ecran && L.ecran && C.ecran));
+            }
+            if (dernier.length || p.comptes || creerFiche) {
+                if (!dernier.length) etape = 'comptes du document';
+                ficheCreee = await envoyerAcces(p, C, L, droitsConfirmes, comptesConfirmes, repriseConfirmee, dernier, creerFiche);
+            }
+            oublierFin();
+
+            chargement(true, 'Relecture du document…');
+            await comparerTout(false);
+            var restants = changements.filter(function (c) { return c.cle in signatures; }).length;
+            if (restants) toast('Changements appliqués, mais ' + pluriel(restants, 'écart reste visible', 'écarts restent visibles') + ' dans la liste.', 'error');
+            else toast(pluriel(choix.length, 'changement appliqué', 'changements appliqués')
+                + (ficheCreee ? ', et fiche locale créée pour ' + ficheCreee : '') + '.', 'success');
+        } catch (err) {
+            oublierFin();
+            journal('ERREUR', 'application : ' + etape, err);
+            var message = String((err && err.message) || err || '');
+            var acces = /access|structure|ACL|blocked|refus/i.test(message);
+
+            var raison = '';
+            var memos = err && err.details && err.details.memos;
+            if (Array.isArray(memos)) raison = memos.map(function (m) { return m && m.text; }).filter(Boolean).join(' ');
+            if (!raison) { var mm = /"text"\s*:\s*"([^"]+)"/.exec(message); if (mm) raison = mm[1]; }
+            raison = raison.trim().replace(/[.\s]+$/, '');
+
+            var cause = raison ? 'le document a refusé la modification : « ' + raison + ' »'
+                : acces ? 'le document a refusé la modification (droits sur la structure)'
+                : 'erreur « ' + (message.slice(0, 160) || 'inconnue') + ' »';
+            toast('Arrêt à l\'étape « ' + etape + ' » : ' + cause + '. '
+                + (envoisFaits === envoisAvant ? 'Rien n\'a été appliqué.' : 'Les étapes précédentes sont faites, la liste a été recalculée.')
+                + (/mode admin/i.test(raison) ? ' Activez votre mode admin, rechargez la page, puis relancez.' : ''), 'error');
+            try { await comparerTout(true); } catch (e) { journal('ERREUR', 'relecture', e); }
+        } finally {
+            chargement(false);
+            verrouiller(false);
+        }
+    }
+
+    function ordreDesPages(L, C, vuesL, vuesCreees, suivreFichier) {
+        var versL = function (vueC) { return vuesL[vueC] || 0; };
+        var nouvelles = Object.keys(vuesCreees).map(function (k) { return vuesCreees[k]; });
+        var retraitC = {};
+        C.pages.forEach(function (p) { if (versL(p.viewRef)) retraitC[versL(p.viewRef)] = p.indentation; });
+        var pageParVue = {};
+        L.pages.forEach(function (p) { pageParVue[p.viewRef] = p; });
+
+        var ordre;
+        if (suivreFichier) {
+            ordre = C.pages.map(function (p) { return versL(p.viewRef); }).filter(function (v) { return pageParVue[v]; });
+            L.pages.forEach(function (p, i) {
+                if (ordre.indexOf(p.viewRef) >= 0) return;
+                var pos = i > 0 ? ordre.indexOf(L.pages[i - 1].viewRef) : -1;
+                ordre.splice(pos + 1, 0, p.viewRef);
+            });
+        } else {
+            ordre = L.pages.map(function (p) { return p.viewRef; }).filter(function (v) { return nouvelles.indexOf(v) < 0; });
+            C.pages.forEach(function (p, i) {
+                var v = vuesCreees[p.viewRef];
+                if (!v || !pageParVue[v]) return;
+                var precedente = i > 0 ? versL(C.pages[i - 1].viewRef) : 0;
+                var pos = ordre.indexOf(precedente);
+                if (pos < 0 && precedente) ordre.push(v); else ordre.splice(pos + 1, 0, v);
+            });
+        }
+        var ids = [], positions = [], retraits = [];
+        ordre.forEach(function (v, i) {
+            var page = pageParVue[v];
+            if (!page) return;
+            ids.push(page.id);
+            positions.push(i + 1);
+            var suivre = suivreFichier || nouvelles.indexOf(v) >= 0;
+            retraits.push(suivre && retraitC[v] !== undefined ? retraitC[v] : page.indentation);
+        });
+
+        if (L.pageEcran && ids.length) {
+            ids.push(L.pageEcran.id);
+            positions.push(ordre.length + 1);
+            retraits.push(0);
+        }
+        return ids.length ? [['BulkUpdateRecord', '_grist_Pages', ids, { pagePos: positions, indentation: retraits }]] : [];
+    }
+
+    function colonnesRessource(C, r) {
+        if (!C.syntheseParNom[r.tableId]) return r.colIds;
+        var cols = [r.colIds];
+        function parcourir(n) {
+            if (!Array.isArray(n) || n[0] === 'Const') return;
+            if (n[0] === 'Attr' && n[1] && n[1][0] === 'Name' && /^(rec|newRec)$/.test(n[1][1])) cols.push(n[2]);
+            n.forEach(parcourir);
+        }
+        C.reglesBrutes.forEach(function (regle) {
+            if (regle.resource !== r.id || !regle.aclFormulaParsed) return;
+            var formule;
+            try { formule = JSON.parse(regle.aclFormulaParsed); } catch (e) { return; }
+            parcourir(formule);
+        });
+        return cols.join(',');
+    }
+
+    function colonnesDeRegle(cols) {
+        return texte(cols).split(',').map(function (k) { return k.trim(); })
+            .filter(function (k) { return k && k !== '*' && k !== 'id'; });
+    }
+
+    function actionsAcl(L, C) {
+
+        if (regleOrpheline(C)) throw new Error('Une règle du fichier est sans ressource.');
+        function tableLocale(nom, cols) {
+            if (cibleInconnue(L, C, nom)) throw new Error('Table ou synthèse non identifiable : ' + nom);
+            var cle = C.syntheseParNom[nom];
+            if (!cle) return nom;
+            var locale = L.syntheses[cle];
+            if (!locale || !locale.sections.length || colonnesDeRegle(cols).some(function (k) { return !idColonne(L, cle, k); })) {
+                throw new Error('Synthèse ou colonne introuvable : ' + cle + ' · ' + cols);
+            }
+            return locale.tableId;
+        }
+        var actions = [];
+        var idsRegles = L.reglesBrutes.map(function (r) { return r.id; });
+        var idsRes = L.ressourcesBrutes.map(function (r) { return r.id; });
+        if (idsRegles.length) actions.push(['BulkRemoveRecord', '_grist_ACLRules', idsRegles]);
+        if (idsRes.length) actions.push(['BulkRemoveRecord', '_grist_ACLResources', idsRes]);
+        var depart = Math.max.apply(null, [0].concat(idsRes, C.ressourcesBrutes.map(function (r) { return r.id; }))) + 1;
+        var nouvelId = {}, resIds = [], tableIds = [], colIds = [];
+        C.ressourcesBrutes.forEach(function (r, i) {
+            nouvelId[r.id] = depart + i;
+            resIds.push(depart + i);
+            tableIds.push(tableLocale(texte(r.tableId), colonnesRessource(C, r)));
+            colIds.push(texte(r.colIds));
+        });
+        if (resIds.length) actions.push(['BulkAddRecord', '_grist_ACLResources', resIds, { tableId: tableIds, colIds: colIds }]);
+        var regles = C.reglesBrutes;
+        if (regles.length) {
+            var colonnes = { resource: regles.map(function (r) { return nouvelId[r.resource]; }) };
+            ACL_CHAMPS.forEach(function (k) {
+                colonnes[k] = regles.map(function (r) {
+                    if (k === 'userAttributes') return traduireAttribut(texte(r[k]), tableLocale);
+                    return (k === 'permissions' || k === 'rulePos') ? (r[k] || 0) : texte(r[k]);
+                });
+            });
+            actions.push(['BulkAddRecord', '_grist_ACLRules', regles.map(function () { return null; }), colonnes]);
+        }
+        return actions;
+    }
+
+    var CLE_FIN = REPERE + ':fin';
+    function memoriserFin(n, regles, ecran) {
+        return grist.docApi.getDocName().then(function (nom) {
+            try { localStorage.setItem(CLE_FIN, JSON.stringify({ doc: nom, n: n, regles: regles, ecran: ecran, quand: Date.now() })); } catch (e) {  }
+        });
+    }
+    function oublierFin() { try { localStorage.removeItem(CLE_FIN); } catch (e) {  } }
+    function annoncerFin() {
+        var fin;
+        try { fin = JSON.parse(localStorage.getItem(CLE_FIN) || 'null'); } catch (e) { fin = null; }
+        if (!fin) return;
+        grist.docApi.getDocName().then(function (nom) {
+            if (fin.doc !== nom) return;
+            oublierFin();
+            if (Date.now() - fin.quand > 15 * 60 * 1000) return;
+            var cause = fin.regles && fin.ecran ? 'ses règles d\'accès ont changé et cet écran est passé à sa nouvelle version'
+                : fin.ecran ? 'cet écran est passé à sa nouvelle version' : 'ses règles d\'accès ont changé';
+            alertePage('success', pluriel(fin.n, 'changement appliqué', 'changements appliqués') + '.',
+                'Le document s\'est rechargé parce que ' + cause + '. Glissez de nouveau le fichier pour vérifier qu\'il ne reste aucun écart.');
+        });
+    }
+
+    var dernierFocus = null;
+    function ouvrirModale() {
+        if (enCours) return;
+        var choix = changements.filter(function (c) { return c.coche && !c.bloque; });
+        var retraits = choix.filter(function (c) { return c.nature === 'retrait'; }).length;
+        var acl = choix.some(function (c) { return c.op.type === 'acl'; });
+        var t = pluriel(choix.length, 'changement de structure va être appliqué', 'changements de structure vont être appliqués') + ' à ce document';
+        if (retraits) t += ', dont ' + pluriel(retraits, 'retrait', 'retraits');
+        if (acl) t += ', et ses règles d\'accès seront remplacées';
+        var refs = choix.filter(function (c) { return c.op.type === 'referentiel'; }).map(function (c) { return c.op.table; });
+        if (refs.length) t += '. Les lignes de référence suivantes seront ajoutées : ' + refs.join(', ');
+        var fiche = ficheAFaire();
+        if (!choix.length) t = 'Une fiche locale va être créée pour ' + fiche + ' dans ce document';
+        else if (fiche) t += '. Une fiche locale sera créée pour ' + fiche;
+        document.getElementById('modal-texte').textContent = t + '.';
+        dernierFocus = document.activeElement;
+        var m = document.getElementById('modal-confirmer');
+        m.showModal();
+        m.classList.add('fr-modal--opened');
+        m.setAttribute('aria-hidden', 'false');
+        document.getElementById('btn-confirmer').focus();
+    }
+    function fermerModale() {
+        var m = document.getElementById('modal-confirmer');
+        m.classList.remove('fr-modal--opened');
+        m.close();
+        m.setAttribute('aria-hidden', 'true');
+        if (dernierFocus && dernierFocus.focus) dernierFocus.focus();
+    }
+
+    var depot = document.getElementById('depot');
+    var entree = document.getElementById('fichier');
+    depot.addEventListener('click', function () { entree.click(); });
+    depot.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); entree.click(); } });
+    depot.addEventListener('dragover', function (e) { e.preventDefault(); depot.classList.add('survol'); });
+    depot.addEventListener('dragleave', function () { depot.classList.remove('survol'); });
+    depot.addEventListener('drop', function (e) {
+        e.preventDefault();
+        depot.classList.remove('survol');
+        chargerFichier(e.dataTransfer.files && e.dataTransfer.files[0]);
+    });
+    entree.addEventListener('change', function () { chargerFichier(entree.files && entree.files[0]); entree.value = ''; });
+    document.getElementById('btn-tout').addEventListener('click', function () {
+        changements.forEach(function (c, i) {
+            if (!c.bloque && !c.individuel) {
+                c.coche = true;
+                document.getElementById('chg-' + i).checked = true;
+            }
+        });
+        compter();
+    });
+    document.getElementById('btn-rien').addEventListener('click', function () {
+        changements.forEach(function (c) { c.coche = false; });
+        document.querySelectorAll('.changement input[type=checkbox]').forEach(function (x) { x.checked = false; });
+        compter();
+    });
+    document.getElementById('btn-appliquer').addEventListener('click', ouvrirModale);
+    document.getElementById('btn-confirmer').addEventListener('click', function () {
+        if (document.getElementById('modal-confirmer').open) appliquer();
+    });
+    document.querySelectorAll('[data-fermer]').forEach(function (b) { b.addEventListener('click', fermerModale); });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && document.getElementById('modal-confirmer').open) fermerModale();
+    });
+
+    if (typeof grist === 'undefined') {
+        alertePage('error', 'Cet écran ne parvient pas à joindre Grist.',
+            'Son module grist-plugin-api.js vient de docs.getgrist.com, que le réseau semble bloquer. Rechargez la page ; si rien ne change, signalez-le.');
+        document.getElementById('bloc-depot').hidden = true;
+    } else {
+        grist.ready({ requiredAccess: 'full' });
+
+        verifierAcces().then(function () {
+            document.getElementById('bloc-depot').hidden = false;
+            annoncerFin();
+        }).catch(function (err) {
+
+            if (/access not granted/i.test(String((err && err.message) || err || ''))) {
+                alertePage('warning', 'Accès complet non accordé à cet écran.',
+                    'Dans le panneau de droite de cette vue (onglet Widget), réglez le niveau d\'accès sur « Accès complet au document », ou acceptez la demande d\'accès si Grist l\'affiche. Rechargez la page si l\'écran ne se met pas à jour.');
+                document.getElementById('bloc-depot').hidden = true;
+                return;
+            }
+            alertePage('error', 'Cet écran est réservé aux propriétaires du document.', 'Il ne peut rien modifier sous votre compte.');
+            document.getElementById('bloc-depot').hidden = true;
+        });
+    }
+    </script>
+</body>
+</html>
