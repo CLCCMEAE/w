@@ -699,7 +699,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.3.0';
+var VERSION_WIDGET = '1.3.1';
 var ID_TRAITEMENT = 'TRAITEMENT_WUITACHATS', TITRE_TRAITEMENT = '🔑 TRAITEMENT WUITACHATS ⚡', NOM_PAGE_TRAITEMENT = '📥 🛒 Traiter les achats';
 var SCENES_GESTION_SEULES = ['traiter', 'demandes', 'stats', 'bilan', 'acommander', 'commandes'];
 var SCENES_TRAITEMENT = ['traiter', 'demandes', 'stats', 'bilan', 'acommander', 'commandes', 'catalogue'];
@@ -878,7 +878,7 @@ function colonnesTables(ids) {
 }
 var etat = {
     niveauAcces: null, meta: null, biblio: null, biblioCentrale: true,
-    cfg: null, cleLigne: null, temoinParam: false, temoinsTentes: false, peutParametrer: false, optionsWidget: {}, modaleOuverte: false,
+    cfg: null, cleLigne: null, temoinParam: false, temoinsTentes: false, peutParametrer: false, prixRefusStructure: false, optionsWidget: {}, modaleOuverte: false,
     t: {}, personnes: [], articles: [], lignes: [], commandes: [], acces: [],
     moi: null, identiteTentee: false, vue: 'chargement',
     onglet: 'cours', admin: 'traiter', ongletPersonnes: 'toutes', recherchePersonnes: '', tris: {}, filtreTraiter: 'tout', filtreDemandes: 'cours', rechercheDemandes: '',
@@ -1081,9 +1081,18 @@ function aidePrix(paye) {
     return (paye ? 'Le prix réellement payé, vide par défaut. ' : '') + (etat.devise ? 'En ' + etat.devise + ', toutes taxes comprises, par exemple ' + exemplePrix() + '.' : 'Toutes taxes comprises, par exemple ' + exemplePrix() + '. Devise du pays à choisir dans la page Admin.') +
         (paye ? ' Laissé vide, le bilan estime la ligne au prix du catalogue à la commande.' : ' Laissez vide si vous ne le connaissez pas.');
 }
+function texteColonnesPrixAbsentes() {
+    if (!etat.peutParametrer) {
+        return 'Les prix ne sont pas encore disponibles : un propriétaire doit ouvrir la page de paramétrage des achats.';
+    }
+    if (etat.prixRefusStructure) {
+        return 'La structure du document est fermée : ouvrez-la depuis votre fiche dans la page Admin (« Ouvrir la structure »), puis rechargez cette page pour ajouter les colonnes des prix.';
+    }
+    return 'Les colonnes des prix ne sont pas encore dans le document : elles sont ajoutées au chargement du widget par une personne qui a le droit de paramétrer WuitAchats (structure du document ouverte si elle est verrouillée). En attendant, WuitAchats fonctionne sans prix.';
+}
 function rappelPrix(main, k) {
     if (!(k ? prixEnPlace(k) : prixTousEnPlace())) {
-        main.appendChild(alerte('info', null, 'Les colonnes des prix ne sont pas encore dans le document : elles sont ajoutées au chargement du widget par une personne qui a le droit de paramétrer WuitAchats (structure du document ouverte si elle est verrouillée). En attendant, WuitAchats fonctionne sans prix.', { role: 'status', classe: 'wb-hors-section' }));
+        main.appendChild(alerte('info', null, texteColonnesPrixAbsentes(), { role: 'status', classe: 'wb-hors-section' }));
         return false;
     }
     if (!etat.devise) {
@@ -1506,6 +1515,7 @@ async function completerColonnes(tid, colonnes) {
     }
 }
 async function ajouterColonnesPrix() {
+    etat.prixRefusStructure = false;
     var cols = colonnesTables(etat.t);
     var ajout = false;
     var cles = Object.keys(COLONNES_PRIX);
@@ -1548,6 +1558,7 @@ async function ajouterColonnesPrix() {
             catch (e) {
                 logSecurite('INFO', 'Colonne ' + defs[j].id + ' non ajoutée à ' + tid, e);
                 if (e && (e.refusStructure || estRefusDroits(e))) {
+                    etat.prixRefusStructure = true;
                     logSecurite('INFO', 'Ajout des colonnes des prix arrêté : structure refusée');
                     return ajout;
                 }
