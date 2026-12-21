@@ -195,7 +195,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.9';
+var VERSION_WIDGET = '1.2.10';
 var HOMOLOGUE = false;
 var TAILLE_MAX_SVG = 200000;
 var _loaderTimeout = null;
@@ -880,7 +880,7 @@ var CLE_CONFIG = 'CONFIG';
 var DELAI_API_MS = 30000;
 var ONGLETS_AIDE = [{ cle: 'resume', libelle: 'À quoi ça sert' }, { cle: 'questions', libelle: 'Questions' }];
 var CODES_PROPRES = ['mykc8qs8', 'svbr5m2r', 'gs4dm7tq', 'wuitaccueil', 'wuitadmin', 'wuitgestion'];
-var TEXTE_ACCUEIL_DEFAUT = 'Ce document rassemble les demandes du quotidien. Choisissez ci-dessous ce que vous voulez faire.';
+var TEXTE_ACCUEIL_DEFAUT = 'Ce document rassemble les demandes du quotidien. Chaque carte ci-dessous dit comment faire et quelle page ouvrir, dans la liste des pages à gauche.';
 var SERVICES = [
     { cle: 'achats', traitement: { id: 'TRAITEMENT_WUITACHATS', titre: '🔑 TRAITEMENT WUITACHATS ⚡', nom: '📥 🛒 Traiter les achats' }, widgets: ['WuitAchats'], codes: ['m92a9ad4'], motif: /achat/i, sorte: 'page', icone: 'shopping-cart-2-line', nomDefaut: '🛒 Demander un achat', titre: 'Demander un achat', court: 'Achats' },
     { cle: 'billets', traitement: { id: 'TRAITEMENT_WUITBILLETS', titre: '🔑 TRAITEMENT WUITBILLETS ⚡', nom: '📥 ✈️ Traiter les billets' }, widgets: ['WuitBillets'], codes: ['re0dlvuw'], motif: /billet/i, sorte: 'page', icone: 'suitcase-2-line', nomDefaut: '✈️ Demander un billet', titre: 'Demander un billet', court: 'Billets' },
@@ -1054,6 +1054,42 @@ function planAgents(r) {
     var cle = c && Array.isArray(c.plans) && c.plans.length ? String(c.plans[0]).replace(/^CONFIG:/, '') : Object.keys(r.plans)[0];
     return cle && r.plans[cle] ? r.plans[cle] : null;
 }
+var CLE_DEVISE = 'DEVISE_POSTE';
+var DEVISES_RECENTES = ['SLE', 'XCG', 'ZWG'];
+function deviseValide(v) {
+    var d = typeof v === 'string' ? v.trim() : '';
+    if (!/^[A-Z]{3}$/.test(d)) {
+        return '';
+    }
+    try {
+        if (DEVISES_RECENTES.indexOf(d) === -1 && typeof Intl.supportedValuesOf === 'function' && Intl.supportedValuesOf('currency').indexOf(d) === -1) {
+            logSecurite('INFO', 'Devise ' + d + ' non reconnue par le navigateur : montants sans devise');
+            return '';
+        }
+        new Intl.NumberFormat('fr-FR', { style: 'currency', currency: d });
+    }
+    catch (e) {
+        logSecurite('INFO', 'Devise non reconnue : montants sans devise', e);
+        return '';
+    }
+    return d;
+}
+function devisePoste() {
+    var l = etat.lignes.filter(function (r) { return r.WIDGET === WIDGET_CONFIG && r.CLE === CLE_DEVISE; })[0];
+    return l ? deviseValide(l.VALEUR) : '';
+}
+function texteMontantPoste(n) {
+    var d = devisePoste();
+    if (d) {
+        try {
+            return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: d, minimumFractionDigits: 0 }).format(n);
+        }
+        catch (e) {
+            logSecurite('INFO', 'Devise non reconnue : montant sans devise', e);
+        }
+    }
+    return new Intl.NumberFormat('fr-FR').format(n);
+}
 function texteHeures(h) {
     if (h % 24 === 0 && h >= 48) {
         return pluriel(h / 24, 'jour');
@@ -1111,7 +1147,7 @@ function carteTextes(r) {
         var a1 = 'Choisissez les articles dans le catalogue' + (hc ? ', ou décrivez ce qui n\'y est pas' : '') + (stock && c.stockVisible !== false ? ' ; le stock disponible s\'affiche' : '')
             + (stock && c.stockBloquant === true ? ', dans la limite du stock' : '') + '.';
         var a2 = 'Dites pour qui et pour quand' + (c.delai ? ', au moins ' + pluriel(c.delai, 'jour') + ' avant l\'échéance' : '') + '.';
-        var a3 = 'Envoyez : le service traite la commande, vous la suivez sur la page.' + (hc && c.validationChef !== false ? ' Un article hors catalogue est d\'abord validé dans votre service.' : '');
+        var a3 = 'Envoyez : le service traite la commande. Vous la suivez sur la page ; elle passe dans « Prêtes » quand elle est à récupérer.' + (hc && c.validationChef !== false ? ' Un article hors catalogue est d\'abord validé dans votre service.' : '');
         return { phrase: 'Fournitures et petit matériel, pour vous ou pour un collègue.', etapes: [a1, a2, a3] };
     }
     if (cle === 'billets') {
@@ -1127,7 +1163,7 @@ function carteTextes(r) {
             casV.push('destination hors du pays');
         }
         if (rg.montant) {
-            casV.push('frais au-dessus de ' + (rg.seuil || 800) + ' €');
+            casV.push('frais au-dessus de ' + texteMontantPoste(rg.seuil || 800));
         }
         var b3;
         if (rg.toujours) {
@@ -1149,7 +1185,7 @@ function carteTextes(r) {
     if (cle === 'trajets') {
         var t1 = 'Indiquez le départ, la destination et l\'heure' + (c.etapes !== false ? ', avec des arrêts en route si besoin' : '')
             + (c.delai ? ', au moins ' + texteHeures(c.delai) + ' à l\'avance' : '') + (c.desQuePossible !== false ? ', ou « dès que possible »' : '') + '.';
-        var t3 = 'Le service confirme le chauffeur et le véhicule.' + (c.suivi !== false ? ' Le jour venu, vous suivez la course sur la page.' : '') + (c.avis !== false ? ' Ensuite, vous donnez votre avis.' : '');
+        var t3 = (c.sansChauffeur !== false ? 'Le service confirme le véhicule et, si vous en avez demandé un, le chauffeur.' : 'Le service confirme le chauffeur et le véhicule.') + ' Vos trajets s\'affichent aussi dans « Planning ».' + (c.suivi !== false ? ' Le jour venu, vous suivez la course sur la page.' : '') + (c.avis !== false ? ' Ensuite, vous donnez votre avis.' : '');
         return { phrase: 'Un véhicule avec chauffeur' + (c.sansChauffeur !== false ? ' ou sans chauffeur' : '') + ', pour vous ou pour un collègue.',
             etapes: [t1, 'Dites qui voyage et combien de personnes' + (c.motifObligatoire === true ? ', et le motif du trajet' : '') + '.', t3] };
     }
@@ -1273,20 +1309,35 @@ function texteDate(sec, heure, jourSeul) {
         return '';
     }
     var d = new Date(sec * 1000);
-    var o = { weekday: 'long', day: 'numeric', month: 'long' };
+    var o = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' };
     if (jourSeul) {
         o.timeZone = 'UTC';
     }
-    var t = d.toLocaleDateString('fr-FR', o);
+    var t = d.toLocaleDateString('fr-FR', o).replace(/(^|\s)1 /, '$11er ');
     return heure ? t + ', ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }).replace(':', ' h ') : t;
 }
-function joursDepuis(sec) { return typeof sec === 'number' ? Math.max(0, Math.floor((Date.now() / 1000 - sec) / 86400)) : 0; }
+function joursDepuis(sec) {
+    if (typeof sec !== 'number' || !isFinite(sec)) {
+        return 0;
+    }
+    var a = new Date(sec * 1000);
+    var b = new Date();
+    return Math.round((new Date(b.getFullYear(), b.getMonth(), b.getDate()) - new Date(a.getFullYear(), a.getMonth(), a.getDate())) / 86400000);
+}
+function texteJourCivil(jma) {
+    var p = String(jma).split('/').map(Number);
+    var d = new Date(Date.UTC(p[2], p[1] - 1, p[0]));
+    if (p.length !== 3 || !isFinite(d.getTime()) || d.getUTCDate() !== p[0] || d.getUTCMonth() !== p[1] - 1) {
+        return String(jma);
+    }
+    return d.toLocaleDateString('fr-FR', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).replace(/(^|\s)1 /, '$11er ');
+}
 function traceAnnulation(l) {
     var lignes = String(l.HISTORIQUE || '').split('\n').filter(Boolean);
     for (var i = lignes.length - 1; i >= 0; i--) {
         var m = /^(\d{2}\/\d{2}\/\d{4}) (\d{2}:\d{2}) (.*) : (.*)$/.exec(lignes[i]);
         if (m && m[4] === l.STATUT) {
-            return (m[3] ? 'par ' + m[3] + ' ' : '') + 'le ' + m[1].slice(0, 5) + ' à ' + m[2].replace(':', ' h ');
+            return (m[3] ? 'par ' + m[3] + ' ' : '') + 'le ' + texteJourCivil(m[1]) + ' à ' + m[2].replace(':', ' h ');
         }
     }
     return '';
@@ -1294,10 +1345,10 @@ function traceAnnulation(l) {
 var NOM_WIDGET = 'WuitAccueil';
 var CLE_AIDE = 'wuitaccueil:aide';
 var AIDE = {
-    resume: 'WuitAccueil est la page d\'accueil des agents : un mot d\'accueil, la personne à contacter et une carte par service publié, avec ses étapes.',
+    resume: 'WuitAccueil est la page d\'accueil des agents : un mot d\'accueil, la personne à contacter et une carte par service ouvert aux agents, avec ses étapes.',
     fonctions: ['Voir les services proposés par le poste et comment s\'en servir.', 'Trouver la page de chaque service dans la liste des pages, à gauche.'],
-    avant: ['Le contenu de cette page se règle dans la page d\'accueil des admins (WuitAdmin) : mot d\'accueil, services publiés.', 'Les étapes de chaque carte suivent les réglages du service.'],
-    questions: [{ q: 'Un service n\'apparaît pas.', r: 'Il n\'est pas encore publié par les admins du document.' }]
+    avant: ['Le contenu de cette page se règle dans la page Admin du document : mot d\'accueil, services ouverts aux agents.', 'Les étapes de chaque carte suivent les réglages du service.'],
+    questions: [{ q: 'Un service n\'apparaît pas.', r: 'Les admins du document ne l\'ont pas encore ouvert aux agents.' }]
 };
 function afficherVue(vue, garderFocus) {
     etat.vue = vue;
@@ -1312,7 +1363,7 @@ function afficherVue(vue, garderFocus) {
         rendreMessage(zone, 'Aucun service à afficher', 'La bibliothèque des widgets est absente de ce document : installez d\'abord un widget de la série.');
     }
     else if (vue === 'acces') {
-        rendreMessage(zone, 'Accès au document nécessaire', 'Ce widget a besoin d\'un accès complet au document. Dans le panneau de droite du widget, choisissez « Accès complet ».', true);
+        rendreMessage(zone, 'Accès au document nécessaire', 'Ce widget a besoin d\'un accès complet au document. Dans le panneau de droite du widget, rubrique « Niveau d\'accès », choisissez « Accès complet au document ».', true);
     }
     else if (vue === 'echec') {
         rendreMessage(zone, 'La page n\'a pas pu être chargée', 'Vérifiez votre connexion, puis réessayez.', true);
@@ -1377,7 +1428,7 @@ function majBandeauRole() {
 var MES = {
     achats: { table: 'DEMANDES_WUITACHATS', titre: 'Mes demandes', moi: function (l, m) { return l.EMAIL_DEMANDEUR === m.email || l.EMAIL_BENEFICIAIRE === m.email || l.CREE_PAR === m.email; },
         enCours: function (l) { return ['À valider par le service', 'À valider par le chef de service', 'En attente de traitement', 'En cours de traitement SGA'].indexOf(l.STATUT) !== -1; },
-        libelle: function (l) { return l.DESCRIPTION || 'Demande'; }, detail: function (l) { return [l.NUMERO, typeof l.CREE_LE === 'number' ? 'demandée ' + (joursDepuis(l.CREE_LE) ? 'il y a ' + pluriel(joursDepuis(l.CREE_LE), 'jour') : 'aujourd\'hui') : ''].filter(Boolean).join(' · '); } },
+        libelle: function (l) { return l.DESCRIPTION || 'Demande'; }, detail: function (l) { return [l.NUMERO, typeof l.CREE_LE === 'number' ? 'demandée ' + (joursDepuis(l.CREE_LE) === 0 ? 'aujourd\'hui, ' : 'le ') + texteDate(l.CREE_LE) : ''].filter(Boolean).join(' · '); } },
     billets: { table: 'DEMANDES_DE_DEPLACEMENT_WUITBILLETS', titre: 'Mes demandes', moi: function (l, m) { return l.EMAIL_DEMANDEUR === m.email || l.EMAIL_VOYAGEUR === m.email || l.CREE_PAR === m.email; },
         enCours: function (l) { return ['Billets émis', 'Refusée', 'Annulée'].indexOf(l.STATUT) === -1; }, action: function (l) { return l.STATUT === 'À compléter'; },
         libelle: function (l) { return [l.DEPART_ALLER, l.ARRIVEE_ALLER].filter(Boolean).join(' - ') || 'Déplacement'; }, detail: function (l) { return [l.NUMERO, l.TYPE, typeof l.DATE_ALLER === 'number' ? texteDate(l.DATE_ALLER, false, true) : ''].filter(Boolean).join(' · '); } },
