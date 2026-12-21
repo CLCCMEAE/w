@@ -2,7 +2,7 @@
 <html lang="fr" data-fr-scheme="light" data-fr-theme="light">
 <!--
   Widget : WuitAdmin
-  Version : 1.4.24 - 20/12/2026
+  Version : 1.4.25 - 21/12/2026
   Description : page Admin du document : mise en route et ouverture des services aux agents.
 -->
 <head>
@@ -291,6 +291,7 @@
     .a-pers-barre .fr-input-group, .a-pers-barre .fr-select-group { margin: 0; }
     .a-pers__nom { display: block; font-weight: 700; color: var(--text-title-grey); overflow-wrap: break-word; }
     .a-pers__role { min-width: 9rem; font-size: .875rem; }
+    select[id^="aR_"].a-pers__role { min-width: 11.5rem; }
     .a-pers__roles { min-width: 8.5rem; font-size: .875rem; }
     .a-pers__roles .fr-checkbox-group { margin: 0 0 .25rem; }
     .a-pers__case { margin-top: .375rem; }
@@ -399,7 +400,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.4.24';
+var VERSION_WIDGET = '1.4.25';
 var HOMOLOGUE = false;
 /* Couleurs des choix définies dans Grist (fond, texte, gras, italique, souligné, barré) */
 var TAILLE_MAX_SVG = 200000;
@@ -1543,9 +1544,9 @@ var ETATS = {
 };
 var NIVEAUX = { fini: { libelle: 'À finir', badge: 'warning' }, verifier: { libelle: 'À vérifier', badge: 'info' }, faits: { libelle: 'Prêt', badge: 'success' } };
 var LIBELLES_ROLES = {
-    achats: { 'Agent': 'Agent demandeur', 'Valideur': 'Valideur', 'Gestionnaire achats': 'Gestionnaire', 'Gestionnaire hors catalogue': 'Gestionnaire hors catalogue' },
-    billets: { 'Agent': 'Agent demandeur', 'Secrétariat': 'Agent demandeur', 'Valideur': 'Valideur', 'Gestionnaire billets': 'Gestionnaire' },
-    salles: { 'Agent': 'Agent demandeur', 'Valideur': 'Valideur' },
+    achats: { 'Agent': 'Agent demandeur', 'Valideur': 'Valideur', 'Suivi du service': 'Suivi du service', 'Gestionnaire achats': 'Gestionnaire', 'Gestionnaire hors catalogue': 'Gestionnaire hors catalogue' },
+    billets: { 'Agent': 'Agent demandeur', 'Secrétariat': 'Agent demandeur', 'Valideur': 'Valideur', 'Suivi du service': 'Suivi du service', 'Gestionnaire billets': 'Gestionnaire' },
+    salles: { 'Agent': 'Agent demandeur', 'Suivi du service': 'Suivi du service', 'Valideur': 'Gestionnaire' },
     trajets: { 'Agent': 'Agent demandeur', 'Suivi du service': 'Suivi du service', 'Gestionnaire trajets': 'Gestionnaire' }
 };
 var ANCIENS_LIBELLES_ROLES = {
@@ -2845,9 +2846,9 @@ var DEF_TABLES_OUTILS = {
         acces: { id: 'DEMANDES_ACCES_WUITVEHICULES', signature: ['EMAIL', 'SERVICE', 'STATUT', 'MOTIF'], prefixe: /^DEMANDES_D?_?ACCES_WUITVEHICULES/ } }
 };
 var COCHES_DROITS = {
-    achats: ['Un agent ne voit que ses commandes et celles de son service.', 'Un agent ne peut pas valider sa propre commande.', 'Celui qui valide les demandes de son service valide les achats hors catalogue de ce service, et rien d\'autre.', 'Personne d\'autre que vous ne voit la page de paramétrage ni les demandes d\'accès.'],
-    billets: ['Un agent ne voit que ses demandes, ses cartes et ses ayants droit.', 'Un agent ne voit pas la date de naissance des autres.', 'Un valideur voit les demandes de son service, et seulement celles-là.', 'Personne d\'autre que vous ne voit la page de paramétrage ni les demandes d\'accès.'],
-    salles: ['Il ne voit pas la page Admin.', 'Il réserve, modifie et annule ses propres réservations.', 'Il ne modifie pas les réservations des autres.'],
+    achats: ['Un agent ne voit que ses commandes et celles de son service.', 'Un agent ne peut pas valider sa propre commande.', 'Celui qui valide les demandes de son service valide les achats hors catalogue de ce service, et rien d\'autre.', 'La personne en « Suivi du service » voit les demandes de son service sans pouvoir les modifier.', 'Personne d\'autre que vous ne voit la page de paramétrage ni les demandes d\'accès.'],
+    billets: ['Un agent ne voit que ses demandes, ses cartes et ses ayants droit.', 'Un agent ne voit pas la date de naissance des autres.', 'Un valideur voit les demandes de son service, et seulement celles-là.', 'La personne en « Suivi du service » voit les demandes de son service sans pouvoir les modifier, ni lire les dates de naissance.', 'Personne d\'autre que vous ne voit la page de paramétrage ni les demandes d\'accès.'],
+    salles: ['Il ne voit pas la page Admin.', 'Il réserve, modifie et annule ses propres réservations.', 'Il ne modifie pas les réservations des autres.', 'La personne en « Suivi du service » ne voit pas la page de traitement et ne modifie que ses propres réservations.'],
     trajets: ['Un agent ne voit que ses trajets et ceux de son service.', 'Un chauffeur voit ses courses, les trajets à reprendre et les absences de ses collègues, sans leur détail.', 'Un agent ne voit pas la case « blindé » ni les échéances des véhicules.', 'Personne d\'autre que vous ne voit la page de paramétrage ni les demandes d\'accès.']
 };
 function tableOutil(k, cle) {
@@ -2960,6 +2961,7 @@ function reglesDroits() {
         var demandeurA = 'rec.EMAIL_DEMANDEUR == user.Email or rec.EMAIL_BENEFICIAIRE == user.Email or rec.CREE_PAR == user.Email';
         var chefA = 'user.Personne.ROLE_ACHATS and "Valideur" in user.Personne.ROLE_ACHATS and ' + actif + ' and rec.SERVICE_BENEFICIAIRE and rec.SERVICE_BENEFICIAIRE == user.Personne.SERVICE';
         var duServiceA = 'rec.SERVICE_BENEFICIAIRE and rec.SERVICE_BENEFICIAIRE == user.Personne.SERVICE and ' + actif;
+        var suiviA = 'user.Personne.ROLE_ACHATS and "Suivi du service" in user.Personne.ROLE_ACHATS and ' + actif + ' and rec.SERVICE_BENEFICIAIRE and rec.SERVICE_BENEFICIAIRE == user.Personne.SERVICE';
         var ouverteA = 'rec.STATUT in ["' + stA.chef + '", "' + stA.attente + '"]';
         var gestionA = { condition: 'user.Personne.ROLE_ACHATS and ("Gestionnaire achats" in user.Personne.ROLE_ACHATS or "Gestionnaire hors catalogue" in user.Personne.ROLE_ACHATS) and ' + actif, droits: { R: true, U: true, C: true, D: false }, note: 'gestionnaires' };
         var gestionColA = { condition: gestionA.condition, droits: { R: true, U: true }, note: 'gestionnaires' };
@@ -2968,11 +2970,12 @@ function reglesDroits() {
             { titre: 'Cacher la page de traitement', table: tableTraitementDe(a.def), texte: 'La page « ' + a.def.traitement.nom + ' » est cachée aux personnes qui ne lisent pas cette table : seuls les propriétaires et les gestionnaires des achats la voient.', modele: modeleAcl(titreTr('achats'), [{ colonnes: 'Toutes', regles: [proprio, { condition: gestionA.condition, droits: { R: true, U: false, C: false, D: false }, note: 'gestionnaires' }, { droits: tout(false) }] }], 'aAclAG') },
             { titre: 'Le catalogue', table: tableOutil('achats', 'articles'), texte: 'Tout le monde lit le catalogue pour commander. Seuls les propriétaires et les gestionnaires le modifient, et le stock avec lui.', modele: modeleAcl(nomT('achats', 'articles', 'du catalogue'), [
                 { colonnes: 'Toutes', regles: [proprio, gestionA, { droits: { R: true, U: false, C: false, D: false } }] }], 'aAclAR') },
-            { titre: 'Les demandes', table: tableOutil('achats', 'lignes'), texte: 'Comme dans l\'outil d\'origine : le demandeur et le bénéficiaire voient leurs demandes, la personne qui valide les demandes du service celles de son service, les collègues du même service les lisent. Tant qu\'une demande n\'est pas traitée, le demandeur peut la modifier ou l\'annuler, et la personne qui valide les demandes du service valider ou refuser un achat hors catalogue ; avec la validation par le service, un agent ne peut pas envoyer lui-même un achat hors catalogue au SGA. Cette règle suit le réglage « validation par le service » : si vous le changez, reposez la ligne STATUT. Seuls les propriétaires et les gestionnaires des achats traitent, servent et refusent ensuite. Une personne inactive ne voit plus rien.', modele: modeleAcl(nomT('achats', 'lignes', 'des demandes'), [
+            { titre: 'Les demandes', table: tableOutil('achats', 'lignes'), texte: 'Comme dans l\'outil d\'origine : le demandeur et le bénéficiaire voient leurs demandes, la personne qui valide les demandes du service celles de son service, les collègues du même service les lisent. Tant qu\'une demande n\'est pas traitée, le demandeur peut la modifier ou l\'annuler, et la personne qui valide les demandes du service valider ou refuser un achat hors catalogue ; avec la validation par le service, un agent ne peut pas envoyer lui-même un achat hors catalogue au SGA. Cette règle suit le réglage « validation par le service » : si vous le changez, reposez la ligne STATUT. Seuls les propriétaires et les gestionnaires des achats traitent, servent et refusent ensuite. La personne en « Suivi du service » lit les demandes de son service sans rien modifier ; sa ligne laisse la création non réglée : elle fait ses propres demandes comme tout le monde. Une personne inactive ne voit plus rien.', modele: modeleAcl(nomT('achats', 'lignes', 'des demandes'), [
                 { colonnes: 'QUANTITE_SERVIE, DEJA_DISPONIBLE, AGENT_RESPONSABLE', regles: [proprio, gestionColA, { droits: lu }] },
                 { colonnes: 'STATUT', regles: [proprio, gestionColA, { condition: (circuitHC ? '(newRec.STATUT in ["' + stA.chef + '", "' + stA.annulee + '"] or (newRec.STATUT == "' + stA.attente + '" and newRec.HORS_CATALOGUE != True))' : 'newRec.STATUT in ["' + stA.chef + '", "' + stA.attente + '", "' + stA.annulee + '"]') + ' and (' + demandeurA + ')', droits: { R: true, U: true }, note: 'créer une demande ou l\'annuler' },
                     { condition: 'newRec.STATUT in ["' + stA.attente + '", "' + stA.refusee + '"] and rec.HORS_CATALOGUE == True and (' + chefA + ')', droits: { R: true, U: true }, note: 'validation par le service' }, { droits: lu }] },
                 { colonnes: 'Toutes', regles: [proprio, gestionA, { condition: 'user.Personne.INACTIF == True', droits: tout(false) }, { condition: '(' + demandeurA + ' or ' + chefA + ') and ' + ouverteA, droits: { R: true, U: true, C: true, D: false } },
+                    { condition: suiviA, droits: { R: true, U: false, D: false }, note: 'suivi du service' },
                     { condition: demandeurA + ' or ' + chefA + ' or ' + duServiceA, droits: { R: true, U: false, C: true, D: false } }, { droits: { R: false, U: false, C: true, D: false } }] }], 'aAclAT') },
             { titre: 'Les commandes fournisseur', table: tableOutil('achats', 'commandes'), texte: 'Les personnes actives les lisent, pour savoir qu\'un article est en commande. Seuls les propriétaires et les gestionnaires les créent et les réceptionnent.', modele: modeleAcl(nomT('achats', 'commandes', 'des commandes fournisseur'), [
                 { colonnes: 'Toutes', regles: [proprio, gestionA, { condition: actif, droits: { R: true, U: false, C: false, D: false } }, { droits: tout(false) }] }], 'aAclAV') },
@@ -2987,15 +2990,16 @@ function reglesDroits() {
         var gestionLuB = { condition: condGestion, droits: { R: true, U: false, C: false, D: false }, note: 'gestionnaires' };
         var valideurB = 'user.Personne.ROLE and "Valideur" in user.Personne.ROLE and user.Personne.INACTIF != True and rec.SERVICE and rec.SERVICE == user.Personne.SERVICE';
         var demandeurB = 'rec.EMAIL_DEMANDEUR == user.Email or rec.EMAIL_VOYAGEUR == user.Email or rec.CREE_PAR == user.Email';
+        var suiviB = 'user.Personne.ROLE and "Suivi du service" in user.Personne.ROLE and user.Personne.INACTIF != True and rec.SERVICE and rec.SERVICE == user.Personne.SERVICE';
         res.outils.billets = [
             { titre: 'Cacher la page de traitement', table: tableTraitementDe(b.def), texte: 'La page « ' + b.def.traitement.nom + ' » est cachée aux personnes qui ne lisent pas cette table : seuls les propriétaires et les gestionnaires billets la voient.', modele: modeleAcl(titreTr('billets'), [{ colonnes: 'Toutes', regles: [proprio, gestionLuB, { droits: tout(false) }] }], 'aAclBG') },
-            { titre: 'Les demandes de déplacement', table: tableOutil('billets', 'demandes'), texte: 'Le demandeur et le voyageur voient et modifient leurs demandes ; le valideur voit et valide celles de son service ; personne d\'autre ne les voit. Seuls les propriétaires et les gestionnaires billets chiffrent et déposent les billets ; seuls les propriétaires suppriment. Le statut « Billets émis » ne peut être posé que par eux.', modele: modeleAcl(nomT('billets', 'demandes', 'des demandes'), [
+            { titre: 'Les demandes de déplacement', table: tableOutil('billets', 'demandes'), texte: 'Le demandeur et le voyageur voient et modifient leurs demandes ; le valideur voit et valide celles de son service ; la personne en « Suivi du service » lit celles de son service, sans rien modifier ; personne d\'autre ne les voit. Les lignes du valideur et du « Suivi du service » laissent la création non réglée (case vide) : chacun crée ses propres demandes par la ligne du demandeur. Seuls les propriétaires et les gestionnaires billets chiffrent et déposent les billets ; seuls les propriétaires suppriment. Le statut « Billets émis » ne peut être posé que par eux.', modele: modeleAcl(nomT('billets', 'demandes', 'des demandes'), [
                 { colonnes: 'PRESTATIONS, FRAIS_PREV, COUT, LIEN, BILLETS, OBSERVATION, GESTIONNAIRE', regles: [proprio, gestionColB, { droits: lu }] },
                 { colonnes: 'STATUT', regles: [proprio, gestionColB, { condition: 'newRec.STATUT == "' + stB.emis + '" or rec.STATUT in ["' + stB.emis + '", "' + stB.refusee + '", "' + stB.annulee + '"]', droits: lu }, { droits: { R: true, U: true } }] },
-                { colonnes: 'Toutes', regles: [proprio, gestionB, { condition: valideurB, droits: { R: true, U: true, C: false, D: false } }, { condition: demandeurB, droits: { R: true, U: true, C: true, D: false } }, { droits: tout(false) }] }], 'aAclBD') },
-            { titre: 'Les voyageurs', table: tableOutil('billets', 'voyageurs'), texte: 'Mêmes personnes que pour la demande, mais la date de naissance et les autres prénoms ne sont lus que par le demandeur, le voyageur et ceux qui traitent les demandes : pas par la personne qui valide. Le demandeur peut retirer un voyageur de sa demande.', modele: modeleAcl(nomT('billets', 'voyageurs', 'des voyageurs'), [{ colonnes: 'NAISSANCE, AUTRES_PRENOMS', regles: [proprio, gestionColB, { condition: 'rec.EMAIL_DEMANDEUR == user.Email or rec.EMAIL_VOYAGEUR == user.Email', droits: { R: true, U: true } }, { droits: rien }] }, { colonnes: 'Toutes', regles: [proprio, gestionB, { condition: valideurB, droits: { R: true, U: false, C: false, D: false } }, { condition: 'rec.EMAIL_DEMANDEUR == user.Email or rec.EMAIL_VOYAGEUR == user.Email', droits: tout(true) }, { droits: tout(false) }] }], 'aAclBV') },
-            { titre: 'Les cartes et les ayants droit', table: tableOutil('billets', 'cartes'), texte: 'Chacun ne voit que les siens ; ceux qui traitent les demandes les lisent sans pouvoir les modifier. Posez les mêmes règles sur les deux tables.', modele: creer('div', {}, [modeleAcl(nomT('billets', 'cartes', 'des cartes'), [{ colonnes: 'Toutes', regles: [proprio, gestionLuB, { condition: moi, droits: tout(true) }, { droits: tout(false) }] }], 'aAclBC'),
-                modeleAcl(nomT('billets', 'ayants', 'des ayants droit'), [{ colonnes: 'Toutes', regles: [proprio, gestionLuB, { condition: moi, droits: tout(true) }, { droits: tout(false) }] }], 'aAclBY')]) },
+                { colonnes: 'Toutes', regles: [proprio, gestionB, { condition: valideurB, droits: { R: true, U: true, D: false } }, { condition: demandeurB, droits: { R: true, U: true, C: true, D: false } }, { condition: suiviB, droits: { R: true, U: false, D: false }, note: 'suivi du service' }, { droits: tout(false) }] }], 'aAclBD') },
+            { titre: 'Les voyageurs', table: tableOutil('billets', 'voyageurs'), texte: 'Mêmes personnes que pour la demande, mais la date de naissance et les autres prénoms ne sont lus que par le demandeur, le voyageur et ceux qui traitent les demandes : pas par la personne qui valide, ni par celle en « Suivi du service », qui lit le reste pour son service. La ligne du demandeur et du voyageur vient juste après les propriétaires : quand une demande est modifiée, ses voyageurs sont supprimés puis recréés, et chacun, gestionnaire, valideur ou « Suivi du service » compris, garde la main sur ses propres voyageurs. Le demandeur peut retirer un voyageur de sa demande.', modele: modeleAcl(nomT('billets', 'voyageurs', 'des voyageurs'), [{ colonnes: 'NAISSANCE, AUTRES_PRENOMS', regles: [proprio, gestionColB, { condition: 'rec.EMAIL_DEMANDEUR == user.Email or rec.EMAIL_VOYAGEUR == user.Email', droits: { R: true, U: true } }, { droits: rien }] }, { colonnes: 'Toutes', regles: [proprio, { condition: 'rec.EMAIL_DEMANDEUR == user.Email or rec.EMAIL_VOYAGEUR == user.Email', droits: tout(true) }, gestionB, { condition: valideurB, droits: { R: true, U: false, D: false } }, { condition: suiviB, droits: { R: true, U: false, D: false }, note: 'suivi du service' }, { droits: tout(false) }] }], 'aAclBV') },
+            { titre: 'Les cartes et les ayants droit', table: tableOutil('billets', 'cartes'), texte: 'Chacun ne voit que les siens ; ceux qui traitent les demandes les lisent sans pouvoir les modifier. La ligne « moi » vient avant celle des gestionnaires : ils gèrent ainsi leurs propres cartes. Posez les mêmes règles sur les deux tables.', modele: creer('div', {}, [modeleAcl(nomT('billets', 'cartes', 'des cartes'), [{ colonnes: 'Toutes', regles: [proprio, { condition: moi, droits: tout(true) }, gestionLuB, { droits: tout(false) }] }], 'aAclBC'),
+                modeleAcl(nomT('billets', 'ayants', 'des ayants droit'), [{ colonnes: 'Toutes', regles: [proprio, { condition: moi, droits: tout(true) }, gestionLuB, { droits: tout(false) }] }], 'aAclBY')]) },
             acces(tableOutil('billets', 'acces'), 'aAclBQ')
         ].filter(Boolean);
     }
@@ -3013,12 +3017,13 @@ function reglesDroits() {
             var colonnesStatut = colStat + (infoColonne(c.table, 'MOTIF') ? ', MOTIF' : '');
             var trS = tableTraitementDe(s.def);
             res.outils.salles = [
-                trS || s.traitements.length ? { titre: 'Cacher la page de traitement', table: trS, texte: 'La page « ' + s.def.traitement.nom + ' » n\'est vue que par les propriétaires et les valideurs.', modele: modeleAcl(titreTr('salles'), [{ colonnes: 'Toutes', regles: [proprio].concat(tp ? [{ condition: valideurS, droits: { R: true, U: false, C: false, D: false }, note: 'valideurs' }] : []).concat([{ droits: tout(false) }]) }], 'aAclST') } : null,
+                trS || s.traitements.length ? { titre: 'Cacher la page de traitement', table: trS, texte: 'La page « ' + s.def.traitement.nom + ' » n\'est vue que par les propriétaires et les gestionnaires (rôle enregistré « Valideur »).', modele: modeleAcl(titreTr('salles'), [{ colonnes: 'Toutes', regles: [proprio].concat(tp ? [{ condition: valideurS, droits: { R: true, U: false, C: false, D: false }, note: 'gestionnaires' }] : []).concat([{ droits: tout(false) }]) }], 'aAclST') } : null,
                 { titre: 'Les salles', table: ts, texte: 'Tout le monde voit les salles ; seuls les propriétaires les modifient.', modele: modeleAcl(ts ? libelleTable(ts) : 'des salles', [{ colonnes: 'Toutes', regles: [proprio, { droits: { R: true, U: false, C: false, D: false } }] }], 'aAclSS') },
-                { titre: 'Les réservations', table: etat.meta.tables[c.table] ? c.table : null, texte: 'Chacun crée et modifie ses propres réservations, voit celles des autres sans pouvoir les modifier (sauf les valideurs, qui les traitent), et personne ne supprime (on annule). Le second bloc est une règle de colonnes : menu « ⋯ » du bloc de la table, « Ajouter une règle de colonne », puis choisissez les colonnes.', modele: modeleAcl(etat.meta.tables[c.table] ? libelleTable(c.table) : 'des réservations', [
-                    { colonnes: 'Toutes', regles: [proprio].concat(tp ? [{ condition: valideurS, droits: { R: true, U: true, C: true, D: false }, note: 'valideurs' }] : []).concat([{ condition: 'rec.CREE_PAR == user.Email', droits: { R: true, U: true, C: true, D: false } }, { droits: { R: true, U: false, C: true, D: false } }]) },
-                    { colonnes: colonnesStatut, regles: [{ condition: 'user.Access in [OWNER]', droits: { R: true, U: true } }].concat(tp ? [{ condition: valideurS, droits: { R: true, U: true }, note: 'valideurs' }] : []).concat([{ condition: 'newRec.' + colStat + ' in ["' + (sv.annulee || 'Annulée') + '", "' + (sv.attente || 'En attente') + '"]', droits: { R: true, U: true } }, { droits: { R: true, U: false } }]) }
+                { titre: 'Les réservations', table: etat.meta.tables[c.table] ? c.table : null, texte: 'Chacun crée et modifie ses propres réservations, voit celles des autres sans pouvoir les modifier (sauf les gestionnaires, qui les traitent), et personne ne supprime (on annule). Le second bloc est une règle de colonnes : menu « ⋯ » du bloc de la table, « Ajouter une règle de colonne », puis choisissez les colonnes.', modele: modeleAcl(etat.meta.tables[c.table] ? libelleTable(c.table) : 'des réservations', [
+                    { colonnes: 'Toutes', regles: [proprio].concat(tp ? [{ condition: valideurS, droits: { R: true, U: true, C: true, D: false }, note: 'gestionnaires' }] : []).concat([{ condition: 'rec.CREE_PAR == user.Email', droits: { R: true, U: true, C: true, D: false } }, { droits: { R: true, U: false, C: true, D: false } }]) },
+                    { colonnes: colonnesStatut, regles: [{ condition: 'user.Access in [OWNER]', droits: { R: true, U: true } }].concat(tp ? [{ condition: valideurS, droits: { R: true, U: true }, note: 'gestionnaires' }] : []).concat([{ condition: 'newRec.' + colStat + ' in ["' + (sv.annulee || 'Annulée') + '", "' + (sv.attente || 'En attente') + '"]', droits: { R: true, U: true } }, { droits: { R: true, U: false } }]) }
                 ], 'aAclSR') },
+                { titre: 'Suivi du service', texte: 'Rien à ajouter : avec les règles ci-dessus, tout le monde lit les réservations ; la personne en « Suivi du service » lit donc celles de son service, et le widget ne lui propose aucune action sur les réservations des autres. La vue « Mon service » de la page des agents les regroupe. La table des réservations n\'a pas de colonne de service : une règle ne peut pas limiter la lecture au service.' },
                 acces(tableAccesSalles(), 'aAclSQ')
             ].filter(Boolean);
         }
@@ -3815,10 +3820,10 @@ var AIDE = {
         'Ouvrir aux agents la page d\'un service quand il est prêt, ou la leur fermer.',
         '« Fermer aux agents » met un service en pause : la page des agents est cachée, les gestionnaires gardent leur page, rien n\'est supprimé. « Ouvrir aux agents » le rouvre.',
         'Un service que le poste n\'utilise pas : fermez-le aux agents, puis « Supprimer le service ». Ses pages sont supprimées, les demandes déjà faites sont gardées.',
-        'Gérer les personnes pour tous les outils : son service et ses rôles dans chaque outil (demander, valider ou traiter les demandes), l\'accès coupé ou rouvert. On peut traiter les billets et seulement demander ailleurs.',
+        'Gérer les personnes pour tous les outils : son service et ses rôles dans chaque outil (demander, suivre les demandes de son service, valider ou traiter les demandes), l\'accès coupé ou rouvert. On peut traiter les billets et seulement demander ailleurs.',
         'Tenir la liste des services du poste (« Gérer les services ») : un service utilisé par une personne ne peut pas être retiré.',
         'Accepter ou refuser les demandes d\'accès reçues par le formulaire commun, un seul pour tous les outils (et celles encore en attente dans les anciens formulaires propres à un outil), et ajouter soi-même une personne ou un admin.',
-        'Changer d\'un clic, outil par outil, le rôle de chaque personne inscrite (agent demandeur, valideur, gestionnaire...) et la case « Admin », sans ouvrir sa fiche.',
+        'Changer d\'un clic, outil par outil, le rôle de chaque personne inscrite (agent demandeur, suivi du service, valideur, gestionnaire...) et la case « Admin », sans ouvrir sa fiche.',
         'Renseigner le poste (étape « Le poste », facultative) : la devise du pays (prix des achats TTC, seuil des frais des billets), le pays du poste et l\'adresse du poste, communs à tous les outils.',
         'Suivre le guide de toutes les règles d\'accès du document, outil par outil (étape « Les droits »), et les vérifier avec « Voir en tant que ». Le widget ne pose aucune règle.'
     ],
@@ -3852,7 +3857,8 @@ var AIDE = {
         { q: 'Où indiquer la personne à contacter ?', r: 'À l\'étape « Les mots d\'accueil et le contact » : « Personne à contacter » et « Comment la joindre ». Ils s\'affichent sous « Une question ? » sur la page d\'accueil des agents.' },
         { q: 'Une personne a quitté le poste.', r: 'Ouvrez sa fiche, puis « Rendre inactive » : elle ne peut plus rien demander, ses demandes passées restent. Retirez-la aussi du document : bouton « Partager » du document, « Gérer les utilisateurs ».' },
         { q: 'Où choisir la devise du pays ?', r: 'À l\'étape « Le poste » (facultative, utile pour les prix des achats et le seuil des frais des billets), « Devise du pays » : cherchez par nom ou par code (dirham, MAD), choisissez, enregistrez. Seuls les propriétaires la changent. Changer de devise ne convertit pas les montants déjà saisis : vérifiez les prix ensuite. Sans devise choisie, les montants s\'affichent sans devise.' },
-        { q: 'Le bouton « Ouvrir aux agents » est grisé.', r: 'La règle d\'accès sur ' + TITRE_OWNER + ' n\'est pas encore posée (étape « Les droits »). Sans elle, une page cachée resterait visible des agents.' }
+        { q: 'Le bouton « Ouvrir aux agents » est grisé.', r: 'La règle d\'accès sur ' + TITRE_OWNER + ' n\'est pas encore posée (étape « Les droits »). Sans elle, une page cachée resterait visible des agents.' },
+        { q: 'Que fait une personne en « Suivi du service » ?', r: 'Dans les achats, les billets et les salles, elle voit en consultation seule les demandes et les réservations des personnes de son service (le service de sa fiche) : elle ne valide, ne modifie, ne refuse et n\'annule rien, et continue à faire ses propres demandes. Ce qu\'elle voit vraiment dépend des règles d\'accès : ligne « suivi du service » dans l\'onglet de chaque outil, à l\'étape « Les droits ». Pour les salles, le rôle s\'exclut avec « Gestionnaire » (enregistré « Valideur » dans la table des personnes).' }
     ]
 };
 function afficherVue(vue, garderFocus) {
@@ -4016,19 +4022,35 @@ async function cacherCettePage() {
     }
 }
 var ROLES_PERSONNES = {
-    achats: { col: 'ROLE_ACHATS', titre: '🛒 Achats', roles: ['Agent', 'Valideur', 'Gestionnaire achats'], hc: 'Gestionnaire hors catalogue',
-        aides: { 'Agent': 'fait ses propres demandes', 'Valideur': 'donne son accord au hors catalogue des personnes de son service, avant le traitement', 'Gestionnaire achats': 'traite les demandes de tout le poste : commandes, stock', 'Gestionnaire hors catalogue': 'traite seulement le hors catalogue de tout le poste' } },
-    billets: { col: 'ROLE', titre: '✈️ Billets', roles: ['Agent', 'Valideur', 'Gestionnaire billets'],
-        aides: { 'Agent': 'fait ses propres demandes', 'Valideur': 'donne son accord aux déplacements des personnes de son service, avant les billets', 'Gestionnaire billets': 'traite les demandes de tout le poste : chiffre, réserve et dépose les billets ; voit les profils voyageurs' } },
-    salles: { col: 'ROLE_SALLES', titre: '🚪 Salles', roles: ['Agent', 'Valideur'],
-        aides: { 'Agent': 'réserve des salles', 'Valideur': 'valide les réservations des salles qui le demandent' } },
+    achats: { col: 'ROLE_ACHATS', titre: '🛒 Achats', roles: ['Agent', 'Valideur', 'Suivi du service', 'Gestionnaire achats'], hc: 'Gestionnaire hors catalogue',
+        aides: { 'Agent': 'fait ses propres demandes', 'Valideur': 'donne son accord au hors catalogue des personnes de son service, avant le traitement', 'Suivi du service': 'voit, en consultation seule, les demandes des personnes de son service, sans rien valider ni modifier', 'Gestionnaire achats': 'traite les demandes de tout le poste : commandes, stock', 'Gestionnaire hors catalogue': 'traite seulement le hors catalogue de tout le poste' } },
+    billets: { col: 'ROLE', titre: '✈️ Billets', roles: ['Agent', 'Valideur', 'Suivi du service', 'Gestionnaire billets'],
+        aides: { 'Agent': 'fait ses propres demandes', 'Valideur': 'donne son accord aux déplacements des personnes de son service, avant les billets', 'Suivi du service': 'voit, en consultation seule, les demandes de déplacement des personnes de son service, sans rien valider ni modifier', 'Gestionnaire billets': 'traite les demandes de tout le poste : chiffre, réserve et dépose les billets ; voit les profils voyageurs' } },
+    salles: { col: 'ROLE_SALLES', titre: '🚪 Salles', roles: ['Agent', 'Suivi du service', 'Valideur'],
+        aides: { 'Agent': 'réserve des salles', 'Suivi du service': 'voit, en consultation seule, les réservations des personnes de son service, sans rien valider ni modifier', 'Valideur': 'valide les réservations des salles qui le demandent' } },
     trajets: { col: 'ROLE_VEHICULES', titre: '🚙 Trajets', roles: ['Agent', 'Suivi du service', 'Gestionnaire trajets'],
         aides: { 'Agent': 'fait ses propres demandes', 'Suivi du service': 'voit les trajets des personnes de son service, sans rien valider', 'Gestionnaire trajets': 'traite les demandes de tout le poste : affecte chauffeurs et véhicules. Les chauffeurs le reçoivent d\'office si « Les chauffeurs gèrent aussi les trajets » est coché dans les réglages des trajets.' } }
 };
+var ROLE_SUIVI = 'Suivi du service';
+function colonneDeRole(col) { return Object.keys(ROLES_PERSONNES).some(function (k) { return ROLES_PERSONNES[k].col === col; }); }
+function choixSuiviManquants(t, champs) {
+    var act = [];
+    Object.keys(champs || {}).forEach(function (col) {
+        var info = colonneDeRole(col) ? infoColonne(t, col) : null;
+        if (!info || ['Choice', 'ChoiceList'].indexOf(String(info.type)) === -1 || listeValeurs(champs[col]).indexOf(ROLE_SUIVI) === -1) {
+            return;
+        }
+        var avant = info.options && Array.isArray(info.options.choices) ? info.options.choices : [];
+        if (avant.indexOf(ROLE_SUIVI) === -1) {
+            act.push(['ModifyColumn', t, col, { widgetOptions: JSON.stringify(Object.assign({}, info.options || {}, { choices: avant.concat([ROLE_SUIVI]) })) }]);
+        }
+    });
+    return act;
+}
 var DUREE_STRUCTURE_H = 2;
 var FORMULE_FIN_STRUCTURE = 'NOW() + datetime.timedelta(hours=' + (isFinite(DUREE_STRUCTURE_H) ? DUREE_STRUCTURE_H : 2) + ') if $MODE_STRUCTURE else None';
 var COLONNES_PERSONNES = {
-    ROLE_SALLES: { service: 'salles', type: 'Choice', choix: ['Agent', 'Valideur'], label: 'RÔLE SALLES', description: 'Rôle dans WuitSalles : Agent (réserver) ou Valideur (valider les réservations des salles qui le demandent).' },
+    ROLE_SALLES: { service: 'salles', type: 'Choice', choix: ['Agent', 'Suivi du service', 'Valideur'], label: 'RÔLE SALLES', description: 'Rôle dans WuitSalles : Agent (réserver), Suivi du service (voir les réservations de son service) ou Valideur, affiché Gestionnaire (valider les réservations des salles qui le demandent).' },
     ADMIN: { service: null, type: 'Bool', label: 'ADMIN', description: 'Coché : la personne administre le document. Donnez-lui aussi le rôle Propriétaire avec le bouton « Partager » du document, « Gérer les utilisateurs ».' },
     MODE_STRUCTURE: { service: null, type: 'Bool', label: 'MODE STRUCTURE', description: 'Coché par le bouton « Ouvrir la structure » de la fiche de la personne, dans la page Admin du document : ouvre la structure du document à ce propriétaire pendant ' + DUREE_STRUCTURE_H + ' heures, si la règle spéciale est posée.' }
 };
@@ -4408,7 +4430,7 @@ function modeleVerrouStructure() {
         ])
     ]);
 }
-var ROLES_VALIDATION = { achats: ['Valideur'], billets: ['Valideur'], salles: [], trajets: ['Suivi du service'] };
+var ROLES_VALIDATION = { achats: ['Valideur', 'Suivi du service'], billets: ['Valideur', 'Suivi du service'], salles: ['Suivi du service'], trajets: ['Suivi du service'] };
 function signalementsServices() {
     var actifs = (etat.pp.lignes || []).filter(function (p) { return !p.INACTIF; });
     var ks = servicesRoles();
@@ -4418,7 +4440,7 @@ function signalementsServices() {
     var noms = function (l) { return l.map(nomP).join(', '); };
     if (valSans.length) {
         var plus = valSans.length > 1;
-        out.push(alerte('warning', null, 'Valide ou suit les demandes de son service, mais n\'a pas de service : ' + noms(valSans) + '. Sans service, ' + (plus ? 'elles ne valident' : 'elle ne valide') + ' rien : ' + (plus ? 'choisissez-leur' : 'choisissez-lui') + ' un service.'));
+        out.push(alerte('warning', null, 'Valide ou suit les demandes de son service, mais n\'a pas de service : ' + noms(valSans) + '. Sans service, ' + (plus ? 'elles ne valident ni ne suivent' : 'elle ne valide ni ne suit') + ' rien : ' + (plus ? 'choisissez-leur' : 'choisissez-lui') + ' un service.'));
     }
     var autres = sans.filter(function (p) { return valSans.indexOf(p) === -1; });
     if (autres.length) {
@@ -4787,8 +4809,22 @@ async function majPersonne(id, champs, message) {
         afficherErreur(frais ? 'La fiche de ' + nomP(frais) + ' a été modifiée entre-temps : rien n\'a été enregistré. Vérifiez-la avant de recommencer.' : 'Cette personne n\'est plus dans la liste : rien n\'a été enregistré.');
         return false;
     }
+    var choix = choixSuiviManquants(etat.pp.table, champs);
+    if (choix.length) {
+        try {
+            await chargerMeta();
+        }
+        catch (eM) {
+            afficherErreur('La table des personnes n\'a pas pu être relue : rien n\'a été enregistré. Réessayez.', eM);
+            return false;
+        }
+        choix = choixSuiviManquants(etat.pp.table, champs);
+    }
     try {
-        await agir([['UpdateRecord', etat.pp.table, id, champs]]);
+        await agir(choix.concat([['UpdateRecord', etat.pp.table, id, champs]]));
+        if (choix.length) {
+            await chargerMeta();
+        }
         etat.pp.lignes.concat(p ? [p] : []).forEach(function (x) {
             if (x.id === id) {
                 Object.assign(x, champs);
@@ -4809,7 +4845,8 @@ async function majPersonne(id, champs, message) {
             afficherErreur('L\'enregistrement n\'a pas pu être confirmé : vérifiez avant de recommencer.', e);
             return false;
         }
-        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier cette liste.' : 'L\'enregistrement n\'a pas abouti. Réessayez.', e);
+        remplirPersonnes();
+        afficherErreur(estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier cette liste.' + (choix.length ? conseilStructure() : '') : 'L\'enregistrement n\'a pas abouti. Réessayez.', e);
         return false;
     }
 }
@@ -5338,6 +5375,8 @@ function ouvrirFichePersonne(p, demande) {
                 act.push(['ModifyColumn', t, 'SERVICE', { widgetOptions: JSON.stringify(Object.assign({}, cs.options || {}, { choices: choix.concat([nouveauService]) })) }]);
             }
         }
+        var choixSuivi = choixSuiviManquants(t, p ? ecrire : v);
+        act = act.concat(choixSuivi);
         if (!p) {
             act.push(['AddRecord', t, null, v]);
         }
@@ -5384,7 +5423,7 @@ function ouvrirFichePersonne(p, demande) {
                 return;
             }
             logSecurite('ERREUR', 'Fiche non enregistrée', e);
-            erreur.appendChild(alerte('error', null, estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier cette liste.' + (nouveauService ? conseilStructure() : '') : 'L\'enregistrement n\'a pas abouti. Réessayez.'));
+            erreur.appendChild(alerte('error', null, estRefusDroits(e) ? 'Vos droits ne permettent pas de modifier cette liste.' + (nouveauService || choixSuivi.length ? conseilStructure() : '') : 'L\'enregistrement n\'a pas abouti. Réessayez.'));
         }
     };
     var basculer = async function () {
