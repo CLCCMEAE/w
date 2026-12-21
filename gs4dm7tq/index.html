@@ -177,7 +177,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.0.11';
+var VERSION_WIDGET = '1.0.12';
 var HOMOLOGUE = false;
 var TAILLE_MAX_SVG = 200000;
 var _loaderTimeout = null;
@@ -1024,6 +1024,42 @@ function planAgents(r) {
     var cle = c && Array.isArray(c.plans) && c.plans.length ? String(c.plans[0]).replace(/^CONFIG:/, '') : Object.keys(r.plans)[0];
     return cle && r.plans[cle] ? r.plans[cle] : null;
 }
+var CLE_DEVISE = 'DEVISE_POSTE';
+var DEVISES_RECENTES = ['SLE', 'XCG', 'ZWG'];
+function deviseValide(v) {
+    var d = typeof v === 'string' ? v.trim() : '';
+    if (!/^[A-Z]{3}$/.test(d)) {
+        return '';
+    }
+    try {
+        if (DEVISES_RECENTES.indexOf(d) === -1 && typeof Intl.supportedValuesOf === 'function' && Intl.supportedValuesOf('currency').indexOf(d) === -1) {
+            logSecurite('INFO', 'Devise ' + d + ' non reconnue par le navigateur : montants sans devise');
+            return '';
+        }
+        new Intl.NumberFormat('fr-FR', { style: 'currency', currency: d });
+    }
+    catch (e) {
+        logSecurite('INFO', 'Devise non reconnue : montants sans devise', e);
+        return '';
+    }
+    return d;
+}
+function devisePoste() {
+    var l = etat.lignes.filter(function (r) { return r.WIDGET === WIDGET_CONFIG && r.CLE === CLE_DEVISE; })[0];
+    return l ? deviseValide(l.VALEUR) : '';
+}
+function texteMontantPoste(n) {
+    var d = devisePoste();
+    if (d) {
+        try {
+            return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: d, minimumFractionDigits: 0 }).format(n);
+        }
+        catch (e) {
+            logSecurite('INFO', 'Devise non reconnue : montant sans devise', e);
+        }
+    }
+    return new Intl.NumberFormat('fr-FR').format(n);
+}
 function texteHeures(h) {
     if (h % 24 === 0 && h >= 48) {
         return pluriel(h / 24, 'jour');
@@ -1102,16 +1138,23 @@ function texteDate(sec, heure) {
         return '';
     }
     var d = new Date(sec * 1000);
-    var t = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+    var t = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).replace(/(^|\s)1 /, '$11er ');
     return heure ? t + ', ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }).replace(':', ' h ') : t;
 }
-function joursDepuis(sec) { return typeof sec === 'number' ? Math.max(0, Math.floor((Date.now() / 1000 - sec) / 86400)) : 0; }
+function joursDepuis(sec) {
+    if (typeof sec !== 'number' || !isFinite(sec)) {
+        return 0;
+    }
+    var a = new Date(sec * 1000);
+    var b = new Date();
+    return Math.round((new Date(b.getFullYear(), b.getMonth(), b.getDate()) - new Date(a.getFullYear(), a.getMonth(), a.getDate())) / 86400000);
+}
 var NOM_WIDGET = 'WuitGestion';
 var CLE_AIDE = 'wuitgestion:aide';
 var AIDE = {
     resume: 'WuitGestion est la page d\'accueil des gestionnaires : les demandes en attente de chaque service que vous gérez, et ce que vous avez à faire.',
     fonctions: ['Voir d\'un coup d\'œil ce qui attend dans vos services.', 'Retrouver les étapes du traitement, service par service.', 'Savoir dans quelle page traiter chaque demande.'],
-    avant: ['Vous voyez un service si vous en êtes gestionnaire (ou valideur des salles) : c\'est réglé par l\'administrateur dans la liste des personnes.', 'Le texte du haut s\'écrit dans la page d\'accueil des admins (WuitAdmin), « Mot des gestionnaires ».'],
+    avant: ['Vous voyez un service si vous en êtes gestionnaire (ou valideur des salles), ou si vous êtes chauffeur et que le poste a coché « Les chauffeurs gèrent aussi les trajets » : c\'est réglé par l\'administrateur dans la page Admin du document, « Les personnes et leurs rôles ».', 'Le texte du haut s\'écrit dans la page Admin du document, « Mot des gestionnaires ».'],
     questions: [{ q: 'Un service n\'apparaît pas.', r: 'Vous n\'avez pas le rôle de gestionnaire de ce service, ou sa page de traitement n\'est pas encore créée.' }, { q: 'Comment ouvrir la page de traitement ?', r: 'Dans la liste des pages, à gauche, sous « 📥 Gestion des demandes ».' }]
 };
 function afficherVue(vue, garderFocus) {
@@ -1127,7 +1170,7 @@ function afficherVue(vue, garderFocus) {
         rendreMessage(zone, 'Aucun service à afficher', 'La bibliothèque des widgets est absente de ce document : installez d\'abord un widget de la série.');
     }
     else if (vue === 'acces') {
-        rendreMessage(zone, 'Accès au document nécessaire', 'Ce widget a besoin d\'un accès complet au document. Dans le panneau de droite du widget, choisissez « Accès complet ».', true);
+        rendreMessage(zone, 'Accès au document nécessaire', 'Ce widget a besoin d\'un accès complet au document. Dans le panneau de droite du widget, rubrique « Niveau d\'accès », choisissez « Accès complet au document ».', true);
     }
     else if (vue === 'echec') {
         rendreMessage(zone, 'La page n\'a pas pu être chargée', 'Vérifiez votre connexion, puis réessayez.', true);
@@ -1193,7 +1236,7 @@ var GESTION = [
     { cle: 'achats', emoji: '🛒', nom: 'Achats', table: 'DEMANDES_WUITACHATS', protection: 'TRAITEMENT_WUITACHATS', page: '📥 🛒 Traiter les achats',
         attente: function (l) { return ['En attente de traitement', 'En cours de traitement SGA'].indexOf(l.STATUT) !== -1; },
         titre: function (l) { return [l.NUMERO, l.DESCRIPTION].filter(Boolean).join(' · ') || 'Demande'; }, qui: 'DEMANDEUR', quand: 'CREE_LE', depuis: true,
-        etapes: ['Ouvrez « À traiter » : les demandes du catalogue, et celles hors catalogue déjà validées par leur service.', 'Servez depuis le stock, ou passez une commande fournisseur.', 'À la livraison, enregistrez la réception : le stock et les demandes se mettent à jour.', 'Si vous refusez, donnez un motif : le demandeur le voit.'],
+        etapes: ['Ouvrez « À traiter » : les demandes du catalogue, et celles hors catalogue déjà validées par leur service.', 'Servez depuis le stock, ou passez une commande fournisseur.', 'À la livraison, enregistrez la réception : le stock et les demandes se mettent à jour.', 'Quand les fournitures sont remises, « Marquer comme remise » : la commande passe dans « Terminées » chez le demandeur (sinon d\'elle-même 15 jours après sa validation).', 'Si vous refusez, donnez un motif : le demandeur le voit.'],
         details: ['« À commander » liste les articles sous leur seuil de stock et les achats hors catalogue à commander.', '« Commandes fournisseur » suit chaque commande jusqu\'à sa réception.', '« Le catalogue » se tient à jour dans la même page : nouveaux articles, seuils, fournisseurs.'] },
     { cle: 'billets', emoji: '✈️', nom: 'Billets', table: 'DEMANDES_DE_DEPLACEMENT_WUITBILLETS', protection: 'TRAITEMENT_WUITBILLETS', page: '📥 ✈️ Traiter les billets',
         attente: function (l) { return ['À valoriser', 'Validée'].indexOf(l.STATUT) !== -1; },
@@ -1208,7 +1251,7 @@ var GESTION = [
     { cle: 'trajets', emoji: '🚙', nom: 'Trajets', table: 'TRAJETS_WUITVEHICULES', protection: 'TRAITEMENT_WUITVEHICULES', page: '📥 🚙 Traiter les trajets',
         attente: function (l, maint) { return ['En attente de traitement', 'En cours de traitement'].indexOf(l.STATUT) !== -1 && (typeof l.DEPART !== 'number' || l.DEPART >= maint); },
         titre: function (l) { return [l.NUMERO, l.ADRESSE_DESTINATION].filter(Boolean).join(' · ') || 'Trajet'; }, qui: 'BENEFICIAIRE', quand: 'DEPART', depuis: false,
-        etapes: ['Ouvrez « Trajets à traiter » : affectez un chauffeur et un véhicule à chaque trajet.', 'Regroupez les trajets proches quand le widget le propose.', 'Suivez le « Planning » et les « Échéances à surveiller » du parc.'],
+        etapes: ['Ouvrez « Trajets à traiter » : affectez un véhicule et, sauf pour un trajet « Sans chauffeur », un chauffeur. Vérifiez les temps avant et après la course proposés.', 'Regroupez les trajets proches quand le widget le propose.', 'Suivez le « Planning » et les « Échéances à surveiller » du parc.'],
         details: ['Un chauffeur indisponible ou un véhicule en entretien n\'est pas proposé.', 'Les avis des passagers arrivent dans « Tous les trajets ».'] }
 ];
 async function lireGestion() {
@@ -1273,6 +1316,7 @@ function textesGestion(g) {
                 'Ouvrez « À traiter » : ' + (!hc ? 'les demandes du catalogue.' : chef ? 'les demandes du catalogue, et celles hors catalogue déjà validées par leur service.' : 'les demandes du catalogue et celles hors catalogue, sans validation préalable.'),
                 stock ? 'Servez depuis le stock, ou passez une commande fournisseur.' : 'Passez une commande fournisseur pour chaque demande à servir.',
                 'À la livraison, enregistrez la réception : ' + (stock ? 'le stock et les demandes se mettent à jour.' : 'les demandes se mettent à jour.'),
+                'Quand les fournitures sont remises, « Marquer comme remise » : la commande passe dans « Terminées » chez le demandeur (sinon d\'elle-même 15 jours après sa validation).',
                 'Si vous refusez, donnez un motif : le demandeur le voit.'],
             details: [stock ? '« À commander » liste les articles sous leur seuil de stock' + (hc ? ' et les achats hors catalogue à commander.' : '.') : (hc ? '« À commander » liste les achats hors catalogue à commander.' : null),
                 '« Commandes fournisseur » suit chaque commande jusqu\'à sa réception.',
@@ -1291,7 +1335,7 @@ function textesGestion(g) {
             cas.push('destination hors du pays');
         }
         if (rg.montant) {
-            cas.push('frais au-dessus de ' + (rg.seuil || 800) + ' €');
+            cas.push('frais au-dessus de ' + texteMontantPoste(rg.seuil || 800));
         }
         var valide = rg.toujours || cas.length > 0;
         return {
@@ -1322,7 +1366,7 @@ function textesGestion(g) {
     }
     if (g.cle === 'trajets') {
         return {
-            etapes: ['Ouvrez « Trajets à traiter » : affectez un chauffeur et un véhicule à chaque trajet.',
+            etapes: [c.sansChauffeur !== false ? 'Ouvrez « Trajets à traiter » : affectez un véhicule et, sauf pour un trajet « Sans chauffeur », un chauffeur. Vérifiez les temps avant et après la course proposés.' : 'Ouvrez « Trajets à traiter » : affectez un chauffeur et un véhicule à chaque trajet. Vérifiez les temps avant et après la course proposés.',
                 c.regroupement !== false ? 'Regroupez les trajets proches quand le widget le propose.' : null,
                 'Suivez le « Planning » et les « Échéances à surveiller » du parc.'].filter(Boolean),
             details: ['Un chauffeur indisponible ou un véhicule en entretien n\'est pas proposé.', c.avis !== false ? 'Les avis des passagers arrivent dans « Tous les trajets ».' : null].filter(Boolean)
@@ -1334,7 +1378,7 @@ function carteGestion(x) {
     var g = x.g, n = x.attente.length, tx = textesGestion(g);
     var liste = n ? creer('ul', { classe: 'a-gl' }, x.attente.slice(0, 3).map(function (a) {
         var j = g.depuis ? joursDepuis(a.quand) : 0;
-        return creer('li', {}, [creer('strong', { texte: a.titre }), creer('span', { classe: 'w-mention a-gl__det', texte: [a.qui, a.quand === null ? '' : (g.depuis ? (j ? 'depuis ' + pluriel(j, 'jour') : 'aujourd\'hui') : texteDate(a.quand, true))].filter(Boolean).join(' · ') })]);
+        return creer('li', {}, [creer('strong', { texte: a.titre }), creer('span', { classe: 'w-mention a-gl__det', texte: [a.qui, a.quand === null ? '' : (g.depuis ? (j === 0 ? 'aujourd\'hui, ' : 'depuis le ') + texteDate(a.quand) : texteDate(a.quand, true))].filter(Boolean).join(' · ') })]);
     })) : creer('p', { classe: 'w-mention', texte: 'Aucune demande à traiter.' });
     var plus = n > 3 ? creer('p', { classe: 'w-mention', texte: 'Et ' + pluriel(n - 3, 'autre demande', 'autres demandes') + '.' }) : null;
     return carteUnifiee({ id: 'gc_' + g.cle, icone: iconeService(g.cle), titre: g.nom,
