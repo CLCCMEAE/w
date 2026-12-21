@@ -795,7 +795,7 @@
     .s-barres__val { text-align: right; }
     .s-chaleur { display: grid; gap: 2px; font-size: .75rem; }
     .s-chaleur__case { display: block; height: 1.25rem; background: var(--background-action-high-blue-france); color: var(--text-inverted-blue-france); }
-    .s-chaleur__heure { text-align: center; color: var(--text-mention-grey); }
+    .s-chaleur__heure { text-align: left; color: var(--text-mention-grey); white-space: nowrap; overflow: hidden; }
     .s-chaleur__jour { font-weight: 700; }
     .s-question { margin: 0; }
     .s-libres__questions { gap: .25rem 2rem; }
@@ -1354,7 +1354,7 @@ async function nettoyerEmailsDocument(tablesEnPlus) {
         etat.nettoyageEmailsEnCours = false;
     }
 }
-var VERSION_WIDGET = '1.2.20';
+var VERSION_WIDGET = '1.2.21';
 var ESSAI_WIDGET = 0;
 var HOMOLOGUE = false;
 function couleurChoixSure(v) {
@@ -1706,6 +1706,24 @@ async function creerTableTraitement() {
     await chargerMeta();
     return trouverTraitement();
 }
+var _traitementTente = false;
+async function assurerTableTraitement() {
+    if (_traitementTente || !estConsoleAdmin() || etat.niveauAcces !== 'full' || etat.refusStructure || trouverTraitement()) {
+        return;
+    }
+    _traitementTente = true;
+    etat.essaiDiscret = true;
+    try {
+        await creerTableTraitement();
+        logSecurite('INFO', 'Table « ' + TITRE_TRAITEMENT + ' » créée : « Les droits » peut se régler avant « Partager »');
+    }
+    catch (e) {
+        logSecurite('INFO', 'Table « ' + TITRE_TRAITEMENT + ' » non créée (structure fermée ?) : nouvel essai au prochain chargement', e);
+    }
+    finally {
+        etat.essaiDiscret = false;
+    }
+}
 function validationPrevue(c) {
     if (!c) {
         return false;
@@ -1818,7 +1836,7 @@ async function publierPageTraitement() {
         await lirePlans();
         await majPages();
         masquerLoader();
-        afficherSucces('La page « ' + NOM_PAGE_TRAITEMENT + ' » est créée. Posez la règle d\'accès de la table « ' + titreTraitement() + ' » (étape « Les droits ») pour la cacher aux agents.');
+        afficherSucces('La page « ' + NOM_PAGE_TRAITEMENT + ' » est créée. La règle d\'accès de la table « ' + titreTraitement() + ' » (' + (gestionCentrale() ? 'page Admin du document' : 'étape « Les droits »') + ') la cache aux agents : posez-la si ce n\'est pas déjà fait.');
     }
     catch (e) {
         masquerLoader();
@@ -2581,7 +2599,8 @@ var ETAPES = {
 };
 function nomsEtapes(b) {
     if (b && b.mode === 'parametrage') {
-        return b.cfg && b.cfg.depuisDonnees ? ETAPES.paramDonnees : ETAPES.param;
+        var l = b.cfg && b.cfg.depuisDonnees ? ETAPES.paramDonnees : ETAPES.param;
+        return gestionCentrale() ? l.filter(function (x) { return x !== 'Les personnes' && x !== 'Les droits'; }) : l;
     }
     return b && b.depuisDonnees ? ETAPES.donnees : ETAPES.creation;
 }
@@ -3428,7 +3447,7 @@ function texteRefus(e, texteDroits, texteAutre, structure) {
     if (!estRefusDroits(e) && !estRefusGeneral(e)) {
         return texteAutre;
     }
-    return structure && e && e.refusStructure && !estRefusGeneral(e) ? texteDroits + ' Demandez à un propriétaire du document.' : texteDroits;
+    return structure && e && e.refusStructure && !estRefusGeneral(e) ? texteDroits + ' Si vous êtes propriétaire, ouvrez d\'abord la structure depuis votre fiche dans la page Admin du document, puis réessayez. Sinon, demandez à un propriétaire du document.' : texteDroits;
 }
 function reserveSa(texte) {
     return { texte: 'Réservé aux propriétaires : ' + texte, bloque: !!etat.refusStructure };
@@ -3475,6 +3494,9 @@ async function agir(actions) {
         return await gristAvecTimeout(grist.docApi.applyUserActions(actions), DELAI_API_MS);
     }
     catch (e) {
+        if (etat.essaiDiscret) {
+            throw e;
+        }
         if (estRefusGeneral(e)) {
             etat.ecritureRefusee = true;
             if (etat.peutModifier && !enParametrage()) {
@@ -4794,30 +4816,45 @@ function iconePJ(nom) {
     }
     return 'fr-icon-file-line';
 }
-function imagePJ(id, alt, classe) {
+function imagePJ(id, alt, classe, cellule) {
     var img = creer('img', { classe: classe || 's-photo', attrs: { alt: alt || '', loading: 'lazy' } });
     etat.urlsPJ = etat.urlsPJ || {};
     if (etat.urlsPJ[id]) {
         img.src = etat.urlsPJ[id];
         return img;
     }
-    relayer(recupererPJ(id).then(function (blob) {
+    relayer(recupererPJ(id, cellule).then(function (blob) {
         etat.urlsPJ[id] = URL.createObjectURL(blob);
         img.src = etat.urlsPJ[id];
     }).catch(function (e) { img.remove(); throw e; }), 'Photo de la salle');
     return img;
 }
+function cellulePhoto(s) { var c = etat.config; return s ? cellulePJ(tableSalles(c), roomColsDe(c).photo, s.id) : null; }
 function ouvrirFicheSalle(s) {
     var corps = [];
-    (s.photos || []).forEach(function (id, k) { corps.push(imagePJ(id, k ? '' : 'Photo de ' + s.nom, 's-photo s-photo--fiche')); });
+    (s.photos || []).forEach(function (id, k) { corps.push(imagePJ(id, k ? '' : 'Photo de ' + s.nom, 's-photo s-photo--fiche', cellulePhoto(s))); });
     var carte = carteSalleReservation(s, null);
     corps.push(carte);
     ouvrirModale({ titre: s.nom, laterale: true, etroite: true, corps: corps, pied: [creer('span', { classe: 'w-pousse' }), bouton('Fermer', 'secondaire', null, fermerModale, { id: 'fsFermer' })], fermerDehors: true });
 }
-async function recupererPJ(id) {
+function cellulePJ(tableId, colId, rowId) {
+    return tableId && colId && typeof rowId === 'number' && rowId > 0 ? { tableId: tableId, colId: colId, rowId: rowId } : null;
+}
+function adressePJ(j, id, cellule) {
+    var u = j.baseUrl + '/attachments/' + encodeURIComponent(id) + '/download?auth=' + encodeURIComponent(j.token);
+    if (cellule) {
+        u += '&tableId=' + encodeURIComponent(cellule.tableId) + '&colId=' + encodeURIComponent(cellule.colId) + '&rowId=' + encodeURIComponent(String(cellule.rowId));
+    }
+    return u;
+}
+function messagePJ(e, defaut) {
+    var st = e && e.statut;
+    return st === 403 ? 'Vos droits ne permettent pas d\'ouvrir ce fichier.' : st === 404 ? 'Ce fichier est introuvable, ou vos droits ne permettent pas de l\'ouvrir.' : defaut;
+}
+async function recupererPJ(id, cellule) {
     var essai = async function (complet) {
         var j = await obtenirJeton(complet);
-        return fetchDelai(j.baseUrl + '/attachments/' + id + '/download?auth=' + encodeURIComponent(j.token), {}, DELAI_API_MS);
+        return fetchDelai(adressePJ(j, id, cellule), {}, DELAI_API_MS);
     };
     var rep = await essai(etat.pjJetonComplet === true);
     if ((rep.status === 401 || rep.status === 403) && etat.pjJetonComplet !== true) {
@@ -4825,15 +4862,18 @@ async function recupererPJ(id) {
         rep = await essai(true);
     }
     if (!rep.ok) {
-        throw new Error('Réponse ' + rep.status);
+        logSecurite('AVERTISSEMENT', 'Pièce jointe ' + id + (cellule ? ' (' + cellule.tableId + '.' + cellule.colId + ', ligne ' + cellule.rowId + ')' : '') + ' : statut ' + rep.status);
+        var eR = new Error('Réponse ' + rep.status);
+        eR.statut = rep.status;
+        throw eR;
     }
     return rep.blob();
 }
-async function telechargerPJ(id) {
+async function telechargerPJ(id, cellule) {
     var nom = etat.pjMeta[id] ? etat.pjMeta[id].nom : 'fichier';
     afficherLoader('Téléchargement…');
     try {
-        var blob = await recupererPJ(id);
+        var blob = await recupererPJ(id, cellule);
         var url = URL.createObjectURL(blob);
         var a = creer('a', { attrs: { href: url, download: nom } });
         document.body.appendChild(a);
@@ -4844,7 +4884,7 @@ async function telechargerPJ(id) {
     }
     catch (e) {
         masquerLoader();
-        afficherErreur('Le téléchargement du fichier n\'a pas abouti.', e);
+        afficherErreur(messagePJ(e, 'Le téléchargement du fichier n\'a pas abouti.'), e);
     }
 }
 function titreParametrage(nom) { return 'Paramétrages de « ' + (nom || '') + ' »'; }
@@ -4921,7 +4961,31 @@ function ecrireEtatAide() {
     }
 }
 function ongletsAide() { return etat.page ? ONGLETS_AIDE.filter(function (o) { return o.cle !== 'pas'; }) : ONGLETS_AIDE; }
-function aideTexte() { return etat.page ? AIDE_AGENTS : AIDE; }
+function aideTexte() { return etat.page ? AIDE_AGENTS : (gestionCentrale() ? aideCentrale() : AIDE); }
+function aideCentrale() {
+    var a = JSON.parse(JSON.stringify(AIDE));
+    var renvoi = texteAdminCentral();
+    a.avant[0] = a.avant[0].replace(', après « Les droits ».', ', après les règles d\'accès posées depuis la page Admin du document.');
+    a.avant[2] = 'Pour que les agents réservent, ils doivent pouvoir modifier le document (rôle Éditeur). ' + renvoi;
+    a.etapes['Point de départ'].points[1] = 'Vous arrivez ensuite dans la console : « Le poste » pour vos salles, « Pour tout le poste » pour les règles, le formulaire et le partage. ' + renvoi + ' Si la structure du document est fermée, ouvrez-la d\'abord depuis votre fiche dans la page Admin du document.';
+    a.etapes['La page Admin'] = { titre: 'les personnes, les rôles et les droits.', points: [renvoi, 'Le rôle salles (Agent demandeur, Valideur) se donne dans la page Admin, comme les autres rôles du poste ; les demandes d\'accès s\'y traitent aussi.', 'Les règles d\'accès, dont celle qui cache la page de traitement, se posent depuis la page Admin, avant « Partager ».'] };
+    a.etapes['Partager'].points[0] = a.etapes['Partager'].points[0].replace('les salles, les personnes, les règles, le formulaire et « Les droits » réglés', 'les salles, les règles et le formulaire réglés, et les règles d\'accès posées depuis la page Admin');
+    delete a.etapes['Les personnes'];
+    delete a.etapes['Les droits'];
+    a.questions = a.questions.map(function (q) {
+        if (/^Comment ouvrir le document/.test(q.q)) {
+            return { q: q.q, r: q.r.replace(' Le détail est dans l\'étape « Les droits » des paramétrages.', ' ' + renvoi) };
+        }
+        if (/^Quels droits donner/.test(q.q)) {
+            return { q: q.q, r: 'Avec le bouton « Partager » du document, puis « Gérer les utilisateurs » : les agents et les valideurs en Éditeur, car réserver écrit une ligne dans le document ; Lecteur ne suffit pas. La ou les personnes qui paramètrent en Propriétaire. Le rôle salles (Agent demandeur, Valideur) se donne dans la page Admin du document.' };
+        }
+        if (/^Quelles règles d.accès poser/.test(q.q)) {
+            return { q: q.q, r: renvoi + ' Si votre document vient du modèle commun, ces règles sont déjà posées : vérifiez seulement avec « Voir en tant que ».' };
+        }
+        return q;
+    });
+    return a;
+}
 function ongletAide(ctx) {
     if (etat.page) {
         return _aide.onglet === 'questions' ? 'questions' : 'resume';
@@ -5030,7 +5094,7 @@ function voletAidePas(ctx) {
     }
     var ol = creer('ol', { classe: 'w-pas' });
     ctx.etapes.forEach(function (nom, i) {
-        var fiche = AIDE.etapes[nom] || { titre: '', points: [] };
+        var fiche = (aideTexte().etapes || AIDE.etapes)[nom] || { titre: '', points: [] };
         var etatE = ctx.courante < 0 ? 'neutre' : (i < ctx.courante ? 'faite' : (i === ctx.courante ? 'en-cours' : 'a-venir'));
         var detail = ctx.courante < 0 || etatE === 'en-cours';
         var li = creer('li', { classe: 'w-pas__etape w-pas__etape--' + etatE }, [
@@ -5089,7 +5153,7 @@ var AIDE_AGENTS = {
     ],
     titreAvant: 'Bon à savoir',
     avant: [
-        'Les règles du poste (horaires, durée, délai) s\'appliquent en réservant : le panneau vous dit ce qui ne va pas.',
+        'Les règles du poste (durée, délai, jours de fermeture, horaires propres à certaines salles) s\'appliquent en réservant : le panneau vous dit ce qui ne va pas.',
         'Certaines salles demandent une validation : la réservation reste « En attente » jusqu\'à la réponse du gestionnaire.'
     ],
     questions: [
@@ -5101,27 +5165,27 @@ var AIDE_AGENTS = {
     ]
 };
 var AIDE = {
-    resume: 'WuitSalles gère la réservation des salles du poste : chacun voit les salles libres, avec leurs places et leurs équipements, et réserve en trois étapes. Les gestionnaires valident ou refusent quand les règles du poste le demandent. Tout est enregistré dans deux tables du document : les salles et les réservations.',
+    resume: 'WuitSalles gère la réservation des salles du poste : chacun voit les salles libres, avec leurs places et leurs équipements, et réserve en trois étapes. Les gestionnaires valident ou refusent quand les règles du poste le demandent. Les salles et les réservations sont enregistrées dans deux tables de données du document ; les personnes, dans la liste commune aux outils du poste.',
     fonctions: [
         '« Trouver une salle » : décrivez votre besoin (quand, combien de personnes, quel équipement) ; le widget montre les salles qui conviennent, celles où un critère manque, et sinon les créneaux les plus proches avec les mêmes besoins.',
         'Dans « Trouver une salle », « Quand ? » puis « Maintenant » : les salles libres tout de suite.',
         'Voir l\'occupation de toutes les salles sur une journée, groupées par bâtiment, et réserver d\'un clic sur un créneau libre.',
         'Réserver en trois étapes : le créneau (une fois ou chaque semaine), la salle qui convient, puis les informations.',
         'Retrouver le lien de visioconférence de la salle après la réservation, avec « Copier le lien » pour les invités.',
-        'Filtrer par salle, bâtiment, réservations à venir, passées ou annulées, depuis le panneau de gauche.',
+        'Filtrer par salle ou par bâtiment, et masquer les réservations annulées ou refusées, depuis le panneau de gauche.',
         'Valider, refuser ou annuler une réservation depuis sa fiche ; refusée ou annulée, elle libère la salle.',
         'Suivre l\'usage des salles dans « Statistiques » : occupation, heures de pointe, taille des salles. Imprimer ou enregistrer en PDF.',
         'Imprimer, enregistrer en PDF ou exporter en fichier .ics pour votre agenda, en bas du panneau de gauche.'
     ],
     avant: [
-        'Rien : « Commencer : créer mes salles » crée la table des salles et la table des réservations et une première salle, puis ouvre la console de paramétrage. La page des agents se partage à la fin, dans « Partager ».',
+        'Rien : « Commencer : créer mes salles » crée la table des salles et la table des réservations et une première salle, puis ouvre la console de paramétrage. La page des agents se partage à la fin, à l\'étape « Partager », après « Les droits ».',
         'Créer les tables du planning est réservé aux propriétaires ; paramétrer un planning existant demande le droit de modifier le document.',
         'Pour que les agents réservent, ils doivent pouvoir modifier le document (rôle Éditeur) : voir « Quels droits donner aux agents et aux gestionnaires ? » dans les questions.'
     ],
     etapes: {
         'Point de départ': { titre: 'créez vos tables en un clic.', points: [
                 '« Commencer : créer mes salles » : après confirmation, le widget crée les deux tables et une salle « Salle 1 » à renommer. Aucune page n\'est créée à ce moment.',
-                'Vous arrivez ensuite dans la console : « Le poste » pour décrire vos salles et les personnes, « Pour tout le poste » pour les règles, le formulaire et le partage.'
+                'Vous arrivez ensuite dans la console : « Le poste » pour vos salles et les personnes, « Pour tout le poste » pour les règles, le formulaire et le partage, « Réglages » pour les droits. Si la structure du document est fermée, ouvrez-la d\'abord depuis votre fiche dans la page Admin du document.'
             ] },
         'Les colonnes': { titre: 'ce que contient chaque colonne de votre table.', points: [
                 '« Salle réservée » : de préférence une référence vers la table des salles.',
@@ -5133,7 +5197,7 @@ var AIDE = {
                 'Cliquez sur une salle dans « Les salles », à gauche : sa fiche s\'ouvre à droite et s\'enregistre toute seule.',
                 '« Bâtiment » : choisissez-le, ou « Nouveau bâtiment… » pour l\'ajouter à la liste.',
                 '« Lien de visioconférence » : si la salle est équipée, le lien s\'affiche après la réservation, avec « Copier le lien », puis dans la fiche de la réservation.',
-                '« Règles propres à cette salle » : des horaires, une durée ou un délai différents de la règle commune.',
+                '« Règles propres à cette salle » : des horaires, une durée maximale, un délai ou des fermetures propres à cette salle.',
                 '« Ajouter une salle » : cochez « Reprendre les réglages de » pour copier capacité, équipements et validation.',
                 '« Désactiver » : la salle n\'est plus proposée, son historique reste. « Supprimer » n\'est possible que sans réservation.'
             ] },
@@ -5141,17 +5205,20 @@ var AIDE = {
                 'Les demandes en attente sont signalées par les compteurs du menu.',
                 'Commencez par le choix de départ : Libre service, Avec validation, ou Validation pour certaines salles.',
                 'Le poste n\'a pas de jours ni d\'heures d\'ouverture : on réserve tous les jours, à toute heure. Des horaires propres à une salle se règlent dans sa fiche, à l\'étape « Les salles ».',
+                '« Jours de fermeture » : les fermetures du poste et, en une case, « Fermer aussi les jours fériés français ».',
                 '« Réglages avancés » : chaque ligne montre la valeur en vigueur. « Modifié » signale ce qui diffère du choix de départ.',
                 '« Essayer une réservation », dans l\'aperçu : le résultat qu\'un agent verrait, sans rien enregistrer.'
             ] },
         'Le formulaire': { titre: 'ce que l\'agent remplit en réservant.', points: [
                 '« Consignes du poste » : un texte court, en haut de la fenêtre de réservation.',
-                '« Demandé » et « Obligatoire » : les champs proposés à l\'agent. L\'objet est toujours demandé.',
-                '« Demandes particulières » : assistance technique, café d\'accueil… Chacune a sa case, son détail et son délai ; elle crée deux colonnes dans la table.'
+                '« Demandé » et « Obligatoire » : les questions posées à l\'agent. L\'objet est toujours demandé.',
+                '« Demandes particulières » : assistance technique, café d\'accueil… Chacune a sa case, son détail et son délai ; elle crée deux colonnes dans la table des réservations : si la structure du document est fermée, ouvrez-la d\'abord depuis votre fiche dans la page Admin du document.'
             ] },
         'Les droits': { titre: 'inviter les personnes, leur donner un rôle, poser les règles d\'accès.', points: [
-                '« Inviter les personnes » : bouton « Partager », « Gérer les utilisateurs », un courriel et un rôle par personne.',
-                'Rôles : Propriétaire pour les administrateurs des salles, Éditeur pour les agents qui réservent, Lecteur pour qui consulte seulement.',
+                '« Inviter les personnes » : bouton « Partager » du document, puis « Gérer les utilisateurs », un courriel et un rôle par personne.',
+                'Rôles : Propriétaire pour les admins du document, Éditeur pour les agents et les valideurs. Ne donnez pas le rôle Lecteur : il ne permet pas de réserver.',
+                'Réglez « Les droits » avant « Partager » : la règle qui cache la page de traitement se pose avant que la page existe.',
+                'Si votre document vient du modèle commun, ces règles sont déjà posées : vérifiez seulement avec « Voir en tant que ».',
                 '« Poser les règles d\'accès » : chaque règle donne sa condition, à copier puis coller dans « Permissions avancées ».',
                 'Vérifiez toujours avec « Voir en tant que » et le courriel d\'un agent.'
             ] },
@@ -5160,17 +5227,18 @@ var AIDE = {
                 '« Ajouter une personne » : une personne, ou une liste d\'adresses ; le rôle Agent réserve, le rôle Valideur valide les réservations des salles qui le demandent.',
                 'Cliquez sur un nom pour ouvrir sa fiche : service, rôle salles, ou « Inactive » (la personne est alors désactivée pour tous les outils du poste).',
                 'La recherche porte sur le nom, l\'adresse, le service et le rôle ; un clic sur un en-tête trie la liste.',
-                'Le rôle salles (Agent, Valideur) se règle ici. Les demandes d\'accès se traitent dans la page Admin du document quand il a le formulaire commun de demande d\'accès, sinon dans l\'onglet « Demandes d\'accès » de « Les personnes ».'
+                'Le rôle salles (Agent demandeur, Valideur) se règle ici. Les demandes d\'accès se traitent dans la page Admin du document quand il a le formulaire commun de demande d\'accès, sinon dans l\'onglet « Demandes d\'accès » de « Les personnes ».'
             ] },
         'Partager': { titre: 'les pages des agents.', points: [
-                '« Partager les pages « 🚪 Réserver une salle » et « ' + NOM_PAGE_TRAITEMENT + ' » » crée la page des agents et celle des valideurs et des gestionnaires (réservé aux propriétaires), une fois les salles, les règles et le formulaire réglés. Sans validation ni demande particulière, le bouton devient « Partager la page « 🚪 Réserver une salle » » et ne crée que la page des agents. Ce qui reste à vérifier s\'affiche juste au-dessus du bouton.',
+                '« Partager » crée la page des agents « 🚪 Réserver une salle » et, si une validation ou des demandes particulières sont prévues, la page « ' + NOM_PAGE_TRAITEMENT + ' » (réservé aux propriétaires). Faites-le une fois les salles, les personnes, les règles, le formulaire et « Les droits » réglés. Ce qui reste à vérifier s\'affiche juste au-dessus du bouton.',
+                'Si le document a une page Admin, la page des agents y est cachée (au prochain chargement de la page Admin) jusqu\'à « Ouvrir aux agents ».',
                 'Chaque page se modifie ou se retire depuis la liste.'
             ] }
     },
     questions: [
         { q: 'Comment ouvrir le document aux agents ?', r: 'Bouton « Partager », en haut à droite du document, puis « Gérer les utilisateurs » : une adresse et un rôle par personne, puis « Confirmer ». Aucun message n\'est envoyé automatiquement : prévenez vous-même chaque personne. L\'accès public doit rester désactivé. Le détail est dans l\'étape « Les droits » des paramétrages.' },
-        { q: 'Quels droits donner aux agents et aux gestionnaires ?', r: 'Dans « Partager » (en haut à droite du document) : les agents en Éditeur, car réserver écrit une ligne dans le document ; Lecteur ne suffit pas. Les gestionnaires qui valident aussi en Éditeur, avec le rôle Valideur dans la liste des personnes. La ou les personnes qui paramètrent en Propriétaire. Ensuite, dans « Permissions avancées », posez les règles conseillées de la question suivante. Vérifiez le résultat avec « Voir en tant que ».' },
-        { q: 'Quelles règles d\'accès poser ?', r: 'La marche à suivre complète, avec les conditions à copier, est dans la console, « Réglages », « Les droits ». En résumé : 1. décocher « Autoriser les Éditeurs à modifier la structure » ; 2. table ❌ ADMIN ONLY : tout refuser aux non-propriétaires (cache la page Admin) ; 3. réglages du widget : lecture du témoin et écriture refusées aux non-propriétaires ; 4. table des salles : lecture seule pour les agents ; 5. table des réservations : chacun crée, ne modifie que les siennes (CRÉÉ PAR = son courriel), ne supprime rien ; 6. colonne du statut : un agent peut seulement annuler ; 7. vérifier avec « Voir en tant que ».' },
+        { q: 'Quels droits donner aux agents et aux gestionnaires ?', r: 'Avec le bouton « Partager » du document (en haut à droite), puis « Gérer les utilisateurs » : les agents en Éditeur, car réserver écrit une ligne dans le document ; Lecteur ne suffit pas. Les gestionnaires qui valident aussi en Éditeur, avec le rôle Valideur dans la liste des personnes. La ou les personnes qui paramètrent en Propriétaire. Ensuite, dans « Permissions avancées », posez les règles conseillées de la question suivante. Vérifiez le résultat avec « Voir en tant que ».' },
+        { q: 'Quelles règles d\'accès poser ?', r: 'La marche à suivre complète, avec les conditions à copier, est dans la console, « Réglages », « Les droits » : suivez-la dans l\'ordre, avant « Partager ». Si votre document vient du modèle commun, ces règles sont déjà posées : vérifiez seulement. En résumé : 1. décocher « Autoriser les Éditeurs à modifier la structure » (si la page Admin du document a posé le verrou de structure, gardez ses deux lignes) ; 2. reconnaître chaque personne (« Ajouter des propriétés d\'utilisateur », nom : Personne) ; 3. table ❌ ADMIN ONLY : tout refuser aux non-propriétaires (cache la page de paramétrage) ; 4. cacher de même la page de traitement aux personnes qui ne valident pas ; 5. réglages du widget : lecture du témoin et écriture refusées aux non-propriétaires ; 6. table des personnes : tout le monde voit les noms, seuls les propriétaires changent le service, le rôle et la case « inactif » ; 7. table des salles : lecture seule pour les agents ; 8. table des réservations : chacun crée et modifie les siennes, voit celles des autres sans pouvoir les modifier (sauf les valideurs, qui les traitent), personne ne supprime (on annule) ; 9. demandes d\'accès : seuls les propriétaires les lisent ; 10. « Enregistrer », puis vérifier avec « Voir en tant que ».' },
         { q: 'Que veulent dire les icônes ?', r: 'Personnes : nombre de places. Repère : bâtiment et emplacement. Caméra : la salle a un lien de visio. Les autres icônes montrent les équipements (écran, vidéoprojecteur, tableau blanc, accès en fauteuil roulant, café…). Cadenas : réservation à faire valider. Survolez une icône pour lire son sens.' },
         { q: 'Où trouver le lien de visio ?', r: 'Juste après la réservation, avec « Copier le lien » pour le donner à vos invités ; puis dans la fiche de la réservation, avec « Rejoindre la visio ». Le lien se règle dans la fiche de la salle.' },
         { q: 'Pourquoi une salle n\'est-elle pas proposée ?', r: 'Elle est déjà prise sur ce créneau (ou sur une des dates d\'une réservation répétée), fermée ce jour-là, ses règles propres ne le permettent pas, ou elle est trop petite alors que les règles refusent les salles trop petites. La raison est écrite sous la salle.' },
@@ -5183,15 +5251,15 @@ var AIDE = {
 function contexteAide() {
     var b = etat.brouillon;
     if (estConsoleAdmin()) {
-        var lc = ['Les salles', 'Les personnes', 'Les règles', 'Le formulaire', 'Partager', 'Les droits'];
+        var lc = gestionCentrale() ? ['Les règles', 'Le formulaire', 'Les salles', 'La page Admin', 'Partager'] : ['Les règles', 'Le formulaire', 'Les salles', 'Les personnes', 'Les droits', 'Partager'];
         if (etat.config && etat.config.depuisDonnees) {
             lc = ['Les colonnes'].concat(lc);
         }
         var nc = b && b.mode === 'parametrage' ? nomsEtapes(b)[b.etape] : null;
-        return { etapes: lc, courante: nc ? lc.indexOf(nc) : -1, repere: 'Tout se règle dans le menu de gauche : « Le poste », « Pour tout le poste » et « Réglages ».' };
+        return { etapes: lc, courante: nc ? lc.indexOf(nc) : -1, repere: gestionCentrale() ? 'Tout se règle dans le menu de gauche : « Le poste » et « Pour tout le poste ». ' + texteAdminCentral() : 'Tout se règle dans le menu de gauche : « Le poste », « Pour tout le poste » et « Réglages ». Réglez « Les droits » avant « Partager ».' };
     }
     if (etat.vue === 'assistant' && b && b.mode === 'creation' && nomsEtapes(b)[b.etape] === 'Point de départ') {
-        return { etapes: ['Point de départ', 'Les salles', 'Les règles', 'Le formulaire', 'Partager', 'Les droits'], courante: 0,
+        return { etapes: gestionCentrale() ? ['Point de départ', 'Les règles', 'Le formulaire', 'Les salles', 'La page Admin', 'Partager'] : ['Point de départ', 'Les règles', 'Le formulaire', 'Les salles', 'Les personnes', 'Les droits', 'Partager'], courante: 0,
             repere: 'Les tables ne sont créées qu\'après votre confirmation. Ensuite, tout se règle dans la console.' };
     }
     if (etat.vue === 'assistant' && b) {
@@ -5269,7 +5337,13 @@ async function lirePlans() {
     var l = [];
     var copies = {};
     var temE = false, temP = false;
+    var central = null, centralVu = false;
     for (var i = 0; i < d.id.length; i++) {
+        if (etat.biblioCentrale && !centralVu && colonneDe(d, 'WIDGET', i) === 'WuitAdmin' && colonneDe(d, 'CLE', i) === CLE_ADMIN_CENTRAL) {
+            centralVu = true;
+            central = lireAdminCentral(colonneDe(d, 'VALEUR', i));
+            continue;
+        }
         if (!estLigneDuWidget(d, i)) {
             continue;
         }
@@ -5310,6 +5384,10 @@ async function lirePlans() {
     etat.plans = etat.page ? plansDeLaPage(l) : l;
     etat.temoinEdition = temE;
     etat.temoinParam = temP;
+    etat.adminCentral = central;
+    if (central && etat.urlDoc === undefined) {
+        await lireAdresseDocument();
+    }
     if (etat.page && etat.page.orpheline && etat.temoinParam) {
         logSecurite('AVERTISSEMENT', 'Réglage de page introuvable sur une page de propriétaire : console rétablie');
         etat.page = null;
@@ -6406,8 +6484,7 @@ function texteNouvellesDates(it, ns, ne) {
     if (it.jalon) {
         return texteMur(ns, dt);
     }
-    var fin = dt ? ne : ne - JOUR;
-    return texteMur(ns, dt) + ' - ' + texteMur(fin, dt) + ' (' + texteDuree(ns, ne, dt) + ')';
+    return texteMur(ns, dt) + ' - ' + (dt ? texteFinMurDate(ne) : texteMur(ne - JOUR, false)) + ' (' + texteDuree(ns, ne, dt) + ')';
 }
 var JOURS_LONGS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
 var HAUTEUR_HEURE = 44;
@@ -6425,6 +6502,8 @@ function jourDansMois(a, m, j) { return Date.UTC(a, m, Math.min(j, new Date(Date
 function rangJour(w) { return (jourSemaine(w) + 6) % 7; }
 function texteJourLong(w) { var p = partiesJour(w); return texteDateCivile(p.a, p.m, p.j, false); }
 function texteHeureMur(w) { var p = partiesJour(w); return heureLocale(p.h, p.mi); }
+function texteFinMur(w) { return w % JOUR === 0 ? '24:00' : texteHeureMur(w); }
+function texteFinMurDate(w) { return w % JOUR === 0 ? texteMur(w - JOUR, false) + ' à 24:00' : texteMur(w, true); }
 var _feries = {};
 function joursFeries(an) {
     if (_feries[an]) {
@@ -6538,7 +6617,7 @@ function texteHoraire(ev) {
         return texteHeureMur(ev.s);
     }
     var memeJour = Math.floor(ev.s / JOUR) === Math.floor((ev.e - 1) / JOUR);
-    return (memeJour ? texteHeureMur(ev.s) + ' - ' + texteHeureMur(ev.e) : texteMur(ev.s, true) + ' - ' + texteMur(ev.e, true)) + ' · ' + texteDureeCourte(ev.s, ev.e);
+    return (memeJour ? texteHeureMur(ev.s) + ' - ' + texteFinMur(ev.e) : texteMur(ev.s, true) + ' - ' + texteFinMurDate(ev.e)) + ' · ' + texteDureeCourte(ev.s, ev.e);
 }
 function infosEvenement(ev) {
     if (ev.ext) {
@@ -6917,7 +6996,7 @@ function dessinerSemaine(tl, evs, v) {
             }
             var hd = bl.querySelector('.c-ev__heure');
             if (hd && ev.e > ev.s && g.nb === 1) {
-                hd.textContent = texteHeureMur(ev.s) + ' - ' + texteHeureMur(ev.e) + ' · ' + texteDureeCourte(ev.s, ev.e);
+                hd.textContent = texteHeureMur(ev.s) + ' - ' + texteFinMur(ev.e) + ' · ' + texteDureeCourte(ev.s, ev.e);
             }
             if (!tl.apercu && ev.it && !ev.ext && !ev.sup && capacitesItem(ev.it).fin) {
                 bl.appendChild(creer('span', { classe: 'c-ev__poignee', attrs: { 'aria-hidden': 'true', 'data-bord': 'fin' } }));
@@ -7645,7 +7724,7 @@ function barreNavigation() {
         bouton('Aujourd\'hui', 'secondaire', null, function () { allerAuJour(aujourdhuiMur(fuseauPlan(etat.config)), true); }, { petit: true, id: 'pAujourdhui' })
     ]);
     nav.hidden = sansNav;
-    var libellesPer = { jour: ['Jour précédent', 'Jour suivant'], avalider: ['Jour précédent', 'Jour suivant'], occupation: ['Jour précédent', 'Jour suivant'], semaine: ['Semaine précédente', 'Semaine suivante'], mois: ['Mois précédent', 'Mois suivant'] }[v.mode] || ['Période précédente', 'Période suivante'];
+    var libellesPer = { jour: ['Jour précédent', 'Jour suivant'], avalider: ['Jour précédent', 'Jour suivant'], occupation: ['Jour précédent', 'Jour suivant'], semaine: fenetreGlissante() ? ['7 jours précédents', '7 jours suivants'] : ['Semaine précédente', 'Semaine suivante'], mois: ['Mois précédent', 'Mois suivant'] }[v.mode] || ['Période précédente', 'Période suivante'];
     var titre = creer('h2', { classe: 'fr-h5 w-barre-vue__titre' + (v.mode === 'stats' ? ' fr-sr-only' : ''), id: 'titreVue', attrs: { tabindex: '-1' } }, v.mode === 'salles' ? ['Les salles'] : v.mode === 'libres' ? ['Trouver une salle'] : v.mode === 'avalider' ? ['À traiter'] : v.mode === 'stats' ? ['Statistiques'] : (v.mode === 'list' ? [etat.config.name || 'Planning sans titre']
         : [creer('span', { classe: 's-titre-nav' }, [boutonIcone(libellesPer[0], 'arrow-left-s-line', function () { deplacerPeriode(-1); }, { id: 'pPrec' }), periode,
             boutonIcone(libellesPer[1], 'arrow-right-s-line', function () { deplacerPeriode(1); }, { id: 'pSuiv' }), creer('span', { classe: 'c-aller' }, [choixDate, aller])])]));
@@ -8227,6 +8306,7 @@ function afficherVue(vue, garderFocus) {
         envelopperConsoleSl(zone);
         majBadgeAcces();
         relayer(retirerClocheSalles(), 'Cloche retirée du nom des pages');
+        relayer(assurerTableTraitement(), 'Table de la page de traitement');
     }
     zone.classList.toggle('w-contenu--plan', vue === 'plan');
     var nomW = etat.nomPage ? etat.nomPage.replace(/^[^\p{L}\p{N}]+/u, '') : etat.page && etat.page.titre ? etat.page.titre : 'WuitSalles';
@@ -8978,7 +9058,7 @@ function rendreAcces(zone) {
     zone.appendChild(creer('div', { classe: 'w-centre' }, [titreVue('WuitSalles a besoin d\'un accès complet au document'),
         creer('p', { classe: 'w-texte', texte: 'Dans le panneau de droite de ce widget, sous « Accès », choisissez « Accès complet au document ». WuitSalles lit vos tables pour proposer des plannings, et n\'écrit que les dates et les colonnes que vous modifiez.' })]));
 }
-function editeurColonne(colId, v, idx, nouveau, libelleForce, tableForce) {
+function editeurColonne(colId, v, idx, nouveau, libelleForce, tableForce, ligne) {
     var c = etat.config;
     var tid = tableForce || c.table;
     var donneesT = tid === c.table ? etat.donnees : etat.sallesDonnees;
@@ -8987,7 +9067,7 @@ function editeurColonne(colId, v, idx, nouveau, libelleForce, tableForce) {
     var id = 'fi_' + idx;
     var lib = libelleForce || (col ? col.label : colId);
     if (g === 'pj') {
-        return { noeud: blocPJ(lib, v), lire: null };
+        return { noeud: blocPJ(lib, v, cellulePJ(tid, colId, ligne)), lire: null };
     }
     if (!estModifiable(col, g)) {
         return { noeud: creer('div', { classe: 'fr-input-group' }, [creer('p', { classe: 'fr-label fr-mb-0', texte: lib }),
@@ -9210,7 +9290,7 @@ function champRecherche(id, lib, cases, total) {
     });
     return creer('div', { classe: 'fr-input-group fr-mb-0' }, [creer('label', { classe: 'fr-label', attrs: { 'for': id + '_q' }, texte: 'Rechercher dans ' + lib }), q, nb]);
 }
-function blocPJ(lib, v) {
+function blocPJ(lib, v, cellule) {
     var ids = idsPJ(valeurCellule(v));
     var ul = creer('ul', { classe: 'w-pj__liste', attrs: { 'aria-label': 'Fichiers : ' + lib } });
     if (!ids.length) {
@@ -9223,18 +9303,18 @@ function blocPJ(lib, v) {
             creer('span', { classe: iconePJ(meta.nom), attrs: { 'aria-hidden': 'true' } }),
             creer('span', { classe: 'w-pj__nom', texte: meta.nom }),
             creer('span', { classe: 'w-pj__taille', texte: formaterTaille(meta.taille) }),
-            image ? bouton('Voir', 'discret', 'eye-line', function () { return consulterPJ(fid); }, { petit: true, aria: 'Voir ' + meta.nom }) : null,
-            bouton('Télécharger', 'discret', 'download-line', function () { return telechargerPJ(fid); }, { petit: true, iconeSeule: true, aria: 'Télécharger ' + meta.nom })
+            image ? bouton('Voir', 'discret', 'eye-line', function () { return consulterPJ(fid, cellule); }, { petit: true, aria: 'Voir ' + meta.nom }) : null,
+            bouton('Télécharger', 'discret', 'download-line', function () { return telechargerPJ(fid, cellule); }, { petit: true, iconeSeule: true, aria: 'Télécharger ' + meta.nom })
         ]));
     });
     return creer('div', { classe: 'fr-input-group' }, [creer('p', { classe: 'fr-label fr-mb-1v', texte: lib }), ul]);
 }
-var _visionneuse = { url: null, retour: null, pieger: null, id: null };
-async function consulterPJ(id) {
+var _visionneuse = { url: null, retour: null, pieger: null, id: null, cellule: null };
+async function consulterPJ(id, cellule) {
     var nom = etat.pjMeta[id] ? etat.pjMeta[id].nom : 'Fichier';
     var ext = extensionDe(nom);
     if (PJ_IMAGES.indexOf(ext) === -1) {
-        return telechargerPJ(id);
+        return telechargerPJ(id, cellule);
     }
     var ov = document.getElementById('wVisionneuse');
     var zone = document.getElementById('wVisionneuseContenu');
@@ -9243,13 +9323,14 @@ async function consulterPJ(id) {
     zone.appendChild(creer('p', { classe: 'w-texte', texte: 'Chargement du fichier…' }));
     _visionneuse.retour = document.activeElement;
     _visionneuse.id = id;
+    _visionneuse.cellule = cellule || null;
     ov.classList.add('actif');
     void ov.offsetHeight;
     _visionneuse.pieger = fabriquerPiege(ov, fermerVisionneuse);
     ov.addEventListener('keydown', _visionneuse.pieger);
     document.getElementById('wVisionneuseFermer').focus();
     try {
-        var blob = await recupererPJ(id);
+        var blob = await recupererPJ(id, cellule);
         if (_visionneuse.id !== id) {
             return;
         }
@@ -9262,7 +9343,7 @@ async function consulterPJ(id) {
             return;
         }
         vider(zone);
-        zone.appendChild(creer('p', { classe: 'w-texte', texte: 'L\'aperçu n\'a pas pu être affiché. Vous pouvez télécharger le fichier.' }));
+        zone.appendChild(creer('p', { classe: 'w-texte', texte: messagePJ(e, 'L\'aperçu n\'a pas pu être affiché. Vous pouvez télécharger le fichier.') }));
         logSecurite('ERREUR', 'Aperçu d\'une pièce jointe', e);
     }
 }
@@ -9282,6 +9363,7 @@ function fermerVisionneuse() {
         _visionneuse.url = null;
     }
     _visionneuse.id = null;
+    _visionneuse.cellule = null;
     var r = _visionneuse.retour;
     _visionneuse.retour = null;
     if (r && document.body.contains(r) && typeof r.focus === 'function') {
@@ -9522,7 +9604,7 @@ function editeurQuandCompact(it, editeurs) {
         hFin.classList.add('c-quand__heure');
     }
     else {
-        roFin = creer('span', { classe: 'c-quand__ro', texte: aFin ? texteHeureMur(it.e) : 'non renseignée' });
+        roFin = creer('span', { classe: 'c-quand__ro', texte: aFin ? texteFinMur(it.e) : 'non renseignée' });
     }
     var badgeD = badge(aFin ? texteDureeCourte(it.s, it.e) : '', 'info');
     badgeD.hidden = !aFin;
@@ -9614,7 +9696,7 @@ function ouvrirItem(it, focusId) {
         if (compact && dateCols.indexOf(colId) !== -1) {
             return;
         }
-        var e = editeurColonne(colId, valeurLigne(it.i, colId), k, false);
+        var e = editeurColonne(colId, valeurLigne(it.i, colId), k, false, null, null, it.id);
         if (e.lire) {
             editeurs.push({ col: colId, e: e });
         }
@@ -10327,7 +10409,8 @@ function etapeDepart() {
         creer('span', { classe: 'fr-icon-building-line fr-icon--lg s-depart__icone', attrs: { 'aria-hidden': 'true' } }),
         creer('h3', { classe: 's-depart__titre', texte: deja ? 'Vos tables sont créées' : 'Vos salles, prêtes en quelques minutes' }),
         creer('p', { classe: 'w-texte', texte: deja ? 'Continuez avec vos salles : nom, bâtiment, capacité, équipements.' : 'WuitSalles crée la table des salles et la table des réservations, avec une première salle à nommer. Vous réglez ensuite vos salles, les règles et le formulaire de réservation dans le paramétrage.' }),
-        creer('ul', { classe: 's-depart__points' }, ['Une salle « Salle 1 » pour commencer, à renommer', 'Les règles de votre poste : jours, horaires, validation', 'La page « Réserver une salle » des agents, à partager quand tout est prêt'].map(function (x) { return creer('li', { texte: x }); })),
+        creer('ul', { classe: 's-depart__points' }, ['Une salle « Salle 1 » pour commencer, à renommer', 'Les règles de votre poste : durée, délai, fermetures, validation', 'La page « Réserver une salle » des agents, à partager quand tout est prêt'].map(function (x) { return creer('li', { texte: x }); })),
+        gestionCentrale() ? blocAdminCentral('dAdminCentral') : null,
         deja ? null : mentionReserveSa('dCommencerReserve', reserveSa('WuitSalles crée ses tables de données dans le document.')),
         appliquerReserveSa(bouton(deja ? 'Continuer : mes salles' : 'Commencer : créer mes salles', null, 'arrow-right-line', function () {
             if (deja && b.cfg) {
@@ -10936,15 +11019,15 @@ function blocDroits() {
     var tout = function (v) { return { R: v, U: v, C: v, D: v }; };
     var colonnesStatut = colStat + (infoColonne(c.table, 'MOTIF') ? ', MOTIF' : '');
     var etapes = [
-        { titre: 'Ouvrir les règles', texte: 'Panneau de gauche, rubrique « Outils », « Permissions avancées ». En bas de la page, dans « Règles spéciales », la case « Autoriser les Éditeurs à modifier la structure » doit être décochée : sinon les agents contournent toutes les règles. Si votre document a une règle commune en tête de chaque table (personnes inactives, par exemple), gardez-la en première ligne de chaque table ci-dessous.', modele: modeleReglesSpeciales() },
+        { titre: 'Ouvrir les règles', texte: 'Panneau de gauche, rubrique « Outils », « Permissions avancées ». En bas de la page, dans « Règles spéciales », la case « Autoriser les Éditeurs à modifier la structure » doit être décochée : sinon les agents contournent toutes les règles. Si la page Admin du document a posé le verrou de structure, cette règle a deux lignes : gardez-les. Si votre document a une règle commune en tête de chaque table (personnes inactives, par exemple), gardez-la en première ligne de chaque table ci-dessous.', modele: modeleReglesSpeciales() },
+        tp ? { titre: 'Reconnaître chaque personne', texte: 'Bouton « Ajouter des propriétés d\'utilisateur ». Nom : Personne. Table : ' + libelleTable(tp) + '. Colonne de la table : EMAIL. Attribut de l\'utilisateur : user.Email. Si un autre widget de la série l\'a déjà créée, ne la recréez pas.' } : null,
         { titre: 'Comment poser une règle', texte: 'Bouton « Ajouter des règles pour la table », choisissez la table : un bloc « Règles pour la table » apparaît. Le « + » ajoute une ligne ; collez la condition copiée ici. Cliquez sur une lettre pour la passer au vert (autorisé), cliquez encore pour la passer au rouge barré (refusé). R : lecture, U : modification, C : création, D : suppression. Les lignes se lisent de haut en bas : la première qui correspond à la personne s\'applique.', modele: modeleBarreAcl(titreOwner()) },
-        { titre: 'Cacher la page Admin', texte: 'Cette table n\'a qu\'une colonne : ne recopiez pas les règles d\'une autre table.', modele: modeleAcl(titreOwner(), [{ colonnes: 'Toutes', regles: [proprio, { droits: tout(false) }] }], 'aAclA') },
-        trouverTraitement() || traitementPrevu(c) ? { titre: 'Cacher la page de traitement', texte: 'La page « ' + NOM_PAGE_TRAITEMENT + ' » n\'est vue que par les propriétaires et les valideurs.', modele: modeleAcl(titreTraitement(), [{ colonnes: 'Toutes', regles: [proprio].concat(tp ? [{ condition: valideur, droits: { R: true, U: false, C: false, D: false }, note: 'valideurs' }] : []).concat([{ droits: tout(false) }]) }], 'aAclT') } : null,
+        { titre: 'Cacher la page de paramétrage', texte: 'Cette table n\'a qu\'une colonne : ne recopiez pas les règles d\'une autre table.', modele: modeleAcl(titreOwner(), [{ colonnes: 'Toutes', regles: [proprio, { droits: tout(false) }] }], 'aAclA') },
+        trouverTraitement() || traitementPrevu(c) ? { titre: 'Cacher la page de traitement', texte: 'La page « ' + NOM_PAGE_TRAITEMENT + ' » n\'est vue que par les propriétaires et les valideurs. Posez cette règle même si la page n\'est pas encore partagée : elle la cachera dès sa création.', modele: modeleAcl(titreTraitement(), [{ colonnes: 'Toutes', regles: [proprio].concat(tp ? [{ condition: valideur, droits: { R: true, U: false, C: false, D: false }, note: 'valideurs' }] : []).concat([{ droits: tout(false) }]) }], 'aAclT') } : null,
         { titre: 'Protéger les réglages du widget', texte: 'La deuxième ligne rend la ligne témoin illisible : c\'est ainsi que le widget sait qui est propriétaire. Laissez « Tous les autres » sans réglage : la table sert aussi aux autres widgets.', modele: modeleAcl(biblio, [{ colonnes: 'Toutes', regles: [proprio,
             { condition: 'rec.CLE == "' + CLE_ACCES_PARAMETRAGE + '"' + duW, droits: tout(false) },
             { condition: centrale ? 'rec.WIDGET == "' + NOM_WIDGET + '" or newRec.WIDGET == "' + NOM_WIDGET + '"' : 'user.Access != OWNER', droits: { R: true, U: false, C: false, D: false } },
             { note: 'laisser sans réglage' }] }], 'aAclB') },
-        tp ? { titre: 'Reconnaître chaque personne', texte: 'Bouton « Ajouter des propriétés d\'utilisateur ». Nom : Personne. Table : ' + libelleTable(tp) + '. Colonne de la table : EMAIL. Attribut de l\'utilisateur : user.Email. Si un autre widget de la série l\'a déjà créée, ne la recréez pas.' } : null,
         tp ? { titre: 'Les personnes', texte: 'Tout le monde voit les noms, pour reconnaître chacun. Le service, le rôle et la case « inactif » ne sont changés que par les propriétaires : sinon un agent pourrait se déclarer valideur. Si un autre widget de la série a déjà posé ces règles, ajoutez seulement ROLE_SALLES à la ligne du service et des rôles.', modele: modeleAcl(libelleTable(tp), [
             { colonnes: 'SERVICE, ROLE_SALLES, INACTIF', regles: [proprio, { droits: { R: true, U: false } }] },
             { colonnes: 'Toutes', regles: [proprio, { condition: 'rec.CREE_PAR == user.Email and not rec.EMAIL', droits: tout(true), note: 'ligne provisoire' }, { condition: 'rec.EMAIL == user.Email or rec.CREE_PAR == user.Email', droits: { R: true, U: true, C: true, D: false } }, { droits: { R: true, U: false, C: true, D: false } }] }], 'aAclP') } : null,
@@ -10955,7 +11038,7 @@ function blocDroits() {
         ], 'aAclR') },
         tableAccesSalles() ? { titre: 'Les demandes d\'accès', texte: 'Seuls les propriétaires les lisent. Le formulaire publié fonctionne quand même : il reçoit ses propres règles, qui permettent seulement de créer une réponse.', modele: modeleAcl(libelleTable(tableAccesSalles()), [{ colonnes: 'Toutes', regles: [proprio, { droits: tout(false) }] }], 'aAclQ') } : null,
         { titre: 'Enregistrer', texte: 'Cliquez sur le bouton « Enregistrer », en haut à gauche des Permissions avancées. Il devient gris et affiche « Enregistré » : c\'est le seul signe que vos règles sont prises en compte. Si vous quittez la page avant, toutes les règles posées sont perdues, sans avertissement.', modele: creer('p', { classe: 's-acl__enregistrer' }, [creer('span', { classe: 's-acl__btn', texte: 'Enregistrer' }), ' devient ', creer('span', { classe: 's-acl__btn s-acl__btn--fait', texte: 'Enregistré' })]) },
-        { titre: 'Vérifier', texte: 'Bouton « Voir en tant que », en haut à droite des Permissions avancées, avec le courriel d\'un agent : il ne voit pas la page Admin, il réserve, modifie et annule ses réservations, pas celles des autres.' }
+        { titre: 'Vérifier', texte: 'Bouton « Voir en tant que », en haut à droite des Permissions avancées, avec le courriel d\'un agent : il ne voit pas la page de paramétrage, il réserve, modifie et annule ses réservations, pas celles des autres.' }
     ];
     return etapes.filter(Boolean);
 }
@@ -11034,21 +11117,21 @@ function guideDroitsDg(o) {
         creer('ol', { classe: 's-dg__cartes' }, [
             o.sansInviter ? null : carte(1, 'aSecInviter', 'Inviter', o.carte1 || 'Qui entre dans le document.', 'user-add-line'),
             carte(nRol, 'aSecRoles', 'Donner un rôle', 'Ce que chacun peut y faire.', 'team-line'),
-            carte(nReg, 'aSecRegles', 'Poser les règles d\'accès', o.carte3 || 'Qui voit la page Admin et le paramétrage.', 'lock-line')
+            carte(nReg, 'aSecRegles', 'Poser les règles d\'accès', o.carte3 || 'Qui voit la page de paramétrage.', 'lock-line')
         ]),
-        creer('p', { classe: 's-dg__alerte' }, [creer('span', { classe: 'fr-icon-error-warning-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), (o.alerteBref || 'Sans les règles d\'accès, un éditeur peut tout modifier et voir la page Admin.') + ' Finissez toujours par vérifier (partie ' + nVer + ').'])
+        creer('p', { classe: 's-dg__alerte' }, [creer('span', { classe: 'fr-icon-error-warning-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), (o.alerteBref || 'Sans les règles d\'accès, un éditeur peut tout modifier et voir la page de paramétrage.') + ' Finissez toujours par vérifier (partie ' + nVer + ').'])
     ]);
     var inviter = creer('ol', { classe: 's-droits' }, [
         { titre: 'Ouvrir le partage', texte: 'Bouton « Partager », en haut à droite du document, puis « Gérer les utilisateurs ».' },
         { titre: 'Ajouter les personnes', texte: 'Saisissez l\'adresse e-mail professionnelle de chaque personne, une par une ou plusieurs à la suite.' },
-        { titre: 'Choisir le rôle', texte: 'À côté de chaque personne, choisissez Propriétaire, Éditeur ou Lecteur (voir la partie ' + nRol + ').' },
+        { titre: 'Choisir le rôle', texte: 'À côté de chaque personne, choisissez son rôle (voir la partie ' + nRol + ').' },
         { titre: 'Confirmer', texte: 'Cliquez sur « Confirmer ». Aucun message n\'est envoyé automatiquement : prévenez vous-même chaque personne et donnez-lui le lien du document.' + (o.confirmerPlus ? ' ' + o.confirmerPlus : '') },
         { titre: 'Garder l\'accès public désactivé', texte: 'Dans la même fenêtre, l\'accès public doit rester désactivé : seules les personnes invitées entrent dans le document.' }
     ].map(function (x, k) { return sousEtape(x, k); }));
     var roles = creer('table', { classe: 's-roles' }, [
         creer('thead', {}, [creer('tr', {}, [creer('th', { attrs: { scope: 'col' }, texte: 'Rôle à donner' }), creer('th', { attrs: { scope: 'col' }, texte: 'Pour qui' }), creer('th', { attrs: { scope: 'col' }, texte: 'Ce que la personne peut faire' })])]),
         creer('tbody', {}, (o.roles || [
-            ['Propriétaire', 'Les administrateurs du widget', 'Tout : paramétrer, voir la page Admin, inviter et gérer les droits.'],
+            ['Propriétaire', 'Les administrateurs du widget', 'Tout : paramétrer, voir la page de paramétrage, inviter et gérer les droits.'],
             ['Éditeur', 'Les personnes qui saisissent', 'Ajouter et modifier des données, dans les limites des règles de la partie ' + nReg + '.'],
             ['Lecteur', 'Les personnes qui consultent', 'Consulter, sans rien modifier.']
         ]).map(function (r) { return creer('tr', {}, [creer('th', { attrs: { scope: 'row' }, texte: r[0] }), creer('td', { texte: r[1] }), creer('td', { texte: r[2] })]); }))
@@ -11060,7 +11143,7 @@ function guideDroitsDg(o) {
         if (x.titre === 'Vérifier') {
             return;
         }
-        if (x.titre === 'Cacher la page Admin' && !x.action && o.statutAdmin) {
+        if (x.titre === 'Cacher la page de paramétrage' && !x.action && o.statutAdmin) {
             x = Object.assign({}, x, { extra: [o.statutAdmin()] });
         }
         regles.push(x);
@@ -11070,7 +11153,7 @@ function guideDroitsDg(o) {
         o.verifAvant ? creer('p', { classe: 's-droits__texte', texte: o.verifAvant }) : null,
         creer('p', { classe: 's-droits__texte', texte: 'Dans les Permissions avancées, bouton « Voir en tant que », en haut à droite : choisissez le courriel d\'un éditeur. Le document s\'affiche comme il le voit. Contrôlez :' }),
         creer('ul', { classe: 's-dg__coches' }, (o.coches || [
-            'Il ne voit pas la page Admin.',
+            'Il ne voit pas la page de paramétrage.',
             'Il ne voit ni l\'étiquette « Admin » ni le paramétrage du widget.',
             'Il saisit là où vous l\'avez prévu, et seulement là.'
         ]).map(function (t) { return creer('li', {}, [creer('span', { classe: 'fr-icon-checkbox-circle-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), t]); })),
@@ -11078,10 +11161,10 @@ function guideDroitsDg(o) {
         creer('p', { classe: 'w-mention', texte: 'Pour revenir à votre propre vue, cliquez sur le bandeau en haut de l\'écran.' })
     ]);
     var faq = creer('div', { classe: 's-dg__faq' }, (o.faq || []).concat([
-        ['Un éditeur voit encore la page Admin', 'Vérifiez que vous avez cliqué sur « Enregistrer » (étape « Enregistrer » de la partie ' + nReg + '), puis que la ligne « Tous les autres » de la table ' + owner + ' est entièrement en rouge barré.'],
+        ['Un éditeur voit encore la page de paramétrage', 'Vérifiez que vous avez cliqué sur « Enregistrer » (étape « Enregistrer » de la partie ' + nReg + '), puis que la ligne « Tous les autres » de la table ' + owner + ' est entièrement en rouge barré.'],
         ['Un éditeur ne peut plus saisir', 'Une ligne « Tous les autres » refuse trop. Sur les tables de données, laissez « Tous les autres » sans réglage, sauf si vous voulez la lecture seule.'],
         ['J\'ai quitté les Permissions avancées sans enregistrer', 'Les règles posées sont perdues. Reprenez la partie ' + nReg + ', puis cliquez sur « Enregistrer » avant de quitter la page.'],
-        o.sansInviter ? null : ['Une personne ajoutée n\'arrive pas à ouvrir le document', 'Vérifiez son adresse dans « Partager », « Gérer les utilisateurs ». Elle n\'est pas prévenue automatiquement : envoyez-lui vous-même le lien du document.']
+        o.sansInviter ? null : ['Une personne ajoutée n\'arrive pas à ouvrir le document', 'Vérifiez son adresse avec le bouton « Partager » du document, puis « Gérer les utilisateurs ». Elle n\'est pas prévenue automatiquement : envoyez-lui vous-même le lien du document.']
     ]).filter(Boolean).map(function (q) { return creer('details', { classe: 's-dg__q' }, [creer('summary', { texte: q[0] }), creer('p', { classe: 's-droits__texte', texte: q[1] })]); }));
     return creer('div', { classe: 'w-general s-droits-page s-dg' + (o.classe ? ' ' + o.classe : '') }, [
         creer('div', { classe: 's-droits__entete s-dg__entete' }, [creer('p', { classe: 's-dg__intro', texte: 'Marche à suivre pour ouvrir le document aux bonnes personnes, avec les bons droits.' }),
@@ -11089,7 +11172,7 @@ function guideDroitsDg(o) {
         bref,
         o.sansInviter ? null : partie(1, 'aSecInviter', 'Inviter les personnes', null, [inviter]),
         partie(nRol, 'aSecRoles', 'Choisir le bon rôle', o.chapoRoles || null, [roles, quiAdmin].concat(o.encarts || [])),
-        partie(nReg, 'aSecRegles', o.titreRegles || 'Protéger le paramétrage', o.chapoRegles || 'Les règles d\'accès décident qui voit la page Admin et qui peut changer les réglages du widget. Elles se posent dans « Permissions avancées ».', [
+        partie(nReg, 'aSecRegles', o.titreRegles || 'Protéger le paramétrage', o.chapoRegles || 'Les règles d\'accès décident qui voit la page de paramétrage et qui peut changer les réglages du widget. Elles se posent dans « Permissions avancées ».', [
             alerte('warning', null, 'Rien n\'est gardé tant que vous n\'avez pas cliqué sur « Enregistrer », en haut à gauche des Permissions avancées. Quitter la page avant efface toutes les règles posées.'),
         ].concat(o.avantRegles || []).concat([olRegles]).concat(o.apresRegles || [])),
         partie(nVer, 'aSecVerifier', 'Vérifier', 'Une minute pour être sûr que les règles font ce que vous attendez.', [verifier]),
@@ -11102,18 +11185,20 @@ function etapeDroits() {
         owner: titreOwner(),
         statutAdmin: function () {
             return creer('p', { classe: 's-droits__ligne s-dg__statut' }, [
-                creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon ' + (etat.pageProtegee ? 'fr-badge--success' : 'fr-badge--warning'), texte: etat.pageProtegee ? 'Page Admin prête' : 'Page Admin pas encore cachée' }),
+                creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon ' + (etat.pageProtegee ? 'fr-badge--success' : 'fr-badge--warning'), texte: etat.pageProtegee ? 'Page de paramétrage cachée' : 'Page de paramétrage pas encore cachée' }),
                 etat.pageProtegee ? null : mentionReserveSa('aReserverPageReserveDroits', reserveSa('cacher la page modifie la structure du document.'), 'span'),
                 etat.pageProtegee ? null : appliquerReserveSa(bouton('Cacher cette page', 'secondaire', 'eye-off-line', cacherPage, { petit: true, id: 'aReserverPageDroits' }), reserveSa('cacher la page modifie la structure du document.'), 'aReserverPageReserveDroits'),
                 etat.protection && !etat.protection.repliee ? bouton('Replier la vue de protection en haut de la page', 'secondaire', 'arrow-up-s-line', replierProtection, { petit: true, id: 'aReplierProtection' }) : null]);
         },
-        roles: [['Propriétaire', 'Les administrateurs des salles', 'Tout : paramétrer, valider ou refuser, voir les statistiques, gérer les droits.'],
-            ['Éditeur', 'Les agents', 'Réserver, modifier et annuler leurs propres réservations, une fois les règles posées.'],
-            ['Lecteur', 'Les personnes qui consultent', 'Voir le planning, sans pouvoir réserver.']],
-        confirmerPlus: pagesDuPlan(etat.cleConfig).some(function (x) { return !etat.copies[x].gestion; }) ? 'Envoyez-lui aussi le lien de la page « Réserver une salle ».' : 'La page « Réserver une salle » n\'est pas encore partagée : partagez-la dans « Partager » avant de donner son lien.',
-        carte3: 'Qui voit la page Admin et qui touche aux réservations des autres.',
-        alerteBref: 'Sans les règles d\'accès, un agent peut modifier les réservations des autres et voir la page Admin.',
-        coches: ['Il ne voit pas la page Admin.', 'Il réserve, modifie et annule ses propres réservations.', 'Il ne modifie pas les réservations des autres.']
+        roles: [['Propriétaire', 'Les admins du document', 'Tout : régler WuitSalles, gérer les personnes et leurs rôles, ouvrir le document, régler les droits ; et valider, comme les valideurs.'],
+            ['Éditeur', 'Les agents et les valideurs', 'Réserver, modifier et annuler leurs propres réservations ; les valideurs valident sur « ' + NOM_PAGE_TRAITEMENT + ' ».'],
+            ['Lecteur', 'Personne', 'Ce rôle ne permet pas de réserver : ne le donnez pas.']],
+        quiAdmin: 'Le rôle salles (Agent demandeur, Valideur) se règle dans « Les personnes » ; toute personne active réserve. Le rôle dans le document (Propriétaire, Éditeur) se règle avec le bouton « Partager » du document. Un valideur n\'a pas besoin d\'être propriétaire.',
+        avantRegles: [creer('p', { classe: 's-droits__texte', texte: 'Si votre document vient du modèle commun, ces règles sont déjà posées : vérifiez seulement avec « Voir en tant que ». Sinon, posez-les avant « Partager ».' })],
+        confirmerPlus: pagesDuPlan(etat.cleConfig).some(function (x) { return !etat.copies[x].gestion; }) ? 'Envoyez-lui aussi le lien de la page « Réserver une salle ».' : 'La page « Réserver une salle » n\'est pas encore partagée : partagez-la à l\'étape « Partager » avant de donner son lien.',
+        carte3: 'Qui voit la page de paramétrage et qui touche aux réservations des autres.',
+        alerteBref: 'Sans les règles d\'accès, un agent peut modifier les réservations des autres et voir la page de paramétrage.',
+        coches: ['Il ne voit pas la page de paramétrage.', 'Il réserve, modifie et annule ses propres réservations.', 'Il ne modifie pas les réservations des autres.']
     });
 }
 function resteAVerifier(c) {
@@ -11126,10 +11211,10 @@ function resteAVerifier(c) {
         l.push('La salle « Salle 1 » n\'a pas été renommée : donnez-lui son vrai nom dans « Les salles ».');
     }
     if (JSON.stringify(reglesDe(c)) === JSON.stringify(reglesDe({}))) {
-        l.push('Les règles sont encore celles de départ : vérifiez les jours, les horaires et la validation dans « Les règles ».');
+        l.push('Les règles sont encore celles de départ : vérifiez la durée, le délai, les jours de fermeture et la validation dans « Les règles ».');
     }
     if (!etat.pageProtegee) {
-        l.push('Cette page de paramétrage est visible par tous : cachez-la dans « Les droits » avant de donner accès aux agents.');
+        l.push(gestionCentrale() ? 'Cette page de paramétrage est visible par tous : faites-la cacher depuis la page Admin du document avant de donner accès aux agents.' : 'Cette page de paramétrage est visible par tous : cachez-la dans « Les droits » avant de donner accès aux agents.');
     }
     return l;
 }
@@ -11171,12 +11256,12 @@ function etapeGeneral(partie) {
     var col3;
     if (etat.editionPage) {
         col3 = creer('section', { classe: 'w-section', attrs: { 'aria-labelledby': 'aSecConsult' } }, [
-            creer('div', { classe: 'w-champ-aide w-opt' }, [creer('h3', { classe: 'w-c3__titre', id: 'aSecConsult', texte: 'Page des utilisateurs' })]),
+            creer('div', { classe: 'w-champ-aide w-opt' }, [creer('h3', { classe: 'w-c3__titre', id: 'aSecConsult', texte: 'La page des agents' })]),
             creer('p', { classe: 'w-page-sous-titre', texte: etat.editionPage.badge ? 'Modifier la page' : 'Nouvelle page' })].concat(formulairePage()));
     }
     else {
         col3 = creer('section', { classe: 'w-section', attrs: { 'aria-labelledby': 'aSecConsult' } }, [
-            creer('div', { classe: 'w-champ-aide w-opt' }, [creer('h3', { classe: 'w-c3__titre', id: 'aSecConsult', texte: 'Page des utilisateurs' })]),
+            creer('div', { classe: 'w-champ-aide w-opt' }, [creer('h3', { classe: 'w-c3__titre', id: 'aSecConsult', texte: 'La page des agents' })]),
             lst.childNodes.length ? lst : null,
             !aAgents && pageAgentsDoc ? creer('p', { classe: 'w-texte' }, ['Une seule page pour les agents : « ', creer('strong', { texte: etat.nomsPages[pageAgentsDoc] }), ' ». Pour y montrer ce planning, modifiez-la (crayon) et cochez ce planning.']) : null,
             aAgents || pageAgentsDoc ? null : avantPublication(c),
@@ -11186,7 +11271,7 @@ function etapeGeneral(partie) {
                 creer('p', { classe: 'w-texte', texte: 'La page des valideurs et des gestionnaires : toutes les réservations (ouvertes en premier), réservations à traiter, planning, annulations et statistiques. Elle est cachée aux agents.' }),
                 mentionReserveSa('aPageTraitementReserve', reserveSa('partager crée une page dans le document.')),
                 appliquerReserveSa(bouton('Partager la page « ' + NOM_PAGE_TRAITEMENT + ' »', 'secondaire', 'send-plane-line', publierPageTraitement, { id: 'aPageTraitement' }), reserveSa('partager crée une page dans le document.'), 'aPageTraitementReserve')]) : null,
-            creer('p', { classe: 'w-mention fr-mt-2w', texte: 'Qui voit chaque page se règle dans les droits du document.' })
+            gestionCentrale() ? blocAdminCentral('aAdminPartager') : creer('p', { classe: 'w-mention fr-mt-2w', texte: 'Qui voit chaque page et chaque réservation se règle dans « Les droits ».' })
         ]);
     }
     if (partie === 'publier') {
@@ -11194,7 +11279,7 @@ function etapeGeneral(partie) {
             : 'Partager crée une page : « Réserver une salle », pour les agents. La page « ' + NOM_PAGE_TRAITEMENT + ' », pour les valideurs et les gestionnaires, s\'ajoute quand une validation ou des demandes particulières sont prévues (« Les règles », « Le formulaire »).' }), grilleParam([[col3, blocFormulaireAcces()]], '2-1')]);
     }
     if (partie === 'droits') {
-        return creer('div', { classe: 'w-general' }, [grilleParam([[col2]], '2-1'), creer('p', { classe: 'w-texte fr-mt-2w' }, ['Le rôle salles (Agent, Valideur) se règle dans « Les personnes ». Les demandes d\'accès se traitent dans la page Admin du document quand il a le formulaire commun de demande d\'accès, sinon dans l\'onglet « Demandes d\'accès » de « Les personnes ».'])]);
+        return creer('div', { classe: 'w-general' }, [grilleParam([[col2]], '2-1'), creer('p', { classe: 'w-texte fr-mt-2w' }, ['Le rôle salles (Agent demandeur, Valideur) se règle dans « Les personnes ». Les demandes d\'accès se traitent dans la page Admin du document quand il a le formulaire commun de demande d\'accès, sinon dans l\'onglet « Demandes d\'accès » de « Les personnes ».'])]);
     }
 }
 function validerEtape(nom) {
@@ -11683,7 +11768,7 @@ function tablePersonnes() {
     return Object.keys(etat.meta.tables || {}).filter(function (t) { return /^PERSONNES_DU_POSTE/i.test(t) && infoColonne(t, 'EMAIL'); }).sort(function (a, b) { return a.length - b.length; })[0] || null;
 }
 async function assurerPersonnes() {
-    if (etat.niveauAcces !== 'full' || !estConsoleAdmin()) {
+    if (etat.niveauAcces !== 'full' || !estConsoleAdmin() || gestionCentrale()) {
         return tablePersonnes();
     }
     var t = tablePersonnes();
@@ -11803,26 +11888,22 @@ async function identifierPersonne() {
         if (typeof nouvel !== 'number') {
             return;
         }
-        var d = personnesDe(await lireTable(t));
-        var ligne = d.filter(function (p) { return p.id === nouvel; })[0];
-        var email = ligne ? ligne.creePar : '';
+        var d = [];
+        var email = '';
+        try {
+            d = personnesDe(await lireTable(t));
+            var ligne = d.filter(function (p) { return p.id === nouvel; })[0];
+            email = ligne ? ligne.creePar : '';
+        }
+        finally {
+            await retirerLigneProvisoire(t, nouvel);
+        }
         if (!email) {
-            await agir([['RemoveRecord', t, nouvel]]);
             return;
         }
-        var deja = d.filter(function (p) { return p.id !== nouvel && p.email === email; })[0];
-        if (deja) {
-            await agir([['RemoveRecord', t, nouvel], ['UpdateRecord', t, deja.id, { CONNEXION: cx }]]);
-            deja.connexion = cx;
-            etat.moi = deja;
-        }
-        else {
-            var n = nomDepuisAdresse(email);
-            await agir([['UpdateRecord', t, nouvel, { EMAIL: email, PRENOM: n.prenom, NOM: n.nom, CONNEXION: cx }]]);
-            etat.moi = Object.assign(ligne, { email: email, prenom: n.prenom, nom: n.nom, role: 'Agent', actif: true, connexion: cx });
-        }
-        var orphelines = d.filter(function (p) { return p.id !== nouvel && p.id !== etat.moi.id && !p.email && !p.prenom && !p.nom && !p.service && !p.connexion && p.creePar === email; }).map(function (p) { return p.id; });
-        etat.personnes = d.filter(function (p) { return p.id !== nouvel && p.id !== etat.moi.id && orphelines.indexOf(p.id) === -1; }).concat([etat.moi]);
+        var deja = d.filter(function (p) { return p.id !== nouvel && p.email === email; })[0] || null;
+        var orphelines = d.filter(function (p) { return p.id !== nouvel && p !== deja && !p.email && !p.prenom && !p.nom && !p.service && !p.connexion && p.creePar === email; }).map(function (p) { return p.id; });
+        etat.personnes = d.filter(function (p) { return p.id !== nouvel && p !== deja && orphelines.indexOf(p.id) === -1; }).concat(deja ? [deja] : []);
         if (orphelines.length) {
             try {
                 await agir([['BulkRemoveRecord', t, orphelines]]);
@@ -11831,6 +11912,13 @@ async function identifierPersonne() {
                 logSecurite('INFO', 'Lignes provisoires de la personne non retirées', eO);
             }
         }
+        if (!deja) {
+            logSecurite('INFO', 'Personne absente de la table des personnes : aucune inscription automatique');
+            return;
+        }
+        await agir([['UpdateRecord', t, deja.id, { CONNEXION: cx }]]);
+        deja.connexion = cx;
+        etat.moi = deja;
         try {
             window.localStorage.setItem(cleStockage('moi'), JSON.stringify({ id: etat.moi.id, email: etat.moi.email }));
         }
@@ -11842,6 +11930,15 @@ async function identifierPersonne() {
         logSecurite('AVERTISSEMENT', 'Personne connectée non reconnue', e);
     }
 }
+async function retirerLigneProvisoire(t, id) {
+    try {
+        await agir([['RemoveRecord', t, id]]);
+    }
+    catch (e) {
+        logSecurite('AVERTISSEMENT', 'Ligne provisoire de reconnaissance non retirée (droits du document)', e);
+    }
+}
+function libelleRoleSalles(r) { return r === 'Agent' ? 'Agent demandeur' : r; }
 var AIDES_ROLES_SALLES = { 'Agent': 'réserve des salles', 'Valideur': 'valide les réservations des salles qui le demandent' };
 var _pers = { onglet: 'actifs', q: '', tri: { col: 0, sens: 'asc' }, effacer: null };
 function accesPropreSalles() { return !!tableAccesSalles() && !formulaireCommun(); }
@@ -11870,7 +11967,7 @@ function choixRoleSalles(nom, role) {
     ROLES_SALLES.forEach(function (r, i) {
         var rd = creer('input', { attrs: { type: 'radio', name: nom, id: nom + i, value: r }, coche: r === role });
         fs.appendChild(creer('div', { classe: 'fr-fieldset__element' }, [creer('div', { classe: 'fr-radio-group' }, [rd,
-            creer('label', { classe: 'fr-label', attrs: { 'for': nom + i } }, [r, creer('span', { classe: 'fr-hint-text', texte: AIDES_ROLES_SALLES[r] })])])]));
+            creer('label', { classe: 'fr-label', attrs: { 'for': nom + i } }, [libelleRoleSalles(r), creer('span', { classe: 'fr-hint-text', texte: AIDES_ROLES_SALLES[r] })])])]));
     });
     return fs;
 }
@@ -11890,6 +11987,9 @@ function echecPersonnes(e, quoi) {
     afficherErreur(estRefusEcriture(e) ? 'Vos droits ne permettent pas de modifier la liste des personnes.' : quoi + ' Réessayez.', e);
 }
 async function ecrirePersonnes(actions, succes, focus) {
+    if (gestionCentrale()) {
+        return refusCentral();
+    }
     try {
         await agir(actions);
     }
@@ -11977,7 +12077,7 @@ function remplirPersonnesSalles(corps) {
     var q = norm(_pers.q);
     var cles = [function (p) { return norm(nomListePersonne(p)); }, function (p) { return p.email; }, function (p) { return norm(p.service); }, function (p) { return p.role; }];
     var l = (etat.personnes || []).filter(function (p) { return (_pers.onglet === 'inactifs') === !p.actif; })
-        .filter(function (p) { return !q || norm([p.prenom, p.nom, p.email, p.service, p.role].join(' ')).indexOf(q) !== -1; });
+        .filter(function (p) { return !q || norm([p.prenom, p.nom, p.email, p.service, libelleRoleSalles(p.role)].join(' ')).indexOf(q) !== -1; });
     var k = cles[_pers.tri.col] || cles[0];
     l.sort(function (a, b) { return (_pers.tri.sens === 'asc' ? 1 : -1) * (String(k(a)).localeCompare(String(k(b)), 'fr') || nomListePersonne(a).localeCompare(nomListePersonne(b), 'fr')); });
     if (!l.length) {
@@ -12011,16 +12111,16 @@ function remplirPersonnesSalles(corps) {
     var tb = creer('tbody', {}, l.map(function (p, i) {
         var lien = creer('button', { classe: 's-pers-lien', id: 'aP' + i, attrs: { type: 'button' }, texte: nomListePersonne(p) });
         lien.addEventListener('click', function () { ouvrirFichePersonneSalles(p); });
-        return creer('tr', {}, [creer('th', { attrs: { scope: 'row' } }, [lien]), creer('td', { texte: p.email + (dbl[p.email] > 1 ? ' · en double' : '') }), creer('td', { texte: p.service || '' }), creer('td', { texte: p.role })]);
+        return creer('tr', {}, [creer('th', { attrs: { scope: 'row' } }, [lien]), creer('td', { texte: p.email + (dbl[p.email] > 1 ? ' · en double' : '') }), creer('td', { texte: p.service || '' }), creer('td', { texte: libelleRoleSalles(p.role) })]);
     }));
     corps.appendChild(creer('div', { classe: 's-pers-tableau' }, [creer('table', {}, [creer('caption', { classe: 'fr-sr-only', texte: 'Personnes du poste : ' + pluriel(l.length, 'personne') }), creer('thead', {}, [tr]), tb])]));
 }
 function corpsAccesSalles() {
     var l = accesSallesATraiter().sort(function (a, b) { return (a.recue || 0) - (b.recue || 0); });
     if (!l.length) {
-        return [creer('p', { classe: 'w-texte', texte: 'Aucune demande en attente. Le lien du formulaire se trouve dans « Partager ».' })];
+        return [creer('p', { classe: 'w-texte', texte: formulaireCommun() ? 'Aucune demande d\'accès ici : ce document a un formulaire commun, les demandes arrivent dans la page Admin du document.' : 'Aucune demande d\'accès en attente. Le lien du formulaire se trouve à l\'étape « Partager ».' })];
     }
-    return [creer('p', { classe: 'w-mention', texte: 'Après l\'acceptation, ajoutez la personne dans « Partager » avec le rôle Éditeur et prévenez-la vous-même : aucun message n\'est envoyé automatiquement.' }),
+    return [creer('p', { classe: 'w-mention', texte: 'Après l\'acceptation, ajoutez la personne avec le bouton « Partager » du document (rôle Éditeur) et prévenez-la vous-même : aucun message n\'est envoyé automatiquement.' }),
         creer('ul', { classe: 's-acces' }, l.map(function (a, k) {
             return creer('li', { classe: 's-acces__item' }, [
                 creer('div', { classe: 's-acces__texte' }, [creer('strong', { texte: a.email }), a.recue !== null ? creer('span', { classe: 'w-mention', texte: 'Reçue le ' + texteMur(a.recue, true) }) : null]),
@@ -12031,6 +12131,9 @@ function corpsAccesSalles() {
         }))];
 }
 function ouvrirAjoutPersonneSalles() {
+    if (gestionCentrale()) {
+        return refusCentral();
+    }
     var f = { prenom: saisie('npPrenom', ''), nom: saisie('npNom', ''), email: saisie('npEmail', '', { type: 'email' }), liste: saisie('npListe', '', { multiligne: true, lignes: 4, indice: 'prenom.nom@exemple.fr' }) };
     f.srv = liste('npService', servicesPersonnes('').map(function (s) { return { valeur: s, libelle: s }; }), '', { vide: 'Choisir' });
     sansAutoremplissage([f.prenom, f.nom, f.email, f.liste]);
@@ -12088,7 +12191,7 @@ function ouvrirAjoutPersonneSalles() {
             }
         });
         await ecrirePersonnes(act, (adresses.length > 1 ? pluriel(adresses.length, 'personne ajoutée', 'personnes ajoutées') : 'Personne ajoutée') + '.' + (reactivees.length ? ' ' + reactivees.join(', ') + (reactivees.length > 1 ? ' étaient inactives : elles sont réactivées pour tous les outils du poste.' : ' était inactive : elle est réactivée pour tous les outils du poste.') : '')
-            + ' Ajoutez aussi l\'adresse dans « Partager » et prévenez la personne vous-même.', 'aAjoutPers');
+            + ' Ajoutez aussi l\'adresse avec le bouton « Partager » du document et prévenez la personne vous-même.', 'aAjoutPers');
     };
     var rendre = function (focus) {
         var mode = creer('fieldset', { classe: 'fr-fieldset', attrs: { 'aria-labelledby': 'npModeLeg' } }, [creer('legend', { classe: 'fr-fieldset__legend', id: 'npModeLeg', texte: 'Ajouter' })]);
@@ -12179,6 +12282,9 @@ function ouvrirFichePersonneSalles(p) {
         pied: [creer('span', { classe: 'w-pousse' }), bouton('Annuler', 'secondaire', null, fermerModale, { id: 'fiNon' }), bouton('Enregistrer', null, null, enregistrer, { id: 'fiEnr', desactive: etat.niveauAcces !== 'full' })] });
 }
 function ouvrirServicesSalles() {
+    if (gestionCentrale()) {
+        return refusCentral();
+    }
     var services = servicesPersonnes('');
     var depart = services.slice();
     var rendre = function (focus) {
@@ -12286,7 +12392,7 @@ function majAValiderAgent() {
         creer('ul', { classe: 's-aval-agent__liste' }, l.slice(0, 30).map(function (it, k) {
             var sl = salleParCle(it.couloirs[0]);
             var qui = texteValeur(it, etat.config.colDemandeur);
-            return creer('li', { classe: 's-aval-agent__ligne' }, [creer('p', { classe: 's-aval-agent__texte' }, [creer('strong', { texte: (sl ? sl.nom + ' · ' : '') + majusculeInitiale(texteJourCourt(Math.floor(it.s / JOUR) * JOUR)) + ', ' + texteHeureMur(it.s) + ' - ' + texteHeureMur(it.e) }),
+            return creer('li', { classe: 's-aval-agent__ligne' }, [creer('p', { classe: 's-aval-agent__texte' }, [creer('strong', { texte: (sl ? sl.nom + ' · ' : '') + majusculeInitiale(texteJourCourt(Math.floor(it.s / JOUR) * JOUR)) + ', ' + texteHeureMur(it.s) + ' - ' + texteFinMur(it.e) }),
                     creer('span', { classe: 's-aval-agent__qui', texte: [it.titre, qui].filter(Boolean).join(' · ') })]),
                 bouton('Valider', null, null, function () { return changerStatut(it, sv.validee, 'validee'); }, { petit: true, id: 'pAvOui' + k, aria: 'Valider la réservation ' + it.titre }),
                 bouton('Refuser', 'tertiaire', null, function () { return changerStatut(it, sv.refusee, 'refusee'); }, { petit: true, id: 'pAvNon' + k, aria: 'Refuser la réservation ' + it.titre })]);
@@ -12633,8 +12739,8 @@ function reservationsQuiGenent(cleSalle, s, e, excluId) {
 }
 function texteCreneau(s, e) {
     var memeJour = Math.floor(s / JOUR) === Math.floor((e - 1) / JOUR);
-    return memeJour ? majusculeInitiale(texteJourLong(Math.floor(s / JOUR) * JOUR)) + ', de ' + texteHeureMur(s) + ' à ' + texteHeureMur(e)
-        : 'Du ' + texteMur(s, true) + ' au ' + texteMur(e, true);
+    return memeJour ? majusculeInitiale(texteJourLong(Math.floor(s / JOUR) * JOUR)) + ', de ' + texteHeureMur(s) + ' à ' + texteFinMur(e)
+        : 'Du ' + texteMur(s, true) + ' au ' + texteFinMurDate(e);
 }
 function heuresPossibles(r, fin) {
     var l = [];
@@ -12861,7 +12967,7 @@ function dessinerOccupation(tl, evs, v) {
             bl.style.color = st.texte;
             var hd = bl.querySelector('.c-ev__heure');
             if (hd && !ev.jour) {
-                hd.textContent = texteHeureMur(ev.s) + ' - ' + texteHeureMur(ev.e);
+                hd.textContent = texteHeureMur(ev.s) + ' - ' + texteFinMur(ev.e);
             }
             piste.appendChild(bl);
         });
@@ -12935,7 +13041,7 @@ function rendreSallesVue() {
         if (s.capacite !== null) {
             lignes.push(creer('li', {}, [creer('span', { classe: 'fr-icon-team-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), ' ' + pluriel(s.capacite, 'place')]));
         }
-        lignes.push(creer('li', {}, [creer('span', { classe: 'fr-icon-time-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), ' ' + (enCours ? 'Occupée jusqu\'à ' + texteHeureMur(enCours.e) : 'Libre en ce moment')
+        lignes.push(creer('li', {}, [creer('span', { classe: 'fr-icon-time-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), ' ' + (enCours ? 'Occupée jusqu\'à ' + texteFinMur(enCours.e) : 'Libre en ce moment')
                 + (prochaine ? ' · prochaine réservation : ' + texteMur(prochaine.s, true) : '')]));
         var actions = [bouton('Voir le planning', 'discret', 'calendar-line', function () { f.couloir = s.cle; etat.v.mode = 'occupation'; memoriserEtatVue(); afficherVue('plan', true); }, { petit: true, id: 'sPlanning' + k, aria: 'Voir le planning de ' + s.nom })];
         if (etat.peutModifier && etat.temoinParam) {
@@ -12981,7 +13087,7 @@ function ouvrirSalle(s) {
     var fiche = creer('div', { classe: 'w-fiche' });
     colonnesFicheSalle().forEach(function (colId, k) {
         var v = s ? valeurSalle(d, s.i, colId) : (colId === rc.active ? true : null);
-        var e = editeurColonne(colId, v, 'S' + k, !s, null, ts);
+        var e = editeurColonne(colId, v, 'S' + k, !s, null, ts, s ? s.id : null);
         if (e.lire) {
             editeurs.push({ col: colId, e: e });
         }
@@ -13525,7 +13631,7 @@ function etapeRegles() {
     });
     blocs.push(blocNumerote(1, 'Comment réserve-t-on dans votre poste ?', 'Ce choix remplit les réglages de l\'étape. Tout reste modifiable ensuite.', [tuiles]));
     var radiosV = creer('div', { classe: 's-tuiles s-tuiles--3', attrs: { role: 'radiogroup', 'aria-label': 'Validation' } });
-    [['jamais', 'Jamais'], ['toujours', 'Toujours'], ['salles', 'Pour les salles qui le demandent']].forEach(function (x) {
+    [['jamais', 'Jamais'], ['toujours', 'Toujours'], ['salles', 'Validation pour certaines salles']].forEach(function (x) {
         var rd = creer('input', { attrs: { type: 'radio', name: 'aValidation', id: 'aVal_' + x[0] }, coche: r.validation === x[0] });
         rd.addEventListener('change', function () { if (rd.checked) {
             r.validation = x[0];
@@ -14030,7 +14136,7 @@ function rendreFicheSalle(zone, s) {
         var cb = creer('input', { attrs: { type: 'checkbox', id: 'sValid' }, coche: val(rc.validation) === true });
         cb.addEventListener('change', function () { var ch = {}; ch[rc.validation] = cb.checked; relayer(ecrireSalle(s.id, ch, 'Validation').then(majListe), 'Validation'); });
         champs.push(marquerSec(creer('div', { classe: 'fr-checkbox-group s-encadre' }, [cb, creer('label', { classe: 'fr-label', attrs: { 'for': 'sValid' } }, ['Les réservations de cette salle sont validées par un gestionnaire',
-            creer('span', { classe: 'fr-hint-text', texte: reglesDe(c).validation === 'salles' ? 'Elles restent « En attente » jusqu\'à sa réponse.' : 'Pris en compte si la validation est « Pour les salles qui le demandent » (étape « Les règles »).' })])]), '3'));
+            creer('span', { classe: 'fr-hint-text', texte: reglesDe(c).validation === 'salles' ? 'Elles restent « En attente » jusqu\'à sa réponse.' : 'Pris en compte avec le choix « Validation pour certaines salles » (étape « Les règles »).' })])]), '3'));
     }
     var p = c.reglesSalles = c.reglesSalles || {};
     var propres = p[s.cle] = p[s.cle] || {};
@@ -14227,7 +14333,7 @@ function blocPhotoSalle(s, colId, v) {
     var ids = idsPJ(v);
     var zone = creer('div', { classe: 'fr-input-group' }, [creer('p', { classe: 'fr-label fr-mb-1v', texte: 'Photo' })]);
     if (ids.length) {
-        zone.appendChild(creer('div', { classe: 's-vignettes' }, ids.map(function (id) { return imagePJ(id, 'Photo de ' + s.nom, 's-photo s-photo--vignette'); })));
+        zone.appendChild(creer('div', { classe: 's-vignettes' }, ids.map(function (id) { return imagePJ(id, 'Photo de ' + s.nom, 's-photo s-photo--vignette', cellulePJ(tableSalles(etat.config), colId, s.id)); })));
     }
     var fichier = creer('input', { classe: 'fr-sr-only', id: 'sPhotoFichier', attrs: { type: 'file', accept: 'image/png,image/jpeg,image/webp' } });
     fichier.addEventListener('change', function () {
@@ -14778,8 +14884,11 @@ function rendreStatistiques(visibles) {
     var grille = creer('div', { classe: 's-chaleur', attrs: { role: 'table', 'aria-label': 'Heures de pointe' } });
     grille.style.gridTemplateColumns = '3rem repeat(' + Math.max(1, h1 - h0) + ', minmax(0, 1fr))';
     grille.appendChild(creer('span', { attrs: { role: 'columnheader' } }));
-    for (var h = h0; h < h1; h++) {
-        grille.appendChild(creer('span', { classe: 's-chaleur__heure', texte: h + ' h', attrs: { role: 'columnheader' } }));
+    for (var h = h0; h < h1; h += 3) {
+        var nbH = Math.min(3, h1 - h);
+        var eh = creer('span', { classe: 's-chaleur__heure', texte: String(h), attrs: { role: 'columnheader', 'aria-colspan': String(nbH), 'aria-label': 'De ' + h + ' h à ' + (h + nbH) + ' h' } });
+        eh.style.gridColumn = 'span ' + nbH;
+        grille.appendChild(eh);
     }
     joursO.forEach(function (j) {
         grille.appendChild(creer('span', { classe: 's-chaleur__jour', texte: majusculeInitiale(JOURS_NOMS[j].slice(0, 3)), attrs: { role: 'rowheader' } }));
@@ -14806,7 +14915,7 @@ function rendreStatistiques(visibles) {
     }
     var tQ = creer('table', { classe: 's-table' }, [creer('tbody', {}, Object.keys(qui).sort(function (x, y) { return qui[y] - qui[x]; }).slice(0, 8).map(function (k) { return creer('tr', {}, [creer('td', { texte: k }), creer('td', { classe: 's-num', texte: String(qui[k]) })]); }))]);
     zone.appendChild(creer('div', { classe: 's-stats__grille' }, [
-        carte('Occupation par salle', 'Heures réservées sur les heures d\'ouverture, sans les réservations annulées ou refusées.', occ.length ? barres : creer('p', { classe: 'w-mention', texte: 'Aucune salle.' })),
+        carte('Occupation par salle', 'Heures réservées sur les heures où chaque salle peut être réservée (24 heures par jour, ou ses horaires propres), hors jours de fermeture, sans les réservations annulées ou refusées.', occ.length ? barres : creer('p', { classe: 'w-mention', texte: 'Aucune salle.' })),
         carte('Heures de pointe', 'Plus la case est foncée, plus les salles sont prises à cette heure.', grille),
         carte('Taille des salles', 'Personnes attendues comparées aux places.', tbA.childNodes.length ? tAdeq : creer('p', { classe: 'w-mention', texte: 'Le nombre de personnes ou la capacité des salles n\'est pas connu.' })),
         carte('Qui réserve le plus', colQui ? 'D\'après la colonne « ' + libelleLisible(infoColonne(c.table, colQui).label) + ' ».' : 'Aucune colonne du demandeur.', tQ)
@@ -15306,7 +15415,7 @@ function etapeSalle(res) {
             etats.push(creer('p', { classe: 'fr-message fr-message--error s-salle__etat', texte: pluriel(a.prises.length, 'date prise', 'dates prises') + ' sur ' + a.total + ' : ' + a.prises.slice(0, 3).map(function (o) { return texteMur(Math.floor(o.s / JOUR) * JOUR, false); }).join(', ') + (a.prises.length > 3 ? '…' : '') + '.' }));
         }
         else if (a.gene.length) {
-            etats.push(creer('p', { classe: 'fr-message fr-message--error s-salle__etat', texte: 'Déjà réservée : ' + a.gene.slice(0, 2).map(function (x) { return texteHeureMur(x.s) + ' - ' + texteHeureMur(x.e); }).join(', ') + (r.tampon ? ' (avec ' + texteMinutes(r.tampon) + ' libres entre deux réservations)' : '') + '.' }));
+            etats.push(creer('p', { classe: 'fr-message fr-message--error s-salle__etat', texte: 'Déjà réservée : ' + a.gene.slice(0, 2).map(function (x) { return texteHeureMur(x.s) + ' - ' + texteFinMur(x.e); }).join(', ') + (r.tampon ? ' (avec ' + texteMinutes(r.tampon) + ' libres entre deux réservations)' : '') + '.' }));
         }
         else if (a.regle) {
             etats.push(creer('p', { classe: 'fr-message fr-message--error s-salle__etat', texte: a.regle }));
@@ -15525,7 +15634,7 @@ function carteSalleReservation(s, jour) {
     var eqS = (s.visio && !s.equipements.some(function (x) { return normalizer(x).indexOf('visio') !== -1; }) ? ['Visioconférence'] : []).concat(s.equipements);
     var servS = servicesSalle(s);
     return teinterSalle(creer('div', { classe: 's-carte-salle' }, [
-        jour !== null && s.photos && s.photos.length ? imagePJ(s.photos[0], 'Photo de ' + s.nom, 's-photo s-photo--carte') : null,
+        jour !== null && s.photos && s.photos.length ? imagePJ(s.photos[0], 'Photo de ' + s.nom, 's-photo s-photo--carte', cellulePhoto(s)) : null,
         creer('h3', { classe: 's-carte-salle__nom', texte: s.nom }),
         jour !== null ? creer('p', { classe: 's-carte-salle__jour', texte: majusculeInitiale(texteJourLong(jour)) }) : null,
         infos.length ? creer('p', { classe: 's-carte-salle__infos' }, infos) : null,
@@ -16304,7 +16413,7 @@ function dureesProposees(r, de) {
 }
 function texteDureeSalle(m, de, r) {
     if (typeof de === 'number' && m === r.fermeture * 60 - de) {
-        return r.fermeture === 24 ? 'Jusqu\'à minuit' : 'Jusqu\'à la fermeture (' + texteHeure(r.fermeture) + ')';
+        return r.fermeture === 24 ? 'Jusqu\'à 24:00' : 'Jusqu\'à la fermeture (' + texteHeure(r.fermeture) + ')';
     }
     if (m >= 1440) {
         return Math.round(m / 1440) + 1 + ' jours';
@@ -16470,7 +16579,7 @@ function remplirResultats(z, L) {
             var ul = creer('ul', { classe: 's-creneaux', attrs: { 'aria-label': 'Créneaux libres, ' + a.s.nom } });
             a.cr.forEach(function (x) {
                 var fin = Math.min(x[1], x[0] + L.duree * 60);
-                var hf = x[1] % JOUR === 0 ? '24:00' : texteHeureMur(x[1]);
+                var hf = texteFinMur(x[1]);
                 ul.appendChild(creer('li', {}, [bouton(texteHeureMur(x[0]) + ' - ' + hf, 'secondaire', null, function () {
                         ouvrirConfirmation({ salle: a.s.cle, debut: x[0], fin: fin, participants: a.k.p, equip: L.equip.filter(function (y) { return a.s.equipements.indexOf(y) !== -1; }) });
                     }, { petit: true, aria: 'Réserver ' + a.s.nom + ' à partir de ' + texteHeureMur(x[0]) + ', libre jusqu\'à ' + hf })]));
@@ -16561,7 +16670,7 @@ function remplirResultats(z, L) {
                 var memeJ = Math.floor(x.s / JOUR) * JOUR === Math.floor(s0 / JOUR) * JOUR;
                 var occsX = occurrencesRecherche(L, x.s, x.e);
                 ul.appendChild(creer('li', { classe: 's-alternative' }, [
-                    creer('p', { classe: 's-alternative__quand' }, [creer('strong', { texte: (memeJ ? 'Même jour' : texteJourCourt(Math.floor(x.s / JOUR) * JOUR)) + ', ' + texteHeureMur(x.s) + ' - ' + texteHeureMur(x.e) }),
+                    creer('p', { classe: 's-alternative__quand' }, [creer('strong', { texte: (memeJ ? 'Même jour' : texteJourCourt(Math.floor(x.s / JOUR) * JOUR)) + ', ' + texteHeureMur(x.s) + ' - ' + texteFinMur(x.e) }),
                         occsX.length > 1 ? creer('span', { classe: 'w-mention', texte: ' · chaque ' + JOURS_NOMS[rangJour(x.s)] + ' (' + pluriel(occsX.length, 'date') + ')' }) : null]),
                     creer('ul', { classe: 's-cartes-libres' }, x.salles.slice(0, 3).map(function (s) { return carteResultat(s, L, x.s, x.e, occsX, null, null); })),
                     x.salles.length > 3 ? creer('p', { classe: 'w-mention', texte: 'Et ' + pluriel(x.salles.length - 3, 'autre salle', 'autres salles') + '.' }) : null
@@ -16808,8 +16917,11 @@ function majBadgeAcces() {
 }
 function accesSallesATraiter() { return (etat.accesSalles || []).filter(function (a) { return a.statut === 'À traiter'; }); }
 async function traiterAccesSalles(a, accepter, k) {
+    if (gestionCentrale()) {
+        return refusCentral();
+    }
     if (!adresseAccesValide(a.email) && accepter) {
-        afficherErreur('Cette adresse n\'est pas valide : ajoutez la personne vous-même dans « Partager », avec la bonne adresse.');
+        afficherErreur('Cette adresse n\'est pas valide : ajoutez la personne vous-même avec le bouton « Partager » du document, avec la bonne adresse.');
         return;
     }
     if (!accepter) {
@@ -16827,7 +16939,7 @@ async function traiterAccesSalles(a, accepter, k) {
             afficherSucces('Demande refusée.');
         }
         else {
-            toast('Demande acceptée. Pour lui ouvrir le document, ajoutez son adresse dans « Partager », « Gérer les utilisateurs », avec le rôle Éditeur, puis prévenez la personne vous-même : aucun message n\'est envoyé automatiquement.',
+            toast('Demande acceptée. Pour lui ouvrir le document, ajoutez son adresse avec le bouton « Partager » du document, puis « Gérer les utilisateurs », avec le rôle Éditeur, puis prévenez la personne vous-même : aucun message n\'est envoyé automatiquement.',
                 { type: 'info', duree: 20000, action: { libelle: 'Copier l\'adresse', icone: 'file-copy-line', id: 'wCopierAdr', fn: function () { return copierTexte(a.email, null, 'Adresse copiée.'); } } });
         }
         redessinerEtape(document.getElementById('sAccOui' + k) ? 'sAccOui' + k : 'aPO_acces');
@@ -16855,14 +16967,58 @@ function formulairesAcces(d) {
     }
     return l;
 }
-var MSG_FORMULAIRE_COMMUN = 'Ce document a un formulaire de demande d\'accès commun à tous les services. Les demandes arrivent dans la page de paramétrage générale du document, où chaque personne reçoit aussi son rôle dans ce service.';
+var CLE_ADMIN_CENTRAL = 'ADMIN_CENTRAL';
+function lireAdminCentral(v) {
+    var o = null;
+    try {
+        o = typeof v === 'string' ? JSON.parse(v) : v;
+    }
+    catch (e) {
+        logSecurite('AVERTISSEMENT', 'ADMIN_CENTRAL illisible : gestion locale des personnes et des droits', e);
+        return null;
+    }
+    if (!o || typeof o !== 'object' || Array.isArray(o) || o.actif !== true) {
+        return null;
+    }
+    var vue = typeof o.vue === 'number' && isFinite(o.vue) && o.vue > 0 && Math.floor(o.vue) === o.vue ? o.vue : null;
+    return { page: typeof o.page === 'string' && o.page.trim() ? o.page.trim().slice(0, 120) : null, vue: vue };
+}
+function gestionCentrale() { return !!etat.adminCentral; }
+async function lireAdresseDocument() {
+    etat.urlDoc = null;
+    try {
+        var j = await gristAvecTimeout(grist.docApi.getAccessToken({ readOnly: true }), 15000);
+        var m = j && typeof j.baseUrl === 'string' ? /^(https:\/\/[^/]+(?:\/o\/[^/]+)?)\/api\/docs\/([^/?#]+)/.exec(j.baseUrl) : null;
+        if (m) {
+            etat.urlDoc = { base: m[1], doc: m[2] };
+        }
+    }
+    catch (e) {
+        logSecurite('INFO', 'Adresse du document non lue : pas de lien direct vers la page Admin', e);
+    }
+}
+function lienPage(vue) { return etat.urlDoc && vue ? etat.urlDoc.base + '/doc/' + encodeURIComponent(etat.urlDoc.doc) + '/p/' + encodeURIComponent(vue) : null; }
+function texteAdminCentral() {
+    var p = etat.adminCentral && etat.adminCentral.page;
+    return 'Les personnes, leurs rôles, les services et les règles d\'accès se gèrent dans la page Admin du document' + (p ? ' (« ' + p + ' »).' : '.');
+}
+function blocAdminCentral(id) {
+    var url = etat.adminCentral ? lienPage(etat.adminCentral.vue) : null;
+    return creer('p', { classe: 'w-texte', id: id || null }, [texteAdminCentral(), url ? ' ' : null,
+        url ? creer('a', { classe: 'fr-link fr-link--sm fr-icon-arrow-right-line fr-link--icon-right', id: (id || 'aAdmin') + 'Lien', texte: 'Ouvrir la page Admin', attrs: { href: url, target: '_top' } }) : null]);
+}
+function refusCentral() {
+    logSecurite('AVERTISSEMENT', 'Écriture de personne, de rôle ou de service refusée : gestion centralisée dans la page Admin');
+    afficherErreur(texteAdminCentral());
+}
+var MSG_FORMULAIRE_COMMUN = 'Ce document a un formulaire de demande d\'accès commun à tous les services. Les demandes arrivent dans la page Admin du document, où chaque personne reçoit aussi son rôle dans ce service.';
 function formulaireCommun() { return !!(etat.meta && etat.meta.tables && etat.meta.tables['DEMANDES_D_ACCES_']); }
 function blocFormulaireAcces() {
     var zone = creer('div', { id: 'sFormAcces', attrs: { 'aria-live': 'polite' } }, [creer('p', { classe: 'w-mention', texte: 'Lecture des pages…' })]);
     relayer(remplirFormulaireAcces(zone), 'Formulaire d\'accès');
     return creer('section', { classe: 'w-section', attrs: { 'aria-labelledby': 'aSecFormAcces' } }, [
         creer('div', { classe: 'w-champ-aide w-opt' }, [creer('h3', { classe: 'w-c3__titre', id: 'aSecFormAcces', texte: 'Formulaire de demande d\'accès', attrs: { tabindex: '-1' } })]),
-        creer('p', { classe: 'w-mention', texte: 'Un formulaire tout simple, qui ne demande que l\'adresse professionnelle. Vous donnez son lien aux agents ; leurs demandes arrivent dans « Demandes d\'accès », où vous les acceptez, puis les ajoutez dans « Partager » et les prévenez vous-même.' }),
+        creer('p', { classe: 'w-mention', texte: gestionCentrale() ? TEXTE_FORMULAIRE_CENTRAL : 'Un formulaire tout simple, qui ne demande que l\'adresse professionnelle. Vous donnez son lien aux agents ; leurs demandes arrivent dans « Demandes d\'accès », où vous les acceptez, puis les ajoutez avec le bouton « Partager » du document et les prévenez vous-même.' }),
         zone]);
 }
 async function remplirFormulaireAcces(zone) {
@@ -16877,6 +17033,16 @@ async function remplirFormulaireAcces(zone) {
         logSecurite('INFO', 'Pages non lues (formulaire d\'accès)', e);
     }
     vider(zone);
+    if (gestionCentrale()) {
+        var urlAdmin = lienPage(etat.adminCentral.vue);
+        var ac = alerte('info', null, 'Pas de formulaire propre à WuitSalles : les demandes arrivent dans la page Admin du document, où elles se traitent.' + (forms.length ? ' La page « ' + (noms[forms[0].vue] || ACCES_SALLES.page) + ' », créée auparavant pour WuitSalles, n\'est plus proposée ; elle n\'est pas supprimée.' : ''));
+        ac.id = 'aFormCentral';
+        if (urlAdmin) {
+            ac.appendChild(creer('p', {}, [creer('a', { classe: 'fr-link fr-link--sm fr-icon-arrow-right-line fr-link--icon-right', id: 'aFormCentralLien', texte: 'Ouvrir la page Admin', attrs: { href: urlAdmin, target: '_top' } })]));
+        }
+        zone.appendChild(ac);
+        return;
+    }
     if (!forms.length && formulaireCommun()) {
         zone.appendChild(alerte('info', null, MSG_FORMULAIRE_COMMUN + ' Pas de formulaire à créer ici.'));
         return;
@@ -16898,7 +17064,13 @@ async function remplirFormulaireAcces(zone) {
         'Donnez ce lien aux agents : courriel, intranet, affichage.'
     ].map(function (t) { return creer('li', { texte: t }); })));
 }
+var TEXTE_FORMULAIRE_CENTRAL = 'Un seul formulaire de demande d\'accès pour tous les outils du poste : celui de la page Admin du document. Donnez son lien aux agents ; leurs demandes y arrivent et s\'y traitent.';
 async function creerFormulaireAcces(zone) {
+    if (gestionCentrale()) {
+        logSecurite('AVERTISSEMENT', 'Formulaire propre refusé : formulaire commun de la page Admin');
+        afficherErreur(TEXTE_FORMULAIRE_CENTRAL);
+        return;
+    }
     afficherLoader('Création du formulaire…');
     var vue = null;
     try {
@@ -17221,8 +17393,10 @@ function envelopperConsoleSl(zone) {
             menu.lastChild.classList.add('s-acc-etape--derniere');
         }
     });
-    menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: 'Réglages' }));
-    item('pParam_' + noms.indexOf('Les droits'), 'Les droits', 'lock-line', etapeOuverte === 'Les droits', function () { allerA('Les droits'); });
+    if (noms.indexOf('Les droits') !== -1) {
+        menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: 'Réglages' }));
+        item('pParam_' + noms.indexOf('Les droits'), 'Les droits', 'lock-line', etapeOuverte === 'Les droits', function () { allerA('Les droits'); });
+    }
     var titres = { reservations: 'Calendrier partagé', atraiter: 'Validations et demandes spéciales', statistiques: 'Statistiques' };
     var titre;
     if (ouvertSalles) {
@@ -17468,7 +17642,7 @@ function detailsDemande(it, avecSalle) {
         }
     });
     reservationsQuiGenent(it.couloirs[0], it.s, it.e, it.id).slice(0, 2).forEach(function (g) {
-        ligne(['error-warning-line', 'alert-line'], ['Chevauche « ' + g.titre + ' », ' + texteHeureMur(g.s) + ' - ' + texteHeureMur(g.e) + ' (' + String(texteStatut(g) || 'réservée').toLowerCase() + ')'], 's-aval__alerte');
+        ligne(['error-warning-line', 'alert-line'], ['Chevauche « ' + g.titre + ' », ' + texteHeureMur(g.s) + ' - ' + texteFinMur(g.e) + ' (' + String(texteStatut(g) || 'réservée').toLowerCase() + ')'], 's-aval__alerte');
     });
     return creer('ul', { classe: 's-aval__details' }, l);
 }
@@ -17538,7 +17712,7 @@ function rendreAValider() {
             var services = filtre ? demandesDetaillees(it, filtre) : [];
             var attente = filtre && sv.attente && texteStatut(it) === sv.attente;
             var b = creer('button', { classe: 's-aval__puce' + (filtre ? ' s-aval__puce--speciale' : '') + (choisie ? ' s-aval__puce--choisie' : ''), id: 'sAvPuce' + (k++), attrs: { type: 'button', 'aria-current': choisie ? 'true' : null } }, [
-                creer('strong', { texte: majusculeInitiale(texteJourCourt(Math.floor(it.s / JOUR) * JOUR)) + ', ' + texteHeureMur(it.s) + ' - ' + texteHeureMur(it.e) }),
+                creer('strong', { texte: majusculeInitiale(texteJourCourt(Math.floor(it.s / JOUR) * JOUR)) + ', ' + texteHeureMur(it.s) + ' - ' + texteFinMur(it.e) }),
                 creer('span', { classe: 's-aval__salle-nom' }, [sl ? teinterSalle(creer('span', { classe: 's-pastille', attrs: { 'aria-hidden': 'true' } }), sl.cle) : null, (sl ? sl.nom + ' · ' : '') + it.titre]),
                 services.length ? creer('span', { classe: 's-aval__services' }, services.map(function (x) { return creer('span', { classe: 's-aval__service' }, [creer('span', { classe: 'fr-icon-' + iconeDispo(iconesDemande(x.libelle)) + ' fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), ' ' + x.texte]); })) : null,
                 creer('span', { classe: 's-aval__badges' }, [estUrgent(it, filtre) ? creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--error', texte: 'Urgent' }) : null,
@@ -17731,7 +17905,7 @@ function ouvrirFicheAgent(it) {
     var memeJour = Math.floor((it.e - 1) / JOUR) * JOUR === jour;
     var ou = s ? [s.batiment, s.lieu].filter(Boolean).join(', ') : '';
     var entete = teinterSalle(creer('div', { classe: 's-fiche-resa' }, [
-        creer('p', { classe: 's-fiche-resa__quand' }, [creer('strong', { texte: majusculeInitiale(texteJourLong(jour)) }), creer('span', { texte: memeJour ? texteHeureMur(it.s) + ' - ' + texteHeureMur(it.e) : 'jusqu\'au ' + texteMur(it.e, true) })]),
+        creer('p', { classe: 's-fiche-resa__quand' }, [creer('strong', { texte: majusculeInitiale(texteJourLong(jour)) }), creer('span', { texte: memeJour ? texteHeureMur(it.s) + ' - ' + texteFinMur(it.e) : 'jusqu\'au ' + texteFinMurDate(it.e) })]),
         s ? creer('p', { classe: 's-fiche-resa__salle' }, [creer('span', { classe: 's-pastille', attrs: { 'aria-hidden': 'true' } }), creer('strong', { texte: s.nom }), ou ? creer('span', { classe: 'w-mention', texte: ' · ' + ou }) : null]) : null,
         badgeStatut(it),
         traceStatut(it) ? creer('p', { classe: 'w-mention s-fiche-resa__trace', id: 'fTrace', texte: traceStatut(it) + '.' }) : null
@@ -17833,12 +18007,12 @@ function rendreSemaineAgent() {
             var chips = ici.slice(0, 3).map(function (it, iChip) {
                 var sl = salleParCle(it.couloirs[0]);
                 var qui = quiDe(it);
-                var lib = (sl ? sl.nom : '') + ' · ' + texteHeureMur(it.s) + '-' + texteHeureMur(it.e) + (qui ? ' · ' + qui : '');
+                var lib = (sl ? sl.nom : '') + ' · ' + texteHeureMur(it.s) + '-' + texteFinMur(it.e) + (qui ? ' · ' + qui : '');
                 var trace = statutInactif(it) ? traceStatut(it) : '';
                 return navigable(teinterSalle(creer('button', { classe: 's-sem__mien' + (trace ? ' s-sem__mien--inactif' : ''), attrs: { type: 'button', title: lib + (it.titre ? ' : ' + it.titre : '') + (trace ? ' · ' + trace : ''), 'aria-label': trace ? lib + ', ' + trace : null }, texte: lib, clic: function (e) { e.stopPropagation(); ouvrirItem(it); } }), it.couloirs[0]), k0(w), s0 + 1 + iChip);
             });
             if (ici.length > 3) {
-                chips.push(creer('span', { classe: 's-sem__autres', texte: '+' + (ici.length - 3), attrs: { title: ici.slice(3).map(function (it) { var sl = salleParCle(it.couloirs[0]); return (sl ? sl.nom : '') + ' ' + texteHeureMur(it.s) + '-' + texteHeureMur(it.e) + (quiDe(it) ? ' · ' + quiDe(it) : '') + (statutInactif(it) ? ' · ' + texteStatut(it) : ''); }).join(', ') } }));
+                chips.push(creer('span', { classe: 's-sem__autres', texte: '+' + (ici.length - 3), attrs: { title: ici.slice(3).map(function (it) { var sl = salleParCle(it.couloirs[0]); return (sl ? sl.nom : '') + ' ' + texteHeureMur(it.s) + '-' + texteFinMur(it.e) + (quiDe(it) ? ' · ' + quiDe(it) : '') + (statutInactif(it) ? ' · ' + texteStatut(it) : ''); }).join(', ') } }));
             }
             if (passe || ferme) {
                 cell = creer('div', { classe: 's-sem__case s-sem__case--passe', attrs: { role: 'gridcell', 'aria-label': majusculeInitiale(texteMur(w, false)) + ', ' + deux(h) + ':00 : ' + (ferme ? 'fermé' : 'passé') } }, chips);
@@ -18042,7 +18216,7 @@ function premierCreneauLibre(salles, depuis, dureeMin, jusqua) {
 function creneauxVisibles(o) { return estAgent() && !(o && o.aval) && peutAjouterEvenements() && !accesDesactive(); }
 function boutonCreneau(x, salle, classe, col) {
     var cible = etat.v && etat.v.cible && etat.v.cible.salle === x.salle && etat.v.cible.debut === x.debut;
-    var hf = x.fin % JOUR === 0 ? '24:00' : texteHeureMur(x.fin);
+    var hf = texteFinMur(x.fin);
     var b = creer('button', { classe: classe + ' s-creneau', id: cible ? 'sCible' : null, attrs: { type: 'button', 'data-nav': '', 'data-col': String(col), 'data-t': String(x.debut),
         'aria-label': 'Libre ' + texteHeureMur(x.debut) + ' - ' + hf + ', réserver ' + salle.nom + ', ' + texteJourLong(Math.floor(x.debut / JOUR) * JOUR) + (cible ? ', premier créneau libre' : '') } },
         [creer('span', { classe: 'fr-icon-add-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), creer('span', {}, [creer('span', { classe: 's-creneau__mot', texte: 'Libre ' }), texteHeureMur(x.debut), creer('span', { classe: 's-creneau__fin', texte: ' - ' + hf })])]);
@@ -18354,7 +18528,7 @@ function rendreJourAgent(o) {
             var inactif = statutInactif(it);
             var trace = inactif ? traceStatut(it) : '';
             var b = creer('button', { classe: 's-jr__resa' + (inactif ? ' s-jr__resa--inactif' : '') + (att ? ' s-jr__resa--attente' : '') + (choisie ? ' s-jr__resa--choisie' : ''), id: choisie ? 'sCible' : null, attrs: { type: 'button', title: (it.titre || '') + (qui ? ' · ' + qui : '') + (trace ? ' · ' + trace : '') } }, [
-                creer('span', { classe: 's-jr__resa-heure', texte: texteHeureMur(it.s) + ' - ' + texteHeureMur(it.e) + (att ? ' · en attente' : '') }),
+                creer('span', { classe: 's-jr__resa-heure', texte: texteHeureMur(it.s) + ' - ' + texteFinMur(it.e) + (att ? ' · en attente' : '') }),
                 trace ? creer('span', { classe: 's-jr__resa-trace', texte: trace }) : null,
                 qui ? creer('span', { classe: 's-jr__resa-qui', texte: qui }) : null,
                 it.titre ? creer('span', { classe: 's-jr__resa-objet', texte: it.titre }) : null]);
@@ -18377,8 +18551,8 @@ function rendreJourAgent(o) {
             cb = null;
         }
         if (cb) {
-            var bc = creer('button', { classe: 's-jr__cible', id: 'sCible', attrs: { type: 'button', 'aria-label': 'Premier créneau libre : ' + s.nom + ', ' + texteHeureMur(cb.debut) + ' - ' + texteHeureMur(cb.fin) + (accesDesactive() ? '.' : '. Réserver.') } },
-                [creer('span', { classe: 'fr-icon-add-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), creer('span', { texte: 'Libre ' + texteHeureMur(cb.debut) + ' - ' + texteHeureMur(cb.fin) })]);
+            var bc = creer('button', { classe: 's-jr__cible', id: 'sCible', attrs: { type: 'button', 'aria-label': 'Premier créneau libre : ' + s.nom + ', ' + texteHeureMur(cb.debut) + ' - ' + texteFinMur(cb.fin) + (accesDesactive() ? '.' : '. Réserver.') } },
+                [creer('span', { classe: 'fr-icon-add-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), creer('span', { texte: 'Libre ' + texteHeureMur(cb.debut) + ' - ' + texteFinMur(cb.fin) })]);
             bc.style.top = pct(cb.debut) + '%';
             bc.style.height = Math.max(4, pct(Math.min(cb.fin, debut + duree)) - pct(cb.debut)) + '%';
             bc.addEventListener('click', function (e) { e.stopPropagation(); ouvrirConfirmation({ salle: cb.salle, debut: cb.debut, fin: cb.fin }); });
@@ -18609,7 +18783,7 @@ document.getElementById('wToast').addEventListener('keydown', function (e) { if 
 document.getElementById('wModaleFermer').addEventListener('click', fermerModale);
 document.getElementById('wVisionneuseFermer').addEventListener('click', fermerVisionneuse);
 document.getElementById('wVisionneuseTelecharger').addEventListener('click', function () { if (_visionneuse.id) {
-    relayer(telechargerPJ(_visionneuse.id), 'Téléchargement depuis la visionneuse');
+    relayer(telechargerPJ(_visionneuse.id, _visionneuse.cellule), 'Téléchargement depuis la visionneuse');
 } });
 document.getElementById('wConfirmOui').addEventListener('click', function () { terminerConfirmation(true); });
 document.getElementById('wConfirmNon').addEventListener('click', function () { terminerConfirmation(false); });
