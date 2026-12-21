@@ -639,10 +639,10 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.20';
+var VERSION_WIDGET = '1.2.21';
 var ID_TRAITEMENT = 'TRAITEMENT_WUITBILLETS', TITRE_TRAITEMENT = '🔑 TRAITEMENT WUITBILLETS ⚡', NOM_PAGE_TRAITEMENT = '📥 ✈️ Traiter les billets';
 var SCENES_GESTION_SEULES = ['traiter', 'toutes', 'stats'];
-var SCENES_TRAITEMENT = ["traiter", "toutes", "stats"];
+var SCENES_TRAITEMENT = ["traiter", "toutes", "stats", "profils"];
 var HOMOLOGUE = false;
 var NOM_WIDGET = 'WuitBillets';
 var ID_CENTRALE = 'BIBLIOTHEQUE_CENTRALE';
@@ -660,10 +660,10 @@ var CLE_AIDE = 'wuitbillets:aide';
 var ROLES = ['Agent', 'Valideur', 'Gestionnaire billets'];
 var ROLE_GESTION = 'Gestionnaire billets';
 var ROLE_VALIDEUR = 'Valideur';
-var LIBELLES_ROLES = { 'Agent': 'Agent', 'Valideur': 'Valideur', 'Gestionnaire billets': 'Gestionnaire' };
+var LIBELLES_ROLES = { 'Agent': 'Agent demandeur', 'Valideur': 'Valideur', 'Gestionnaire billets': 'Gestionnaire' };
 var ANCIENS_LIBELLES_ROLES = { 'Demander': 'Agent', 'Valider les demandes de mon service': 'Valideur', 'Traiter les demandes': 'Gestionnaire billets' };
 
-var AIDE_ROLES_SIMPLES = 'Un seul rôle est enregistré tant que la liste des personnes n\'est pas mise à jour : un propriétaire doit ouvrir la structure du document, puis recharger cette page. Si plusieurs cases sont cochées, la dernière est retenue.';
+var AIDE_ROLES_SIMPLES = 'Un seul rôle est enregistré tant que la liste des personnes n\'est pas mise à jour : un propriétaire doit ouvrir la structure depuis sa fiche dans la page Admin du document, puis recharger cette page. Si plusieurs cases sont cochées, la dernière est retenue.';
 var AIDE_CUMUL_ROLES = 'Toute personne active peut faire ses propres demandes. Cochez seulement ce qu\'elle fait en plus : plusieurs cases possibles.';
 function libelleRole(r) { return LIBELLES_ROLES[r] || r; }
 function codesRoles(v) {
@@ -1017,19 +1017,29 @@ function resoudreTables() {
     Object.keys(DEF_TABLES).forEach(function (k) { etat.t[k] = trouverTableParSignature(k); });
     return Object.keys(DEF_TABLES).every(function (k) { return !!etat.t[k] || tableFacultative(k); });
 }
-function tableFacultative(k) { return k === 'acces' && formulaireCommun(); }
+function tableFacultative(k) { return k === 'acces' && (formulaireCommun() || modeCentral()); }
 async function lireBibliotheque() {
     etat.cfg = null;
     etat.cleLigne = null;
     etat.temoinParam = false;
     etat.devise = '';
+    etat.central = null;
+    etat.paysPoste = '';
     etat.biblio = trouverCentrale();
     if (!etat.biblio) {
         return;
     }
     var d = await lireTable(etat.biblio);
-    var deviseLue = false;
+    var deviseLue = false, centralLu = false, paysLu = false;
     for (var i = 0; i < (d.id || []).length; i++) {
+        if (colonneDe(d, 'WIDGET', i) === WIDGET_ADMIN && !centralLu && colonneDe(d, 'CLE', i) === CLE_CENTRAL) {
+            etat.central = centralValide(colonneDe(d, 'VALEUR', i));
+            centralLu = true;
+        }
+        if (colonneDe(d, 'WIDGET', i) === WIDGET_ADMIN && !paysLu && colonneDe(d, 'CLE', i) === CLE_PAYS) {
+            etat.paysPoste = texteBorne(colonneDe(d, 'VALEUR', i), 80);
+            paysLu = true;
+        }
         if (!deviseLue && colonneDe(d, 'WIDGET', i) === WIDGET_ADMIN && colonneDe(d, 'CLE', i) === CLE_DEVISE) {
             etat.devise = deviseValide(colonneDe(d, 'VALEUR', i));
             deviseLue = true;
@@ -1306,31 +1316,39 @@ async function reconnaitre() {
     if (typeof nouvel !== 'number') {
         return;
     }
-    var d = lirePersonnes(await lireTable(etat.t.personnes));
+    var d;
+    try {
+        d = lirePersonnes(await lireTable(etat.t.personnes));
+    }
+    catch (eL) {
+        await retirerLigneProvisoire(nouvel);
+        throw eL;
+    }
     var ligne = d.filter(function (p) { return p.id === nouvel; })[0];
     var email = ligne ? ligne.creePar : '';
+    var deja = email ? d.filter(function (p) { return p.id !== nouvel && p.email === email; })[0] : null;
+    var inscrire = !deja && !!email && etat.peutParametrer && !modeCentral();
+    if (!inscrire) {
+        await retirerLigneProvisoire(nouvel);
+    }
     if (!email) {
-        await agir([['RemoveRecord', etat.t.personnes, nouvel]]);
         logSecurite('AVERTISSEMENT', 'Adresse de connexion non lue : colonne CREE_PAR absente ou vide');
         return;
     }
-    var deja = d.filter(function (p) { return p.id !== nouvel && p.email === email; })[0];
     if (deja) {
         await agir([['UpdateRecord', etat.t.personnes, deja.id, { CONNEXION: cx }]]);
         deja.connexion = cx;
         etat.moi = deja;
-        try {
-            await agir([['RemoveRecord', etat.t.personnes, nouvel]]);
-        }
-        catch (eS) {
-            logSecurite('AVERTISSEMENT', 'Ligne provisoire non effacée : posez la ligne « ligne provisoire » des règles de la table des personnes', eS);
-        }
     }
-    else {
+    else if (inscrire) {
         var n = nomDepuisAdresse(email);
         var champs = { EMAIL: email, PRENOM: n.prenom, NOM: n.nom, CONNEXION: cx };
         await agir([['UpdateRecord', etat.t.personnes, nouvel, champs]]);
         etat.moi = Object.assign(ligne, { email: email, prenom: n.prenom, nom: n.nom, roles: [], actif: true, connexion: cx });
+    }
+    else {
+        logSecurite('INFO', 'Personne connectée absente de la table des personnes : inscription par le formulaire de demande d\'accès');
+        return;
     }
     etat.personnes = etat.personnes.filter(function (p) { return p.id !== etat.moi.id; }).concat([etat.moi]);
     try {
@@ -1338,6 +1356,16 @@ async function reconnaitre() {
     }
     catch (e) {
         logSecurite('INFO', 'Personne non retenue par le navigateur', e);
+    }
+}
+async function retirerLigneProvisoire(id) {
+    try {
+        await agir([['RemoveRecord', etat.t.personnes, id]]);
+        return true;
+    }
+    catch (e) {
+        logSecurite('AVERTISSEMENT', 'Ligne provisoire non effacée : posez la ligne « ligne provisoire » des règles de la table des personnes', e);
+        return false;
     }
 }
 async function poserReferences(cles, ids) {
@@ -1595,7 +1623,57 @@ function etapesCircuit(dem) {
     var ici = { 'À valoriser': 1, 'À valider': l.indexOf('Validée'), 'Validée': l.length - 1, 'Billets émis': l.length }[dem.STATUT];
     return { etapes: l, ici: ici === undefined ? -1 : ici };
 }
-var WIDGET_ADMIN = 'WuitAdmin', CLE_DEVISE = 'DEVISE_POSTE';
+var WIDGET_ADMIN = 'WuitAdmin', CLE_DEVISE = 'DEVISE_POSTE', CLE_CENTRAL = 'ADMIN_CENTRAL', CLE_PAYS = 'PAYS_POSTE';
+function centralValide(v) {
+    var o = v;
+    if (typeof v === 'string') {
+        try {
+            o = JSON.parse(v);
+        }
+        catch (e) {
+            return null;
+        }
+    }
+    if (!o || typeof o !== 'object' || Array.isArray(o) || o.actif !== true) {
+        return null;
+    }
+    var vue = typeof o.vue === 'number' && isFinite(o.vue) && o.vue > 0 && Math.floor(o.vue) === o.vue ? o.vue : null;
+    return { page: texteBorne(o.page, 120), vue: vue };
+}
+function modeCentral() { return !!etat.central; }
+function paysDuPoste() { return modeCentral() && etat.paysPoste ? etat.paysPoste : cfg().pays; }
+async function lireAdresseDocument() {
+    etat.urlDoc = null;
+    try {
+        var j = await gristAvecTimeout(grist.docApi.getAccessToken({ readOnly: true }), 15000);
+        var m = j && typeof j.baseUrl === 'string' ? /^(https:\/\/[^/]+(?:\/o\/[^/]+)?)\/api\/docs\/([^/?#]+)/.exec(j.baseUrl) : null;
+        if (m) {
+            etat.urlDoc = { base: m[1], doc: m[2] };
+        }
+    }
+    catch (e) {
+        logSecurite('INFO', 'Adresse du document non lue : pas de lien direct vers la page Admin', e);
+    }
+}
+function lienPage(vue) { return etat.urlDoc && vue ? etat.urlDoc.base + '/doc/' + encodeURIComponent(etat.urlDoc.doc) + '/p/' + encodeURIComponent(vue) : null; }
+function blocAdminCentral(id, classe) {
+    var c = etat.central || {};
+    var url = lienPage(c.vue);
+    return creer('div', { classe: 'fr-callout' + (classe ? ' ' + classe : ''), id: id }, [
+        creer('p', { classe: 'fr-callout__text', texte: 'Les personnes, leurs rôles, les services et les règles d\'accès se gèrent dans la page Admin du document' + (c.page ? ' (« ' + c.page + ' »).' : '.') }),
+        url ? creer('a', { classe: 'fr-link fr-icon-arrow-right-line fr-link--icon-right', id: id + 'Lien', texte: 'Ouvrir la page Admin', attrs: { href: url, target: '_top' } }) : null]);
+}
+function ecritRoleService(a) {
+    var t = etat.t && etat.t.personnes;
+    if (!t || !Array.isArray(a) || a[1] !== t) {
+        return false;
+    }
+    if (/^(ModifyColumn|RenameColumn|RemoveColumn)$/.test(a[0])) {
+        return a[2] === 'ROLE' || a[2] === 'SERVICE';
+    }
+    var ch = /^(Bulk)?(AddRecord|UpdateRecord)$/.test(a[0]) ? a[3] : null;
+    return !!ch && typeof ch === 'object' && (Object.prototype.hasOwnProperty.call(ch, 'ROLE') || Object.prototype.hasOwnProperty.call(ch, 'SERVICE'));
+}
 var DEVISES_RECENTES = ['SLE', 'XCG', 'ZWG'];
 function deviseValide(v) {
     var d = typeof v === 'string' ? v.trim() : '';
@@ -1666,7 +1744,7 @@ function rappelDevise(classe) {
     if (etat.devise) {
         return null;
     }
-    return creer('p', { classe: 'w-mention' + (classe ? ' ' + classe : ''), texte: 'Devise du pays à choisir dans la page Admin : en attendant, les montants s\'affichent sans devise.' });
+    return creer('p', { classe: 'w-mention' + (classe ? ' ' + classe : ''), texte: 'Devise du pays à choisir dans la page Admin du document : en attendant, les montants s\'affichent sans devise.' });
 }
 function dernierJour(dem) { return dem.TRAJET === 'Aller-retour' && dem.DATE_RETOUR !== null ? dem.DATE_RETOUR : dem.DATE_ALLER; }
 function estCloturee(dem) {
@@ -2268,7 +2346,7 @@ function texteRefus(e, texteDroits, texteAutre, structure) {
     if (!estRefusDroits(e) && !estRefusGeneral(e)) {
         return texteAutre;
     }
-    return structure && e && e.refusStructure && !estRefusGeneral(e) ? texteDroits + ' Demandez à un propriétaire du document.' : texteDroits;
+    return structure && e && e.refusStructure && !estRefusGeneral(e) ? texteDroits + ' Si vous êtes propriétaire, ouvrez d\'abord la structure depuis votre fiche dans la page Admin du document, puis réessayez. Sinon, demandez à un propriétaire du document.' : texteDroits;
 }
 function reserveProprio(texte) {
     return { texte: 'Réservé aux propriétaires : ' + texte, bloque: !!etat.refusStructure };
@@ -2774,7 +2852,7 @@ function voletAidePas(ctx) {
     }
     var ol = creer('ol', { classe: 'w-pas' });
     ctx.etapes.forEach(function (nom, i) {
-        var fiche = AIDE.etapes[nom] || { titre: '', points: [] };
+        var fiche = (modeCentral() && AIDE_CENTRAL[nom]) || AIDE.etapes[nom] || { titre: '', points: [] };
         var etatE = ctx.courante < 0 ? 'neutre' : (i < ctx.courante ? 'faite' : (i === ctx.courante ? 'en-cours' : 'a-venir'));
         var detail = ctx.courante < 0 || etatE === 'en-cours';
         var li = creer('li', { classe: 'w-pas__etape w-pas__etape--' + etatE }, [
@@ -2932,6 +3010,10 @@ async function agir(actions) {
         logSecurite('AVERTISSEMENT', 'Écriture refusée : accès complet non accordé au widget (niveau : ' + etat.niveauAcces + ')');
         throw new Error('Accès complet non accordé au widget : not allowed');
     }
+    if (modeCentral() && actions.some(ecritRoleService)) {
+        logSecurite('AVERTISSEMENT', 'Écriture de rôle ou de service refusée : gestion centralisée dans la page Admin du document');
+        throw new Error('Rôles et services gérés dans la page Admin du document');
+    }
     try {
         return await gristAvecTimeout(grist.docApi.applyUserActions(actions), DELAI_API_MS);
     }
@@ -3073,6 +3155,21 @@ async function creerTableTraitement() {
     }
     await chargerMeta();
     return trouverTraitement();
+}
+var _traitementTente = false;
+async function assurerTableTraitement() {
+    if (_traitementTente || !etat.peutParametrer || !accesComplet() || trouverTraitement()) {
+        return;
+    }
+    _traitementTente = true;
+    var refusAvant = etat.refusStructure;
+    try {
+        await creerTableTraitement();
+    }
+    catch (e) {
+        etat.refusStructure = refusAvant;
+        logSecurite('INFO', 'Table de protection du traitement non créée (structure fermée ou droits)', e);
+    }
 }
 async function protegerTraitement(vue) {
     var o = trouverTraitement() || await creerTableTraitement();
@@ -3275,7 +3372,7 @@ async function renommerValeursDocument() {
             var t = tables[cl.parentId[j]];
             var col = String(cl.colId[j] || '');
             var m = VALEURS_RENOMMEES[col];
-            if (!t || !m || cl.isFormula[j]) {
+            if (!t || !m || cl.isFormula[j] || (modeCentral() && col !== 'STATUT')) {
                 continue;
             }
             var opts = null;
@@ -3731,18 +3828,6 @@ function etapesVerticales(noms, courant, contenu, o) {
         ol.appendChild(li);
     });
     return ol;
-}
-function telecharger(nom, contenu, type) {
-    var blob = new Blob([contenu], { type: type });
-    var url = URL.createObjectURL(blob);
-    var a = creer('a', { attrs: { href: url, download: nom } });
-    a.hidden = true;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(function () {
-        URL.revokeObjectURL(url);
-        a.remove();
-    }, 1000);
 }
 function sourcesStatut() {
     var s = {};
@@ -5073,7 +5158,7 @@ function etapeTrajet() {
         l.push(bloc);
     }
     if (cfg().regles.horsPays) {
-        l.push(groupeRadios('Destination', 'dPays', [{ valeur: 'non', libelle: 'Dans le pays du poste' + (cfg().pays ? ' (' + cfg().pays + ')' : '') }, { valeur: 'oui', libelle: 'Hors du pays du poste' }], b.horsPays ? 'oui' : 'non', function (v) { b.horsPays = v === 'oui'; }, { enLigne: true }));
+        l.push(groupeRadios('Destination', 'dPays', [{ valeur: 'non', libelle: 'Dans le pays du poste' + (paysDuPoste() ? ' (' + paysDuPoste() + ')' : '') }, { valeur: 'oui', libelle: 'Hors du pays du poste' }], b.horsPays ? 'oui' : 'non', function (v) { b.horsPays = v === 'oui'; }, { enLigne: true }));
     }
     l.push(zoneDbl);
     majTrajet();
@@ -5381,7 +5466,7 @@ function rafraichirMoi() {
     }
 }
 
-var TITRES_ADMIN = { traiter: 'À traiter', toutes: 'Toutes les demandes', stats: 'Statistiques', personnes: 'Les personnes', types: 'Types de déplacement', circuit: 'Circuit et règles', publier: 'Partager', droits: 'Les droits' };
+var TITRES_ADMIN = { traiter: 'À traiter', toutes: 'Toutes les demandes', stats: 'Statistiques', personnes: 'Les personnes', profils: 'Profils voyageurs', types: 'Types de déplacement', circuit: 'Circuit et règles', publier: 'Partager', droits: 'Les droits' };
 function titreScene() { return TITRES_ADMIN[etat.admin] || TITRES_ADMIN.traiter; }
 function accesATraiter() { return etat.acces.filter(function (a) { return a.statut === 'À traiter'; }); }
 function sansValideur(d) { return d.STATUT === ST.valider && !valideursDe(d).length; }
@@ -5389,16 +5474,17 @@ function resteATraiter(d) { return [ST.valoriser, ST.validee, ST.valider].indexO
 function departPasse(d) { var j = d.DATE_ALLER; return j !== null && j !== undefined && j < aujourdhui(); }
 function aTraiterSga() { return etat.demandes.filter(function (d) { return (d.STATUT === ST.valoriser || d.STATUT === ST.validee || sansValideur(d)) && (!estCloturee(d) || resteATraiter(d)); }); }
 function vueAdmin(racine) {
-    if (!TITRES_ADMIN[etat.admin] || (etat.traitement && SCENES_TRAITEMENT.indexOf(etat.admin) === -1) || (!etat.traitement && SCENES_GESTION_SEULES.indexOf(etat.admin) !== -1)) {
-        etat.admin = etat.traitement ? 'traiter' : 'personnes';
+    if (!TITRES_ADMIN[etat.admin] || (etat.traitement && SCENES_TRAITEMENT.indexOf(etat.admin) === -1) || (!etat.traitement && SCENES_GESTION_SEULES.indexOf(etat.admin) !== -1)
+        || (modeCentral() ? ['personnes', 'droits'].indexOf(etat.admin) !== -1 : etat.admin === 'profils')) {
+        etat.admin = etat.traitement ? 'traiter' : (modeCentral() ? 'profils' : 'personnes');
     }
     var a = etat.admin;
     var corps = creer('div', { classe: 'wb-scene-corps' });
-    ({ traiter: vueTraiter, toutes: vueToutes, stats: vueStats, personnes: vuePersonnes, types: vueTypes, circuit: vueCircuit, publier: vuePublier, droits: vueDroits })[a](corps);
+    ({ traiter: vueTraiter, toutes: vueToutes, stats: vueStats, personnes: vuePersonnes, profils: vueProfils, types: vueTypes, circuit: vueCircuit, publier: vuePublier, droits: vueDroits })[a](corps);
     var scene = creer('div', { classe: 'w-acc__scene', id: 'aPrincipal' }, [creer('h2', { classe: 'w-titre-fluo', id: 'aTitre', texte: titreScene(), attrs: { tabindex: '-1' } })]);
     mettreEnSections(corps, scene);
     racine.appendChild(creer('div', { classe: 'w-acc' }, [menuAdmin(), scene]));
-    relayer(majCloche(), 'Cloche de la page');
+    relayer(retirerCloche(), 'Cloche retirée du nom de la page');
 }
 function mettreEnSections(corps, scene) {
     var courante = null;
@@ -5449,17 +5535,27 @@ function menuAdmin() {
         item('aNav_traiter', 'À traiter', 'checkbox-circle-line', 'traiter', compte(aTraiterSga().length));
         item('aNav_toutes', 'Toutes les demandes', 'list-unordered', 'toutes');
         item('aNav_stats', 'Statistiques', 'bar-chart-box-line', 'stats');
+        if (modeCentral()) {
+            item('aNav_profils', 'Profils voyageurs', 'team-line', 'profils');
+        }
         return menu;
     }
     menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: 'Le poste' }));
-    item('aNav_personnes', 'Les personnes', 'team-line', 'personnes', compte(accesATraiter().length));
-    menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: 'Pour toutes les demandes' }));
+    if (modeCentral()) {
+        item('aNav_profils', 'Profils voyageurs', 'team-line', 'profils');
+    }
+    else {
+        item('aNav_personnes', 'Les personnes', 'team-line', 'personnes', compte(accesATraiter().length));
+    }
+    menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: 'Pour tout le poste' }));
     [['types', 'Types de déplacement'], ['circuit', 'Circuit et règles'], ['publier', 'Partager']].forEach(function (d, k, t) {
         var bt = item('aNav_' + d[0], d[1], null, d[0], null, creer('span', { classe: 's-acc-num', texte: String(k + 1), attrs: { 'aria-hidden': 'true' } }), 's-acc-etape' + (k === t.length - 1 ? ' s-acc-etape--derniere' : ''));
         bt.setAttribute('aria-label', 'Étape ' + (k + 1) + ' : ' + d[1]);
     });
-    menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: 'Réglages' }));
-    item('aNav_droits', 'Les droits', 'lock-line', 'droits');
+    if (!modeCentral()) {
+        menu.appendChild(creer('p', { classe: 'w-acc__groupe', texte: 'Réglages' }));
+        item('aNav_droits', 'Les droits', 'lock-line', 'droits');
+    }
     return menu;
 }
 function titreVue(texte, o) {
@@ -5508,7 +5604,7 @@ function vueTraiter(main) {
         main.appendChild(creer('ul', { classe: 'bi-lignes' }, g[2].sort(parDepart).map(function (d, k) { return ligneGestion(d, 'aT' + ig + '_' + k, g[3]); })));
     });
     var acc = accesATraiter().length;
-    if (acc && !etat.traitement) {
+    if (acc && !etat.traitement && !modeCentral()) {
         main.appendChild(creer('p', { classe: 'w-texte wb-hors-section' }, [pluriel(acc, 'demande d\'accès', 'demandes d\'accès') + ' en attente : ', boutonLien('les voir', function () { etat.ongletPersonnes = 'acces'; allerA('personnes'); }, { id: 'aVersAcces' })]));
     }
 }
@@ -5744,7 +5840,7 @@ function vueToutes(main) {
     sA.setAttribute('aria-label', 'Année');
     sA.addEventListener('change', function () { etat.filtreAnnee = sA.value; dessiner('aFA'); });
     var l = demandesFiltrees();
-    main.appendChild(titreVue(pluriel(l.length, 'demande'), { droite: [boutonIcone('Exporter les demandes affichées (CSV, s\'ouvre dans un tableur)', 'download-line', function () { exporterDemandes(l); }, { id: 'aExporter', classe: 'w-infobulle--dessus' })] }));
+    main.appendChild(titreVue(pluriel(l.length, 'demande')));
     main.appendChild(creer('div', { classe: 'bi-filtres wb-hors-section' }, [filtres, creer('div', { classe: 'bi-filtres__listes' }, [sS, sT, sA])]));
     if (!l.length) {
         main.appendChild(creer('p', { classe: 'w-texte', texte: 'Aucune demande avec ces filtres.' }));
@@ -5759,26 +5855,6 @@ function vueToutes(main) {
         return tr;
     }), { legende: 'Demandes de déplacement', classe: 'bi-table-demandes' }));
 }
-function celluleCsv(v) {
-    var s = v === null || v === undefined ? '' : String(v);
-    if (/^[=+\-@\t\r]/.test(s)) {
-        s = '\'' + s;
-    }
-    return '"' + s.replace(/"/g, '""') + '"';
-}
-function exporterDemandes(l) {
-    var ent = ['Numéro', 'Statut', 'Type', 'Demandeur', 'Voyageur principal', 'Service', 'Voyageurs', 'Raison', 'Trajet', 'Départ aller', 'Arrivée aller', 'Date aller', 'Départ retour', 'Arrivée retour', 'Date retour',
-        'Modes', 'Hébergement', 'Frais sur place', 'Frais prévisionnels' + suffixeDevise(), 'Coût réel' + suffixeDevise(), 'Agent responsable', 'Validée par', 'Motif'];
-    var d = function (j) { return j === null ? '' : texteJour(j, { sansJour: true, annee: true }); };
-    var lignes = [ent.map(celluleCsv).join(';')].concat(l.map(function (x) {
-        return [x.NUMERO, libelleStatut(x, false), x.TYPE, nomListe(personneParId(x.DEMANDEUR)), nomListe(personneParId(x.VOYAGEUR)), serviceDe(x), voyageursDe(x).length, x.RAISON, x.TRAJET,
-            x.DEPART_ALLER, x.ARRIVEE_ALLER, d(x.DATE_ALLER), x.DEPART_RETOUR, x.ARRIVEE_RETOUR, d(x.DATE_RETOUR), x.MODES.join(', '), x.HEBERGEMENT ? x.HEB_VILLE : '', x.FRAIS.join(', '),
-            x.FRAIS_PREV === null ? '' : String(x.FRAIS_PREV).replace('.', ','), x.COUT === null ? '' : String(x.COUT).replace('.', ','), x.GESTIONNAIRE ? nomListe(personneParId(x.GESTIONNAIRE)) : '',
-            x.VALIDEUR ? nomListe(personneParId(x.VALIDEUR)) : '', x.MOTIF].map(celluleCsv).join(';');
-    }));
-    telecharger('demandes-de-deplacement.csv', '﻿' + lignes.join('\r\n'), 'text/csv;charset=utf-8');
-    afficherSucces(pluriel(l.length, 'demande exportée', 'demandes exportées') + '.');
-}
 function noteSuiviAdmin(main) {
     if (etat.traitement) {
         return;
@@ -5789,7 +5865,7 @@ function noteSuiviAdmin(main) {
         main.appendChild(creer('p', { classe: 'w-texte wb-hors-section', id: 'aNoteAttente', texte: pluriel(n, 'demande attend', 'demandes attendent') + ' d\'être traitée' + (n > 1 ? 's' : '') + (pages.length ? ' : elles se traitent dans la page « ' + (pages[0].nom || NOM_PAGE_TRAITEMENT) + ' ».' : ' : partagez la page « ' + NOM_PAGE_TRAITEMENT + ' » à l\'étape « Partager ».') }));
     }
     var acc = accesATraiter().length;
-    if (acc) {
+    if (acc && !modeCentral()) {
         main.appendChild(creer('p', { classe: 'w-texte wb-hors-section' }, [pluriel(acc, 'demande d\'accès', 'demandes d\'accès') + ' en attente : ', boutonLien('les voir', function () { etat.ongletPersonnes = 'acces'; allerA('personnes'); }, { id: 'aVersAccesStats' })]));
     }
 }
@@ -5850,7 +5926,7 @@ function vuePersonnes(main) {
     if (etat.ongletPersonnes === 'acces') {
         var acc = etat.acces.filter(function (a) { return a.statut === 'À traiter'; }).sort(function (a, b) { return (a.creeLe || 0) - (b.creeLe || 0); });
         if (!acc.length) {
-            main.appendChild(creer('p', { classe: 'w-texte', texte: 'Aucune demande d\'accès en attente. Le lien du formulaire se trouve dans « Partager ».' }));
+            main.appendChild(creer('p', { classe: 'w-texte', texte: formulaireCommun() ? 'Aucune demande d\'accès ici : ce document a un formulaire commun, les demandes arrivent dans la page Admin du document.' : 'Aucune demande d\'accès en attente. Le lien du formulaire se trouve à l\'étape « Partager ».' }));
             return;
         }
         main.appendChild(tableau(['Adresse', 'Service', 'Reçue le'], acc.map(function (a, k) {
@@ -5865,6 +5941,25 @@ function vuePersonnes(main) {
     main.appendChild(creer('div', { classe: 'wb-hors-section bi-recherche' }, [rech]));
     main.appendChild(corps);
     remplirPersonnes(corps);
+}
+function vueProfils(main) {
+    main.appendChild(blocAdminCentral('aAdminCentral', 'wb-hors-section'));
+    var rech = saisie('aRechP', etat.recherchePersonnes, { indice: 'Rechercher un nom ou un service' });
+    rech.setAttribute('aria-label', 'Rechercher une personne');
+    var corps = creer('div', { id: 'aListeP' });
+    var remplir = function () {
+        vider(corps);
+        var q = normaliser(etat.recherchePersonnes);
+        var l = etat.personnes.filter(function (p) { return p.actif && (!q || normaliser([p.prenom, p.nom, p.service].join(' ')).indexOf(q) !== -1); })
+            .sort(function (a, b) { return comparerTexte(nomListe(a), nomListe(b)); });
+        corps.appendChild(l.length ? tableau(['Nom', 'Service', 'Profil voyageur'], l.map(function (p) { return ligneTableau([nomListe(p), p.service || '', p.profilFait ? 'Rempli' : 'Non rempli']); }), { legende: 'Profils voyageurs (consultation)' })
+            : creer('p', { classe: 'w-texte', texte: 'Aucune personne.' }));
+    };
+    rech.addEventListener('input', function () { etat.recherchePersonnes = rech.value; remplir(); });
+    main.appendChild(creer('p', { classe: 'w-mention wb-hors-section', texte: 'Consultation seule : qui a rempli son profil voyageur. Le profil lui-même reste privé.' }));
+    main.appendChild(creer('div', { classe: 'wb-hors-section bi-recherche' }, [rech]));
+    main.appendChild(corps);
+    remplir();
 }
 function remplirPersonnes(corps) {
     vider(corps);
@@ -5906,7 +6001,7 @@ function rolesCoches(nom, defaut) {
 function rolesReunis(cellule, roles) { return celluleRolesPersonne((roles || []).concat(listeValeurs(cellule)).filter(function (x, i, t) { return t.indexOf(x) === i; })); }
 function celluleRolesPersonne(roles) { return valeurRolesPour(etat.t.personnes, 'ROLE', roles); }
 function rappelPartage(adresses, quoi) {
-    toast(quoi + ' Pour ' + (adresses.length > 1 ? 'leur' : 'lui') + ' ouvrir le document, ajoutez ' + (adresses.length > 1 ? 'ces adresses' : 'son adresse') + ' dans « Partager », « Gérer les utilisateurs », avec le rôle Éditeur, puis prévenez ' + (adresses.length > 1 ? 'ces personnes' : 'la personne') + ' vous-même : aucun message n\'est envoyé automatiquement.',
+    toast(quoi + ' Pour ' + (adresses.length > 1 ? 'leur' : 'lui') + ' ouvrir le document, ajoutez ' + (adresses.length > 1 ? 'ces adresses' : 'son adresse') + ' avec le bouton « Partager » du document, puis « Gérer les utilisateurs », avec le rôle Éditeur, puis prévenez ' + (adresses.length > 1 ? 'ces personnes' : 'la personne') + ' vous-même : aucun message n\'est envoyé automatiquement.',
         { type: 'info', duree: 20000, action: { libelle: adresses.length > 1 ? 'Copier les adresses' : 'Copier l\'adresse', icone: 'file-copy-line', id: 'wCopierAdr', fn: function () { return copierTexte(adresses.join(', '), null, adresses.length > 1 ? 'Adresses copiées.' : 'Adresse copiée.'); } } });
 }
 function ouvrirAcces(a) {
@@ -5958,7 +6053,7 @@ function ouvrirAcces(a) {
             a.precisions ? creer('p', { classe: 'w-mention', texte: '« ' + a.precisions + ' »' }) : null,
             existe ? alerte('info', null, 'Cette adresse est déjà dans la liste : sa fiche sera mise à jour.') : null,
             champ('Service', srv), casesRoles('acRole', existe ? existe.roles : []),
-            creer('p', { classe: 'w-mention', texte: 'Le prénom et le nom sont repris de l\'adresse. Ensuite, ajoutez la personne dans « Partager » et prévenez-la vous-même ; dans « ' + NOM_PAGE_UTILISATEURS + ' », elle remplit son profil voyageur quand elle voyage elle-même.' })],
+            creer('p', { classe: 'w-mention', texte: 'Le prénom et le nom sont repris de l\'adresse. Ensuite, ajoutez la personne avec le bouton « Partager » du document et prévenez-la vous-même ; dans « ' + NOM_PAGE_UTILISATEURS + ' », elle remplit son profil voyageur quand elle voyage elle-même.' })],
         pied: [creer('span', { classe: 'w-pousse' }), bouton('Refuser', 'secondaire', null, function () { refuserAcces(a); }, { id: 'acRefuser' }), bouton('Accepter', null, null, accepter, { id: 'acAccepter', desactive: !accesComplet() })] });
 }
 function refuserAcces(a) {
@@ -6080,7 +6175,7 @@ function ouvrirFiche(p) {
     };
     var retirer = async function () {
         var lie = etat.demandes.some(function (d) { return d.DEMANDEUR === p.id || d.VOYAGEUR === p.id || d.VALIDEUR === p.id || d.GESTIONNAIRE === p.id; }) || await personneUtiliseeAilleurs(p.id);
-        var ok = await confirmerAction('Retirer ' + nomPersonne(p) + ' ?', lie ? 'Cette personne a des demandes, ici ou dans un autre outil du document : elle est rendue inactive, pour garder l\'historique. Elle ne pourra plus rien demander.' : 'La personne disparaît de la liste, avec ses cartes et ses ayants droit. Elle garde son accès au document tant que vous ne la retirez pas dans « Partager ».', lie ? 'Rendre inactive' : 'Retirer', { danger: true });
+        var ok = await confirmerAction('Retirer ' + nomPersonne(p) + ' ?', lie ? 'Cette personne a des demandes, ici ou dans un autre outil du document : elle est rendue inactive, pour garder l\'historique. Elle ne pourra plus rien demander.' : 'La personne disparaît de la liste, avec ses cartes et ses ayants droit. Elle garde son accès au document tant que vous ne la retirez pas avec le bouton « Partager » du document.', lie ? 'Rendre inactive' : 'Retirer', { danger: true });
         if (!ok) {
             return;
         }
@@ -6144,47 +6239,42 @@ function ouvrirServices() {
     ouvrirPanneau({ titre: 'Gérer les services', cle: 'services', corps: [], pied: [] });
     rendre('svNouveau');
 }
-var EMOJI_CLOCHE = '🔔', _clocheEnCours = false, _clocheRefusee = false, _clocheCle = null;
-function nomAvecCloche(nom, actif) {
-    var n = String(nom || '').split(EMOJI_CLOCHE + '️').join('').split(EMOJI_CLOCHE).join('').replace(/\s{2,}/g, ' ').trim();
-    if (!actif) {
-        return n;
+var EMOJI_CLOCHE = '🔔', _clocheTentee = false;
+function nomSansCloche(nom) {
+    var n = String(nom || '');
+    var i = n.indexOf(EMOJI_CLOCHE);
+    while (i !== -1) {
+        var fin = i + EMOJI_CLOCHE.length + (n.charAt(i + EMOJI_CLOCHE.length) === '\uFE0F' ? 1 : 0);
+        if (n.charAt(fin) === ' ') {
+            fin++;
+        }
+        else if (i > 0 && n.charAt(i - 1) === ' ') {
+            i--;
+        }
+        n = n.slice(0, i) + n.slice(fin);
+        i = n.indexOf(EMOJI_CLOCHE);
     }
-    var m = n.match(/^(?:\p{Regional_Indicator}{2}|\p{Extended_Pictographic}(?:️|\p{Emoji_Modifier})*(?:‍\p{Extended_Pictographic}(?:️|\p{Emoji_Modifier})*)*)/u);
-    if (m) {
-        return m[0] + ' ' + EMOJI_CLOCHE + ' ' + n.slice(m[0].length).trim();
-    }
-    return EMOJI_CLOCHE + ' ' + n;
+    return n;
 }
-async function majCloche() {
-    if (_clocheEnCours || _clocheRefusee || etat.vue !== 'admin' || etat.niveauAcces !== 'full') {
+async function retirerCloche() {
+    if (_clocheTentee || etat.vue !== 'admin' || !etat.peutParametrer || etat.niveauAcces !== 'full') {
         return;
     }
-    var actif = aTraiterSga().length + accesATraiter().length > 0;
-    var cle = actif ? '1' : '0';
-    if (cle === _clocheCle) {
-        return;
-    }
-    _clocheEnCours = true;
+    _clocheTentee = true;
     try {
         var vue = vueDeCetteConsole(await lireTable('_grist_Views_section'));
         var v = await lireTable('_grist_Views');
         var k = vue ? v.id.indexOf(vue) : -1;
         if (k !== -1) {
             var nom = String((v.name || [])[k] || '');
-            var voulu = nomAvecCloche(nom, actif);
-            if (voulu && voulu !== nom) {
+            var voulu = nomSansCloche(nom);
+            if (voulu.trim() && voulu !== nom) {
                 await agir([['UpdateRecord', '_grist_Views', vue, { name: voulu }]]);
             }
         }
-        _clocheCle = cle;
     }
     catch (e) {
-        _clocheRefusee = true;
-        logSecurite('INFO', 'Nom de la page non modifié (cloche)', e);
-    }
-    finally {
-        _clocheEnCours = false;
+        logSecurite('INFO', 'Cloche non retirée du nom de la page', e);
     }
 }
 
@@ -6234,13 +6324,13 @@ function vueTypes(main) {
         }
     };
     var aide = creer('dl', { classe: 'bi-aide-types' }, [
-        ['Autres voyageurs', 'la demande peut inclure des ayants droit.'], ['Ayants droit seuls', 'la demande peut ne concerner que les ayants droit.'],
-        ['Congés sur place', 'le demandeur atteste que ses congés sur place sont validés.'], ['Ouverture des droits', 'date d\'ouverture des droits à congés.'],
-        ['Ordre de mission', 'permanent ou PDF de 2 Mo au plus.'], ['Poste à poste', 'prise en charge de poste à poste.'], ['Validation', 'le service du voyageur valide, si la règle « selon le type » est cochée dans « Circuit et règles ».']
+        ['Autres voyageurs', 'la demande peut inclure d\'autres voyageurs, comme les ayants droit.'], ['Ayants droit seuls', 'la demande peut ne concerner que les ayants droit, sans le voyageur principal.'],
+        ['Congés sur place', 'le demandeur atteste que ses congés pris sur place sont validés par son supérieur hiérarchique.'], ['Ouverture des droits', 'la demande propose la date d\'ouverture des droits à congés, facultative.'],
+        ['Ordre de mission', 'la demande indique un ordre de mission permanent ou joint l\'ordre de mission signé (PDF de 2 Mo au plus).'], ['Poste à poste', 'la demande propose la prise en charge de poste à poste.'], ['Validation', 'le service du voyageur valide, si la règle « Selon le type de déplacement » est cochée dans « Circuit et règles ».']
     ].reduce(function (a, x) { return a.concat([creer('dt', { texte: x[0] }), creer('dd', { texte: x[1] })]); }, []));
     main.appendChild(creer('h3', { classe: 'wb-sous-titre', texte: 'Les types' }));
     main.appendChild(zone);
-    main.appendChild(creer('details', { classe: 'bi-details' }, [creer('summary', { texte: 'Que veut dire chaque colonne ?' }), aide]));
+    main.appendChild(creer('details', { classe: 'bi-details' }, [creer('summary', { texte: 'Que veut dire chaque colonne ?' }), creer('p', { classe: 'w-mention', texte: 'Une case cochée vaut pour toutes les demandes de ce type.' }), aide]));
     dessinerTypes();
     var listeM = creer('ul', { classe: 'wb-tags', id: 'gModes' });
     var nouveau = saisie('gModeNouveau', '', { indice: 'Nouveau mode' });
@@ -6333,7 +6423,8 @@ function vueCircuit(main) {
     };
     var pays = saisie('gPays', c.pays, { indice: 'Pays du poste' });
     pays.addEventListener('change', function () { c.pays = texteBorne(pays.value, 80); });
-    var zonePays = champ('Pays du poste', pays, { aide: 'Affiché dans la demande.' });
+    var zonePays = modeCentral() ? creer('p', { classe: 'w-mention', id: 'gPaysCentral', texte: etat.paysPoste ? 'Pays du poste : ' + etat.paysPoste + ', réglé dans la page Admin du document, étape « Le poste ».' : 'Pays du poste à renseigner dans la page Admin du document, étape « Le poste ».' })
+        : champ('Pays du poste', pays, { aide: 'Affiché dans la demande.' });
     zonePays.hidden = !c.regles.horsPays;
     var b1 = blocRegle(1, 'Quand le service du voyageur valide-t-il ?', [
         creer('p', { classe: 'w-mention', texte: 'La validation revient à la personne qui a le rôle « Valideur » dans le service du voyageur. S\'il n\'y en a pas, ou si le voyageur n\'a pas de service, ceux qui traitent les demandes valident à sa place. Plusieurs règles cochées : il suffit qu\'une s\'applique.' }),
@@ -6394,9 +6485,11 @@ async function poserChoix() {
             actions.push(['ModifyColumn', tid, col, { widgetOptions: JSON.stringify(Object.assign({}, info.options || {}, { choices: choix })) }]);
         }
     };
-    var services = unir(c.services.slice().sort(comparerTexte), etat.personnes.map(function (p) { return p.service; }));
-    poser(etat.t.personnes, 'SERVICE', services);
-    poser(etat.t.acces, 'SERVICE', c.services.slice().sort(comparerTexte));
+    if (!modeCentral()) {
+        var services = unir(c.services.slice().sort(comparerTexte), etat.personnes.map(function (p) { return p.service; }));
+        poser(etat.t.personnes, 'SERVICE', services);
+        poser(etat.t.acces, 'SERVICE', c.services.slice().sort(comparerTexte));
+    }
     poser(etat.t.demandes, 'TYPE', unir(c.types.map(function (t) { return t.nom; }), etat.demandes.map(function (d) { return d.TYPE; })));
     poser(etat.t.demandes, 'MODES', unir(c.modes.slice(), etat.demandes.reduce(function (a, d) { return a.concat(d.MODES); }, [])));
     if (actions.length) {
@@ -6475,10 +6568,13 @@ function formulaireCommun() { return !!(etat.meta && etat.meta.tables && etat.me
 function sectionFormulaireCommun() {
     return creer('section', { classe: 'w-section', attrs: { 'aria-labelledby': 'aSecForm' } }, [
         creer('h3', { classe: 'w-c3__titre', id: 'aSecForm', texte: '1. Les demandes d\'accès', attrs: { tabindex: '-1' } }),
-        alerte('info', null, 'Ce document a un formulaire de demande d\'accès commun à tous les services. Les demandes arrivent dans la page de paramétrage générale du document, où chaque personne reçoit aussi son rôle dans ce service. Pas de formulaire à créer ici.')]);
+        alerte('info', null, 'Ce document a un formulaire de demande d\'accès commun à tous les services. Les demandes arrivent dans la page Admin du document, où chaque personne reçoit aussi son rôle dans ce service. Pas de formulaire à créer ici.')]);
 }
 function vuePublier(main) {
-    main.appendChild(creer('p', { classe: 'w-texte wb-hors-section', texte: (formulaireCommun() ? 'Deux pages à créer dans le document : ' : 'Trois pages à créer dans le document : le formulaire de demande d\'accès, dont vous donnez le lien aux agents, ') + 'la page où chacun fait ses demandes de déplacement, et la page de traitement des gestionnaires billets.' }));
+    if (modeCentral()) {
+        main.appendChild(blocAdminCentral('aAdminCentral', 'wb-hors-section'));
+    }
+    main.appendChild(creer('p', { classe: 'w-texte wb-hors-section', texte: (formulaireCommun() || modeCentral() ? 'Deux pages à créer dans le document : ' : 'Trois pages à créer dans le document : le formulaire de demande d\'accès, dont vous donnez le lien aux agents, ') + 'la page où chacun fait ses demandes de déplacement, et la page de traitement des gestionnaires billets.' }));
     var zone = creer('div', { classe: 'wb-hors-section', id: 'gPagesZone', attrs: { 'aria-live': 'polite' } }, [creer('p', { classe: 'w-mention', texte: 'Lecture des pages…' })]);
     main.appendChild(zone);
     relayer(remplirPublier(zone), 'Lecture des pages');
@@ -6524,13 +6620,13 @@ async function remplirPublier(zone) {
             'Cliquez sur « Partager » (à côté de « Publier »), puis « Copier le lien ».',
             'Donnez ce lien aux agents du poste : courriel, intranet, affichage.'
         ].map(function (t) { return creer('li', { texte: t }); })));
-        s1.appendChild(alerte('info', null, 'Le formulaire ne donne accès à rien d\'autre : la personne envoie sa demande, vous l\'acceptez, l\'ajoutez dans « Partager » et la prévenez vous-même.'));
+        s1.appendChild(alerte('info', null, 'Le formulaire ne donne accès à rien d\'autre : la personne envoie sa demande, vous l\'acceptez, l\'ajoutez avec le bouton « Partager » du document et la prévenez vous-même.'));
     }
     else if (accesComplet()) {
         s1.appendChild(mentionReserve('aCreerFormReserve', reserveProprio('le formulaire crée une page dans le document.')));
         s1.appendChild(appliquerReserve(bouton('Créer le formulaire « ' + NOM_PAGE_FORMULAIRE + ' »', null, 'file-add-line', function () { return creerFormulaire(zone); }, { petit: true, id: 'aCreerForm' }), reserveProprio('le formulaire crée une page dans le document.'), 'aCreerFormReserve'));
     }
-    if (formulaireCommun() && !info.formulaires.length) {
+    if (modeCentral() || (formulaireCommun() && !info.formulaires.length)) {
         s1 = sectionFormulaireCommun();
     }
     zone.appendChild(s1);
@@ -6556,7 +6652,7 @@ async function remplirPublier(zone) {
         s3.appendChild(info.utilisateurs.length ? appliquerReserve(bouton('Partager la page « ' + NOM_PAGE_TRAITEMENT + ' »', null, 'send-plane-line', function () { return publierPagesService(zone, info); }, { petit: true, id: 'aPageTraitement' }), reserveProprio('partager crée une page dans le document.'), 'aPageTraitementReserve')
             : creer('p', { classe: 'w-mention', texte: 'Elle est créée en même temps que la page des agents.' }));
     }
-    s3.appendChild(creer('p', { classe: 'w-mention fr-mt-2w', texte: 'Qui voit chaque page et chaque demande se règle dans « Les droits ».' }));
+    s3.appendChild(creer('p', { classe: 'w-mention fr-mt-2w', texte: modeCentral() ? 'Qui voit chaque page et chaque demande se règle dans la page Admin du document.' : 'Qui voit chaque page et chaque demande se règle dans « Les droits ».' }));
     zone.appendChild(s3);
 }
 async function creerPageService(nom, page) {
@@ -6632,7 +6728,7 @@ async function publierPagesServiceCorps(zone, info) {
         }
         masquerLoader();
         afficherSucces((faites.length > 1 ? 'Les pages « ' + faites.join(' » et « ') + ' » sont partagées' : 'La page « ' + faites[0] + ' » est partagée')
-            + (rangees ? ', rangées sous leurs pages parentes.' : '. Rangez-les dans la liste des pages si besoin.') + (info.traitement.length ? '' : ' La page de traitement est cachée aux agents : posez la règle de la table ' + titreTraitement() + ' dans « Les droits ».'));
+            + (rangees ? ', rangées sous leurs pages parentes.' : '. Rangez-les dans la liste des pages si besoin.') + (info.traitement.length ? '' : ' La page de traitement est cachée aux agents par la table ' + titreTraitement() + ', si sa règle est posée (' + (modeCentral() ? 'page Admin du document' : '« Les droits »') + ').'));
     }
     catch (e) {
         masquerLoader();
@@ -6837,12 +6933,15 @@ function vueInstallation(racine) {
     var carteD = creer('div', { classe: 's-depart__carte' }, [
         creer('span', { classe: 'fr-icon-suitcase-2-line fr-icon--lg s-depart__icone', attrs: { 'aria-hidden': 'true' } }),
         creer('h2', { classe: 's-depart__titre', id: 'iTitre', texte: 'Les demandes de déplacement du poste, prêtes en quelques minutes', attrs: { tabindex: '-1' } }),
-        creer('p', { classe: 'w-texte', texte: 'WuitBillets crée la liste des personnes, des demandes de déplacement, des voyageurs, des cartes et abonnements, des ayants droit et des demandes d\'accès. Vous réglez ensuite les types de déplacement et le circuit de validation.' }),
-        creer('ul', { classe: 's-depart__points' }, ['Les types de déplacement et le circuit de validation', 'Un formulaire de demande d\'accès pour les agents', 'Une page « ' + NOM_PAGE_UTILISATEURS + ' » pour les demandeurs et les valideurs'].map(function (x) { return creer('li', { texte: x }); }))
+        creer('p', { classe: 'w-texte', texte: 'WuitBillets crée les tables de données des personnes, des demandes de déplacement, des voyageurs, des cartes et abonnements, des ayants droit' + (modeCentral() ? '' : ' et des demandes d\'accès') + '. Vous réglez ensuite les types de déplacement et le circuit de validation.' }),
+        creer('ul', { classe: 's-depart__points' }, ['Les types de déplacement et le circuit de validation'].concat(modeCentral() ? [] : ['Un formulaire de demande d\'accès pour les agents']).concat(['Une page « ' + NOM_PAGE_UTILISATEURS + ' » pour les demandeurs et les valideurs']).map(function (x) { return creer('li', { texte: x }); }))
     ]);
+    if (modeCentral()) {
+        carteD.appendChild(blocAdminCentral('iAdminCentral'));
+    }
     if (accesComplet()) {
-        carteD.appendChild(mentionReserve('iInstallerReserve', reserveProprio('l\'installation crée des listes dans le document.')));
-        carteD.appendChild(appliquerReserve(bouton('Commencer : créer les listes', null, 'arrow-right-line', installer, { id: 'iInstaller', iconeDroite: true, classe: 's-depart__bouton' }), reserveProprio('l\'installation crée des listes dans le document.'), 'iInstallerReserve'));
+        carteD.appendChild(mentionReserve('iInstallerReserve', reserveProprio('l\'installation crée des tables dans le document.')));
+        carteD.appendChild(appliquerReserve(bouton('Commencer : créer les tables', null, 'arrow-right-line', installer, { id: 'iInstaller', iconeDroite: true, classe: 's-depart__bouton' }), reserveProprio('l\'installation crée des tables dans le document.'), 'iInstallerReserve'));
     }
     else {
         carteD.appendChild(alerte('warning', null, 'Le widget n\'a pas l\'accès complet au document : donnez-le-lui dans le panneau de droite, puis rechargez la page.', { role: 'status' }));
@@ -6856,25 +6955,26 @@ async function installerCorps() {
     afficherLoader('Installation de WuitBillets…');
     try {
         await creerListes();
-        if (await rolesEnListesDocument()) {
+        if (!modeCentral() && await rolesEnListesDocument()) {
             await chargerMeta();
             resoudreTables();
         }
         await lireDonnees();
         etat.identiteTentee = false;
         await identifier();
-        if (etat.moi && !aRole(etat.moi, ROLE_GESTION)) {
+        if (etat.moi && !modeCentral() && !aRole(etat.moi, ROLE_GESTION)) {
             await agir([['UpdateRecord', etat.t.personnes, etat.moi.id, { ROLE: celluleRolesPersonne(etat.moi.roles.concat([ROLE_GESTION])) }]]);
             await lireDonnees();
             rafraichirMoi();
         }
         await poserChoix();
+        await assurerTableTraitement();
         masquerLoader();
         etat.pagePubliee = false;
         etat.vue = 'admin';
         etat.admin = 'types';
         dessiner();
-        afficherSucces('Les listes sont créées. Vérifiez les types de déplacement, puis le circuit.');
+        afficherSucces('Les tables de données sont créées. Vérifiez « Types de déplacement », puis « Circuit et règles ».');
         var t = document.getElementById('aTitre');
         if (t) {
             t.focus();
@@ -6901,16 +7001,18 @@ var AIDE = {
     avant: [
         'Le widget a besoin de l\'accès complet au document.',
         'Vous êtes reconnu par l\'adresse avec laquelle vous vous connectez.',
-        'Les agents demandent leur accès par le formulaire ; un administrateur du document l\'accepte et leur ouvre le document dans « Partager » ; aucun message n\'est envoyé automatiquement.'
+        'Les agents demandent leur accès par le formulaire. Un administrateur accepte la demande (dans la page Admin du document s\'il a le formulaire commun, sinon dans « Les personnes »), puis ajoute la personne avec le bouton « Partager » du document. Aucun message n\'est envoyé automatiquement.'
     ],
     etapes: {
         'Remplir son profil': { titre: 'une seule fois', points: ['Seulement si vous voyagez vous-même : trois étapes, moi, mes cartes, mes ayants droit.', 'Il est proposé quand vous faites une demande « Pour moi », et se modifie à tout moment avec « Mon profil voyageur ».'] },
         'Faire sa demande': { titre: 'cinq ou six étapes', points: ['Qui voyage (pour moi ou pour quelqu\'un d\'autre), le déplacement, le trajet, le transport, sur place si le poste le propose, le récapitulatif.', 'Le récapitulatif montre le circuit que suivra la demande.'] },
         'Suivre et télécharger': { titre: 'jusqu\'aux billets', points: ['Chaque ligne montre le statut et la personne qui doit agir.', 'Les billets se téléchargent depuis la demande, une fois émis.'] },
-        'Installer': { titre: 'les listes et les réglages', points: ['Le widget crée ses listes et ses réglages dans le document.'] },
+        'Installer': { titre: 'les tables de données et les réglages', points: ['Le widget crée ses tables de données (dont celle qui cachera la page de traitement) et ses réglages, et reprend la liste des personnes du poste si elle existe. Vous êtes ajouté comme gestionnaire des billets.', 'Si la structure du document est fermée, ouvrez-la d\'abord depuis votre fiche dans la page Admin du document.'] },
         'Types de déplacement': { titre: 'ce que chaque demande propose', points: ['Autres voyageurs, congés sur place, ordre de mission, poste à poste, validation.', 'Les modes de transport proposés.'] },
-        'Circuit et règles': { titre: 'qui valide, quand', points: ['Le service du voyageur valide selon les règles cochées.', 'Les montants et le seuil des frais sont dans la devise du pays, choisie dans la page Admin ; aucun montant n\'est converti.', 'Les options « Sur place » selon le fonctionnement du poste.'] },
-        'Partager': { titre: 'le formulaire et la page', points: ['« Créer le formulaire » (réservé aux propriétaires), sauf si le document en a un commun à tous les services : publiez-le avec le bouton « Publier » du formulaire et donnez son lien.', 'Partagez les pages des agents et de traitement (réservé aux propriétaires), puis réglez les droits.'] }
+        'Circuit et règles': { titre: 'qui valide, quand', points: ['Le service du voyageur valide selon les règles cochées.', '« Pays du poste » : à renseigner si vous cochez « Destination hors du pays du poste ».', 'Les montants et le seuil des frais sont dans la devise du pays, choisie dans la page Admin du document ; aucun montant n\'est converti.', 'Les options « Sur place » selon le fonctionnement du poste.'] },
+        'Les personnes': { titre: 'la liste du poste et les rôles billets', points: ['La liste est commune aux outils du poste : WuitBillets ne change que les rôles billets (Valideur, Gestionnaire billets).', 'Sur un nouveau poste, « Gérer les services » d\'abord.', 'Les demandes d\'accès se traitent dans la page Admin du document s\'il a le formulaire commun, sinon dans l\'onglet « Demandes d\'accès ».'] },
+        'Les droits': { titre: 'inviter, donner un rôle, poser les règles d\'accès', points: ['La marche à suivre complète : cachez cette page de paramétrage, puis posez vous-même les règles dans « Permissions avancées », dont celle qui cache la page de traitement, avant de partager les pages.', 'Si votre document vient du modèle commun, les règles sont déjà posées : vérifiez seulement avec « Voir en tant que ».'] },
+        'Partager': { titre: 'le formulaire et les pages', points: ['Sans formulaire commun de demande d\'accès : « Créer le formulaire » (réservé aux propriétaires), puis, dans sa page, le bouton « Publier » et « Copier le lien ».', '« Partager les pages » crée la page des agents et la page de traitement (réservé aux propriétaires) ; la page de traitement est cachée dès sa création par la règle posée dans « Les droits ». Si le document a une page Admin, la page des agents y reste cachée jusqu\'à « Ouvrir aux agents ».'] }
     },
     questions: [
         { q: 'Qui valide ma demande ?', r: 'La personne qui valide les demandes de votre service, quand les règles du poste le demandent : type de déplacement, départ sous le préavis, destination ou montant. Le récapitulatif de la demande vous le dit avant l\'envoi.' },
@@ -6920,14 +7022,22 @@ var AIDE = {
         { q: 'Je ne trouve pas la page des demandes', r: 'Demandez votre accès avec le formulaire de demande d\'accès qui vous a été transmis. Une fois votre demande acceptée, un administrateur vous ouvre le document ; aucun message n\'est envoyé automatiquement.' }
     ]
 };
-var ETAPES_ADMIN = ['Installer', 'Types de déplacement', 'Circuit et règles', 'Partager'];
+var ETAPES_ADMIN = ['Installer', 'Types de déplacement', 'Circuit et règles', 'Les personnes', 'Les droits', 'Partager'];
+var ETAPES_CENTRAL = ['Installer', 'Types de déplacement', 'Circuit et règles', 'Personnes et droits', 'Partager'];
+var AIDE_CENTRAL = {
+    'Installer': { titre: 'les tables de données et les réglages', points: ['Le widget crée ses tables de données (dont celle qui cachera la page de traitement) et ses réglages ; il utilise la liste des personnes du poste de la page Admin du document.', 'Si la structure du document est fermée, ouvrez-la d\'abord depuis votre fiche dans la page Admin du document.'] },
+    'Circuit et règles': { titre: 'qui valide, quand', points: ['Le service du voyageur valide selon les règles cochées.', 'Le pays du poste (règle « Destination hors du pays du poste ») et la devise se renseignent dans la page Admin du document, étape « Le poste » ; aucun montant n\'est converti.', 'Les options « Sur place » selon le fonctionnement du poste.'] },
+    'Partager': { titre: 'les pages', points: ['Les personnes, leurs rôles, les services et les règles d\'accès se gèrent dans la page Admin du document : réglez-les avant de partager.', '« Partager les pages » crée la page des agents et la page de traitement (réservé aux propriétaires) ; la page de traitement est cachée dès sa création par la règle posée depuis la page Admin du document.', 'La page des agents reste cachée jusqu\'à « Ouvrir aux agents », dans la page Admin du document.'] },
+    'Personnes et droits': { titre: 'dans la page Admin du document', points: ['Les personnes, leurs rôles (Valideur, Gestionnaire billets), les services, les demandes d\'accès et les règles d\'accès se gèrent dans la page Admin du document.', 'Les gestionnaires billets consultent « Profils voyageurs » : qui a rempli son profil, sans pouvoir le modifier.'] }
+};
 function contexteAide() {
+    var etapesA = modeCentral() ? ETAPES_CENTRAL : ETAPES_ADMIN;
     if (etat.vue === 'installation') {
-        return { etapes: ETAPES_ADMIN, courante: 0, repere: null };
+        return { etapes: etapesA, courante: 0, repere: null };
     }
     if (etat.vue === 'admin') {
-        var c = { types: 1, circuit: 2, publier: 3 }[etat.admin];
-        return { etapes: ETAPES_ADMIN, courante: c === undefined ? -1 : c, repere: 'Tout se gère dans le volet de gauche.' };
+        var c = (modeCentral() ? { types: 1, circuit: 2, publier: 4 } : { types: 1, circuit: 2, personnes: 3, droits: 4, publier: 5 })[etat.admin];
+        return { etapes: etapesA, courante: c === undefined ? -1 : c, repere: 'Tout se gère dans le volet de gauche.' };
     }
     return { etapes: ['Remplir son profil', 'Faire sa demande', 'Suivre et télécharger'], courante: -1, repere: null };
 }
@@ -7002,6 +7112,9 @@ function modePage() { var p = etat.optionsWidget && etat.optionsWidget.page; ret
 async function chargerTout() {
     await chargerMeta();
     await lireBibliotheque();
+    if (modeCentral()) {
+        await lireAdresseDocument();
+    }
     var ok = etat.cleLigne && resoudreTables();
     if (!ok) {
         etat.vue = modePage() === 'admin' ? 'installation' : 'absent';
@@ -7019,7 +7132,7 @@ async function chargerTout() {
         await chargerMeta();
         resoudreTables();
     }
-    if (etat.peutParametrer && await rolesEnListesDocument()) {
+    if (etat.peutParametrer && !modeCentral() && await rolesEnListesDocument()) {
         await chargerMeta();
         resoudreTables();
     }
@@ -7029,6 +7142,7 @@ async function chargerTout() {
     await identifier();
     await lireNomsPieces().catch(function (e) { logSecurite('INFO', 'Noms des fichiers non lus', e); });
     if (modePage() === 'admin') {
+        await assurerTableTraitement();
         try {
             var pg = await lirePages();
             etat.nomPage = pg.nomAdmin || '';
@@ -7136,9 +7250,6 @@ async function actualiser(force) {
         var avant = etat.empreinte;
         await lireDonnees();
         rafraichirMoi();
-        if (etat.vue === 'admin') {
-            relayer(majCloche(), 'Cloche de la page');
-        }
         var saisieEnCours = document.activeElement && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) && document.getElementById('contenu').contains(document.activeElement);
         if ((force || avant !== etat.empreinte || etat.phase !== phaseHoraire()) && !saisieEnCours) {
             if (etat.modaleOuverte) {
@@ -7334,9 +7445,9 @@ function guideDroitsDg(o) {
         creer('ol', { classe: 's-dg__cartes' }, [
             o.sansInviter ? null : carte(1, 'aSecInviter', 'Inviter', o.carte1 || 'Qui entre dans le document.', 'user-add-line'),
             carte(nRol, 'aSecRoles', 'Donner un rôle', 'Ce que chacun peut y faire.', 'team-line'),
-            carte(nReg, 'aSecRegles', 'Poser les règles d\'accès', o.carte3 || 'Qui voit la page Admin et le paramétrage.', 'lock-line')
+            carte(nReg, 'aSecRegles', 'Poser les règles d\'accès', o.carte3 || 'Qui voit la page de paramétrage et change les réglages.', 'lock-line')
         ]),
-        creer('p', { classe: 's-dg__alerte' }, [creer('span', { classe: 'fr-icon-error-warning-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), (o.alerteBref || 'Sans les règles d\'accès, un éditeur peut tout modifier et voir la page Admin.') + ' Finissez toujours par vérifier (partie ' + nVer + ').'])
+        creer('p', { classe: 's-dg__alerte' }, [creer('span', { classe: 'fr-icon-error-warning-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), (o.alerteBref || 'Sans les règles d\'accès, un éditeur peut tout modifier et voir la page de paramétrage.') + ' Finissez toujours par vérifier (partie ' + nVer + ').'])
     ]);
     var inviter = creer('ol', { classe: 's-droits' }, [
         { titre: 'Ouvrir le partage', texte: 'Bouton « Partager », en haut à droite du document, puis « Gérer les utilisateurs ».' },
@@ -7348,19 +7459,19 @@ function guideDroitsDg(o) {
     var roles = creer('table', { classe: 's-roles' }, [
         creer('thead', {}, [creer('tr', {}, [creer('th', { attrs: { scope: 'col' }, texte: 'Rôle à donner' }), creer('th', { attrs: { scope: 'col' }, texte: 'Pour qui' }), creer('th', { attrs: { scope: 'col' }, texte: 'Ce que la personne peut faire' })])]),
         creer('tbody', {}, (o.roles || [
-            ['Propriétaire', 'Les administrateurs du widget', 'Tout : paramétrer, voir la page Admin, inviter et gérer les droits.'],
+            ['Propriétaire', 'Les administrateurs du widget', 'Tout : paramétrer, voir la page de paramétrage, inviter et gérer les droits.'],
             ['Éditeur', 'Les personnes qui saisissent', 'Ajouter et modifier des données, dans les limites des règles de la partie ' + nReg + '.'],
             ['Lecteur', 'Les personnes qui consultent', 'Consulter, sans rien modifier.']
         ]).map(function (r) { return creer('tr', {}, [creer('th', { attrs: { scope: 'row' }, texte: r[0] }), creer('td', { texte: r[1] }), creer('td', { texte: r[2] })]); }))
     ]);
-    var quiAdmin = o.quiAdmin === false ? null : creer('p', { classe: 's-dg__encart', id: 'aQuiAdmin' }, [creer('strong', { texte: 'Qui est « Admin » ? ' }), o.quiAdmin || 'Toute personne qui peut créer des pages, des tables et des colonnes : elle voit l\'étiquette « Admin » et le paramétrage. Seuls les propriétaires peuvent inviter de nouvelles personnes.']);
+    var quiAdmin = o.quiAdmin === false ? null : creer('p', { classe: 's-dg__encart', id: 'aQuiAdmin' }, [creer('strong', { texte: (o.titreQuiAdmin || 'Qui est « Admin » ?') + ' ' }), o.quiAdmin || 'Toute personne qui peut créer des pages, des tables et des colonnes : elle voit l\'étiquette « Admin » et le paramétrage. Seuls les propriétaires peuvent inviter de nouvelles personnes.']);
     var etapes = o.etapes || [];
     var regles = [];
     etapes.forEach(function (x) {
         if (x.titre === 'Vérifier') {
             return;
         }
-        if (x.titre === 'Cacher la page Admin' && !x.action && o.statutAdmin) {
+        if (x.titre === 'Cacher la page de paramétrage' && !x.action && o.statutAdmin) {
             x = Object.assign({}, x, { extra: [o.statutAdmin()] });
         }
         regles.push(x);
@@ -7370,7 +7481,7 @@ function guideDroitsDg(o) {
         o.verifAvant ? creer('p', { classe: 's-droits__texte', texte: o.verifAvant }) : null,
         creer('p', { classe: 's-droits__texte', texte: 'Dans les Permissions avancées, bouton « Voir en tant que », en haut à droite : choisissez le courriel d\'un éditeur. Le document s\'affiche comme il le voit. Contrôlez :' }),
         creer('ul', { classe: 's-dg__coches' }, (o.coches || [
-            'Il ne voit pas la page Admin.',
+            'Il ne voit pas la page de paramétrage.',
             'Il ne voit ni l\'étiquette « Admin » ni le paramétrage du widget.',
             'Il saisit là où vous l\'avez prévu, et seulement là.'
         ]).map(function (t) { return creer('li', {}, [creer('span', { classe: 'fr-icon-checkbox-circle-line fr-icon--sm', attrs: { 'aria-hidden': 'true' } }), t]); })),
@@ -7378,18 +7489,18 @@ function guideDroitsDg(o) {
         creer('p', { classe: 'w-mention', texte: 'Pour revenir à votre propre vue, cliquez sur le bandeau en haut de l\'écran.' })
     ]);
     var faq = creer('div', { classe: 's-dg__faq' }, (o.faq || []).concat([
-        ['Un éditeur voit encore la page Admin', 'Vérifiez que vous avez cliqué sur « Enregistrer » (étape « Enregistrer » de la partie ' + nReg + '), puis que la ligne « Tous les autres » de la table ' + owner + ' est entièrement en rouge barré.'],
+        ['Un éditeur voit encore la page de paramétrage', 'Vérifiez que vous avez cliqué sur « Enregistrer » (étape « Enregistrer » de la partie ' + nReg + '), puis que la ligne « Tous les autres » de la table ' + owner + ' est entièrement en rouge barré.'],
         ['Un éditeur ne peut plus saisir', 'Une ligne « Tous les autres » refuse trop. Sur les tables de données, laissez « Tous les autres » sans réglage, sauf si vous voulez la lecture seule.'],
         ['J\'ai quitté les Permissions avancées sans enregistrer', 'Les règles posées sont perdues. Reprenez la partie ' + nReg + ', puis cliquez sur « Enregistrer » avant de quitter la page.'],
-        o.sansInviter ? null : ['Une personne ajoutée n\'arrive pas à ouvrir le document', 'Vérifiez son adresse dans « Partager », « Gérer les utilisateurs ». Elle n\'est pas prévenue automatiquement : envoyez-lui vous-même le lien du document.']
+        o.sansInviter ? null : ['Une personne ajoutée n\'arrive pas à ouvrir le document', 'Vérifiez son adresse avec le bouton « Partager » du document, puis « Gérer les utilisateurs ». Elle n\'est pas prévenue automatiquement : envoyez-lui vous-même le lien du document.']
     ]).filter(Boolean).map(function (q) { return creer('details', { classe: 's-dg__q' }, [creer('summary', { texte: q[0] }), creer('p', { classe: 's-droits__texte', texte: q[1] })]); }));
     return creer('div', { classe: 'w-general s-droits-page s-dg' + (o.classe ? ' ' + o.classe : '') }, [
-        creer('div', { classe: 's-droits__entete s-dg__entete' }, [creer('p', { classe: 's-dg__intro', texte: 'Marche à suivre pour ouvrir le document aux bonnes personnes, avec les bons droits.' }),
+        creer('div', { classe: 's-droits__entete s-dg__entete' }, [creer('p', { classe: 's-dg__intro', texte: 'Marche à suivre pour ouvrir le document aux bonnes personnes, avec les bons droits.' + (o.introPlus ? ' ' + o.introPlus : '') }),
             bouton('Imprimer la marche à suivre', 'secondaire', 'printer-line', imprimerDroits, { petit: true, id: 'aImprimerDroits' })]),
         bref,
         o.sansInviter ? null : partie(1, 'aSecInviter', 'Inviter les personnes', null, [inviter]),
         partie(nRol, 'aSecRoles', 'Choisir le bon rôle', o.chapoRoles || null, [roles, quiAdmin].concat(o.encarts || [])),
-        partie(nReg, 'aSecRegles', o.titreRegles || 'Protéger le paramétrage', o.chapoRegles || 'Les règles d\'accès décident qui voit la page Admin et qui peut changer les réglages du widget. Elles se posent dans « Permissions avancées ».', [
+        partie(nReg, 'aSecRegles', o.titreRegles || 'Protéger le paramétrage', o.chapoRegles || 'Les règles d\'accès décident qui voit la page de paramétrage et qui peut changer les réglages du widget. Elles se posent dans « Permissions avancées ».', [
             alerte('warning', null, 'Rien n\'est gardé tant que vous n\'avez pas cliqué sur « Enregistrer », en haut à gauche des Permissions avancées. Quitter la page avant efface toutes les règles posées.'),
         ].concat(o.avantRegles || []).concat([olRegles]).concat(o.apresRegles || [])),
         partie(nVer, 'aSecVerifier', 'Vérifier', 'Une minute pour être sûr que les règles font ce que vous attendez.', [verifier]),
@@ -7425,11 +7536,11 @@ function blocDroits() {
     var valideur = 'user.Personne.ROLE and "' + ROLE_VALIDEUR + '" in user.Personne.ROLE and user.Personne.INACTIF != True and rec.SERVICE and rec.SERVICE == user.Personne.SERVICE';
     var demandeur = 'rec.EMAIL_DEMANDEUR == user.Email or rec.EMAIL_VOYAGEUR == user.Email or rec.CREE_PAR == user.Email';
     return [
-        { titre: 'Ouvrir les règles', texte: 'Panneau de gauche, rubrique « Outils », « Permissions avancées ». En bas de la page, dans « Règles spéciales », la case « Autoriser les Éditeurs à modifier la structure » doit être décochée : sinon les personnes contournent toutes les règles.', modele: modeleReglesSpeciales() },
+        { titre: 'Ouvrir les règles', texte: 'Panneau de gauche, rubrique « Outils », « Permissions avancées ». En bas de la page, dans « Règles spéciales », la case « Autoriser les Éditeurs à modifier la structure » doit être décochée : sinon les personnes contournent toutes les règles. Si la page Admin du document a posé le verrou de structure, cette règle a deux lignes : gardez-les.', modele: modeleReglesSpeciales() },
         { titre: 'Reconnaître chaque personne', texte: 'Bouton « Ajouter des propriétés d\'utilisateur ». Nom : Personne. Table : ' + nomT('personnes', 'des personnes') + '. Colonne de la table : EMAIL. Attribut de l\'utilisateur : user.Email. Les règles qui suivent s\'en servent pour savoir qui est valideur, et de quel service.', modele: creer('p', { classe: 's-acl__enregistrer' }, [creer('code', { texte: 'Personne' }), ' = ligne de ', creer('strong', { texte: nomT('personnes', 'des personnes') }), ' dont ', creer('code', { texte: 'EMAIL' }), ' = ', creer('code', { texte: 'user.Email' })]) },
         { titre: 'Comment poser une règle', texte: 'Bouton « Ajouter des règles pour la table », choisissez la table : un bloc « Règles pour la table » apparaît. Le « + » ajoute une ligne ; collez la condition copiée ici. Cliquez sur une lettre pour la passer au vert (autorisé), cliquez encore pour la passer au rouge barré (refusé). R : lecture, U : modification, C : création, D : suppression. Pour des colonnes précises, « Ajouter une règle de colonne » dans le menu du bloc. Les lignes se lisent de haut en bas : la première qui correspond à la personne s\'applique.', modele: modeleBarreAcl(titreOwner()) },
         { titre: 'Cacher la page de paramétrage', texte: 'Cette table n\'a qu\'une colonne : ne recopiez pas les règles d\'une autre table.', modele: modeleAcl(titreOwner(), [{ colonnes: 'Toutes', regles: [proprio, { droits: tout(false) }] }], 'aAclA') },
-        { titre: 'Cacher la page de traitement', texte: 'La page « ' + NOM_PAGE_TRAITEMENT + ' » est cachée aux personnes qui ne lisent pas cette table : seuls les propriétaires et les gestionnaires billets la voient.', modele: modeleAcl(titreTraitement(), [{ colonnes: 'Toutes', regles: [proprio, gestionLu, { droits: tout(false) }] }], 'aAclG') },
+        { titre: 'Cacher la page de traitement', texte: 'La page « ' + NOM_PAGE_TRAITEMENT + ' » est cachée aux personnes qui ne lisent pas cette table : seuls les propriétaires et les gestionnaires billets la voient. La table existe dès l\'installation : posez cette règle avant de partager les pages.', modele: modeleAcl(titreTraitement(), [{ colonnes: 'Toutes', regles: [proprio, gestionLu, { droits: tout(false) }] }], 'aAclG') },
         { titre: 'Protéger les réglages du widget', texte: 'La deuxième ligne rend la ligne témoin illisible : c\'est ainsi que le widget sait qui est propriétaire. Laissez « Tous les autres » sans réglage : la table sert aussi aux autres widgets.', modele: modeleAcl(biblio, [{ colonnes: 'Toutes', regles: [proprio,
             { condition: 'rec.CLE == "' + CLE_ACCES_PARAMETRAGE + '"' + duW, droits: tout(false) },
             { condition: 'rec.WIDGET == "' + NOM_WIDGET + '" or newRec.WIDGET == "' + NOM_WIDGET + '"', droits: { R: true, U: false, C: false, D: false } },
@@ -7456,15 +7567,17 @@ function etapeDroits() {
         owner: titreOwner(),
         statutAdmin: function () {
             return creer('p', { classe: 's-droits__ligne s-dg__statut' }, [
-                creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon ' + (etat.pageProtegee ? 'fr-badge--success' : 'fr-badge--warning'), texte: etat.pageProtegee ? 'Page de gestion prête' : 'Page de gestion pas encore cachée' }),
+                creer('span', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon ' + (etat.pageProtegee ? 'fr-badge--success' : 'fr-badge--warning'), texte: etat.pageProtegee ? 'Page de paramétrage cachée' : 'Page de paramétrage pas encore cachée' }),
                 etat.pageProtegee || !accesComplet() ? null : mentionReserve('aReserverPage2Reserve', reserveProprio('cacher la page modifie la structure du document.'), 'span'),
                 etat.pageProtegee || !accesComplet() ? null : appliquerReserve(bouton('Cacher cette page', 'secondaire', 'eye-off-line', cacherPageGestion, { petit: true, id: 'aReserverPage2' }), reserveProprio('cacher la page modifie la structure du document.'), 'aReserverPage2Reserve')]);
         },
-        carte1: 'Les personnes acceptées : vous les ajoutez dans « Partager ».',
+        introPlus: 'Si votre document vient du modèle commun, les règles d\'accès sont déjà posées : vérifiez seulement avec « Voir en tant que » (partie « Vérifier »).',
+        carte1: 'Les personnes acceptées : vous les ajoutez avec le bouton « Partager » du document.',
         roles: [['Propriétaire', 'Les admins du document', 'Tout : régler WuitBillets, gérer les personnes et leurs rôles, ouvrir le document, régler le circuit et les droits ; et traiter, comme les gestionnaires.'],
             ['Éditeur', 'Les agents, ceux qui valident et ceux qui traitent les demandes', 'Remplir son profil voyageur, faire ses demandes ou celles d\'un collègue, les suivre ; ceux qui valident valident celles de leur service ; les gestionnaires traitent les demandes sur « ' + NOM_PAGE_TRAITEMENT + ' ».'],
             ['Lecteur', 'Personne', 'Ce rôle ne permet pas de faire une demande : ne le donnez pas.']],
-        quiAdmin: 'Les rôles dans WuitBillets (Valideur, Gestionnaire) se règlent dans « Les personnes » : une personne peut cumuler les deux, et toute personne active fait ses propres demandes ; le rôle dans le document (Propriétaire, Éditeur) se règle dans « Partager ». Un gestionnaire billets n\'a pas besoin d\'être propriétaire : il travaille sur « ' + NOM_PAGE_TRAITEMENT + ' ».',
+        titreQuiAdmin: 'Où se règlent les rôles ?',
+        quiAdmin: 'Les rôles billets (Valideur, Gestionnaire billets) se règlent dans « Les personnes » : une personne peut cumuler les deux, et toute personne active fait ses propres demandes. Le rôle dans le document (Propriétaire, Éditeur) se règle avec le bouton « Partager » du document. Un gestionnaire billets n\'a pas besoin d\'être propriétaire : il travaille sur « ' + NOM_PAGE_TRAITEMENT + ' ».',
         confirmerPlus: 'Envoyez-lui aussi le lien de la page « ' + NOM_PAGE_UTILISATEURS + ' ».',
         carte3: 'Qui voit quelles demandes, et qui voit les données personnelles.',
         alerteBref: 'Sans les règles d\'accès, chaque agent voit les demandes, les dates de naissance et les cartes de tous les autres.',
