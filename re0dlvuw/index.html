@@ -522,6 +522,7 @@
     .bi-sous-titre { margin: 1rem 0 .5rem; font-size: 1rem; line-height: 1.5rem; }
     .bi-pieces { list-style: none; margin: 0 0 .5rem; padding: 0; display: flex; flex-direction: column; gap: .25rem; }
     .bi-piece { display: inline-flex; align-items: center; gap: .375rem; }
+    .bi-pieces__ligne { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; overflow-wrap: anywhere; }
     .bi-deux { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0 1rem; align-items: start; }
     .bi-retrait { margin-left: 1.5rem; }
     .bi-bloc { border: 1px solid var(--border-default-grey); padding: .75rem 1rem; margin: 0 0 1rem; }
@@ -639,7 +640,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.21';
+var VERSION_WIDGET = '1.2.22';
 var ID_TRAITEMENT = 'TRAITEMENT_WUITBILLETS', TITRE_TRAITEMENT = '🔑 TRAITEMENT WUITBILLETS ⚡', NOM_PAGE_TRAITEMENT = '📥 ✈️ Traiter les billets';
 var SCENES_GESTION_SEULES = ['traiter', 'toutes', 'stats'];
 var SCENES_TRAITEMENT = ["traiter", "toutes", "stats", "profils"];
@@ -657,10 +658,11 @@ var DELAI_ACTUALISATION_MS = 30000;
 var FUSEAU_DEFAUT = 'Europe/Paris';
 var ID_OWNER = 'ADMIN_ONLY', ID_OWNER_ANCIEN = 'OWNER_ONLY', TITRE_OWNER = '❌ ADMIN ONLY ⚡';
 var CLE_AIDE = 'wuitbillets:aide';
-var ROLES = ['Agent', 'Valideur', 'Gestionnaire billets'];
+var ROLES = ['Agent', 'Suivi du service', 'Valideur', 'Gestionnaire billets'];
 var ROLE_GESTION = 'Gestionnaire billets';
 var ROLE_VALIDEUR = 'Valideur';
-var LIBELLES_ROLES = { 'Agent': 'Agent demandeur', 'Valideur': 'Valideur', 'Gestionnaire billets': 'Gestionnaire' };
+var ROLE_SUIVI = 'Suivi du service';
+var LIBELLES_ROLES = { 'Agent': 'Agent demandeur', 'Suivi du service': 'Suivi du service', 'Valideur': 'Valideur', 'Gestionnaire billets': 'Gestionnaire' };
 var ANCIENS_LIBELLES_ROLES = { 'Demander': 'Agent', 'Valider les demandes de mon service': 'Valideur', 'Traiter les demandes': 'Gestionnaire billets' };
 
 var AIDE_ROLES_SIMPLES = 'Un seul rôle est enregistré tant que la liste des personnes n\'est pas mise à jour : un propriétaire doit ouvrir la structure depuis sa fiche dans la page Admin du document, puis recharger cette page. Si plusieurs cases sont cochées, la dernière est retenue.';
@@ -750,7 +752,7 @@ function colonnesTables(ids) {
             { id: 'NOM', type: 'Text', label: 'NOM', description: 'Nom de famille de la personne.' },
             { id: 'EMAIL', type: 'Text', label: 'ADRESSE', description: 'Adresse avec laquelle la personne se connecte au document.' },
             { id: 'SERVICE', type: 'Choice', label: 'SERVICE', widgetOptions: { choices: [] }, description: 'Service de la personne : il désigne son valideur.' },
-            { id: 'ROLE', type: 'ChoiceList', label: 'RÔLE', widgetOptions: { choices: COLONNES_ROLES.ROLE }, description: 'Rôles en plus de faire ses propres demandes de déplacement : Valideur (valider les demandes de son service), Gestionnaire billets (traiter les demandes). Plusieurs possibles, vide pour faire seulement ses demandes.' },
+            { id: 'ROLE', type: 'ChoiceList', label: 'RÔLE', widgetOptions: { choices: COLONNES_ROLES.ROLE }, description: 'Rôles en plus de faire ses propres demandes de déplacement : Suivi du service (voir les demandes de son service, sans rien modifier), Valideur (valider les demandes de son service), Gestionnaire billets (traiter les demandes). Plusieurs possibles, vide pour faire seulement ses demandes.' },
             { id: 'FONCTION', type: 'Text', label: 'FONCTION', description: 'Fonction, pour information.' },
             { id: 'GRADE', type: 'Text', label: 'GRADE', description: 'Grade, pour information.' },
             { id: 'TELEPHONE', type: 'Text', label: 'TÉLÉPHONE', description: 'Téléphone professionnel.' },
@@ -773,6 +775,7 @@ function colonnesTables(ids) {
             { id: 'OUVERTURE_DROITS', type: 'Date', label: 'OUVERTURE DES DROITS À CONGÉS', description: 'Date d\'ouverture des droits à congés, si elle est connue.' },
             { id: 'OM_PERMANENT', type: 'Bool', label: 'ORDRE DE MISSION PERMANENT', description: 'Le voyageur a un ordre de mission permanent.' },
             { id: 'ORDRE_MISSION', type: 'Attachments', label: 'ORDRE DE MISSION', description: 'Ordre de mission signé, en PDF.' },
+            { id: 'PIECES_JOINTES', type: 'Attachments', label: 'PIÈCES JOINTES', description: 'Documents joints par le demandeur pour le service des billets (PDF ou images, plusieurs fichiers). Ajoutés à la création ou plus tard, et retirés par le demandeur tant que la demande n\'est pas terminée.' },
             { id: 'TRAJET', type: 'Choice', label: 'TYPE DE TRAJET', widgetOptions: { choices: TRAJETS }, description: 'Aller simple ou aller-retour.' },
             { id: 'POSTE_A_POSTE', type: 'Bool', label: 'POSTE À POSTE', description: 'Demande de prise en charge poste à poste.' },
             { id: 'DEPART_ALLER', type: 'Text', label: 'DÉPART ALLER', description: 'Lieu de départ de l\'aller.' },
@@ -807,7 +810,7 @@ function colonnesTables(ids) {
             { id: 'FRAIS_PREV', type: 'Numeric', label: 'FRAIS PRÉVISIONNELS', description: 'Total des montants des prestations proposées.' },
             { id: 'COUT', type: 'Numeric', label: 'COÛT RÉEL', description: 'Coût réel des billets et prestations.' },
             { id: 'LIEN', type: 'Text', label: 'LIEN DE RÉSERVATION', description: 'Lien vers la réservation.' },
-            { id: 'BILLETS', type: 'Attachments', label: 'BILLETS', description: 'Billets et confirmations d\'hébergement déposés par le service des billets.' },
+            { id: 'BILLETS', type: 'Attachments', label: 'BILLETS', description: 'Billets et documents déposés par le service des billets : billets, confirmations d\'hébergement ou tout autre document (PDF ou images).' },
             { id: 'OBSERVATION', type: 'Text', label: 'OBSERVATION DU SERVICE DES BILLETS', description: 'Observation du service des billets.' },
             { id: 'HISTORIQUE', type: 'Text', label: 'HISTORIQUE', description: 'Étapes de la demande, avec la date et le nom. Rempli par le widget.' },
             { id: 'SERVICE', type: 'Any', label: 'SERVICE DU VOYAGEUR', calcul: '$VOYAGEUR.SERVICE', description: 'Calculé : service du voyageur principal. Sert aux règles d\'accès.' },
@@ -1156,6 +1159,7 @@ function lireDemandes(d) {
         o.MODES = liste_(colonneDe(d, 'MODES', i)).map(function (x) { return texteBorne(x, 60); }).filter(Boolean);
         o.FRAIS = liste_(colonneDe(d, 'FRAIS', i)).map(function (x) { return texteBorne(x, 60); }).filter(Boolean);
         o.ORDRE_MISSION = piecesDe(colonneDe(d, 'ORDRE_MISSION', i));
+        o.PIECES_JOINTES = piecesDe(colonneDe(d, 'PIECES_JOINTES', i));
         o.BILLETS = piecesDe(colonneDe(d, 'BILLETS', i));
         o.PRESTATIONS = lirePrestations(colonneDe(d, 'PRESTATIONS', i));
         if (!o.PRESTATIONS.length) {
@@ -1248,6 +1252,7 @@ function nomListe(p) {
 }
 function estGestionnaire() { return !!etat.moi && aRole(etat.moi, ROLE_GESTION) && etat.moi.actif; }
 function estValideur() { return !!etat.moi && aRole(etat.moi, ROLE_VALIDEUR) && etat.moi.actif; }
+function estSuivi() { return !!etat.moi && aRole(etat.moi, ROLE_SUIVI) && etat.moi.actif && !!etat.moi.service; }
 function nomDepuisAdresse(email) {
     var local = String(email || '').split('@')[0].replace(/-ext$/i, '');
     var morceaux = local.split(/[._]/).filter(Boolean);
@@ -1780,6 +1785,9 @@ function peutModifier(dem) {
     return (dem.STATUT === ST.valoriser || dem.STATUT === ST.valider) && dem.FRAIS_PREV === null && !dem.PRESTATIONS.length && !dem.VALIDEUR;
 }
 function peutAnnuler(dem) { return concerneMoi(dem) && [ST.valoriser, ST.valider, ST.validee, ST.completer].indexOf(dem.STATUT) !== -1; }
+function piecesEnPlace() { return !!etat.t.demandes && !!infoColonne(etat.t.demandes, 'PIECES_JOINTES'); }
+function piecesOuvertes(dem) { return [ST.valoriser, ST.valider, ST.validee, ST.completer].indexOf(dem.STATUT) !== -1 && !estCloturee(dem); }
+function peutJoindre(dem) { return piecesEnPlace() && concerneMoi(dem) && piecesOuvertes(dem) && !!etat.moi && etat.moi.actif && accesComplet(); }
 function voyageursDe(dem) { return etat.voyageurs.filter(function (v) { return v.demande === dem.id; }).sort(function (a, b) { return (b.principal ? 1 : 0) - (a.principal ? 1 : 0) || comparerTexte(a.nom, b.nom); }); }
 function doublonsDe(voyageur, aller, retour, sauf) {
     if (!voyageur || aller === null) {
@@ -3427,8 +3435,8 @@ async function renommerValeursDocument() {
 }
 
 var COLONNES_ROLES = {
-    ROLE: ['Valideur', 'Gestionnaire billets'],
-    ROLE_ACHATS: ['Valideur', 'Gestionnaire achats', 'Gestionnaire hors catalogue'],
+    ROLE: ['Suivi du service', 'Valideur', 'Gestionnaire billets'],
+    ROLE_ACHATS: ['Suivi du service', 'Valideur', 'Gestionnaire achats', 'Gestionnaire hors catalogue'],
     ROLE_VEHICULES: ['Suivi du service', 'Gestionnaire trajets']
 };
 var ROLE_DE_BASE = 'Agent';
@@ -3987,7 +3995,7 @@ function couleurStatut(libelle) {
 function vuesUtilisateur() {
     var miennes = etat.demandes.filter(concerneMoi);
     var l = [{ cle: 'cours', nom: 'En cours', titre: 'Mes demandes en cours', demandes: miennes.filter(function (d) { return !estCloturee(d); }).sort(parDepart) }];
-    if (estValideur() && etat.moi.service) {
+    if ((estValideur() || estSuivi()) && etat.moi.service) {
         l.push({ cle: 'service', nom: 'Mon service', titre: 'Les demandes de mon service', demandes: etat.demandes.filter(function (d) { return serviceDe(d) === etat.moi.service && !estCloturee(d); }).sort(parDepart) });
     }
     l.push({ cle: 'closes', nom: 'Terminées', titre: 'Mes demandes terminées', demandes: miennes.filter(estCloturee).sort(function (a, b) { return (dernierJour(b) || 0) - (dernierJour(a) || 0); }) });
@@ -4112,6 +4120,9 @@ function remplirListeU(vue, mode) {
     }
     vider(zone);
     var l = demandesVisibles(vue.demandes, mode);
+    if (mode === 'service' && !estValideur()) {
+        zone.appendChild(creer('p', { classe: 'w-mention', id: 'uConsultation', texte: 'Consultation seule : les demandes des personnes de votre service. Vous ne pouvez ni les modifier, ni les valider, ni les annuler.' }));
+    }
     if (cpt) {
         vider(cpt);
         cpt.appendChild(compteurTexte(l.length, 'demande'));
@@ -4158,6 +4169,7 @@ function ligneDemande(dem, mode, id) {
         actions.appendChild(bouton('Valider', null, null, function () { return validerDemande(dem, id + 'V'); }, { petit: true, id: id + 'V', aria: 'Valider la demande ' + dem.NUMERO }));
         actions.appendChild(bouton('Renvoyer', 'tertiaire', null, function () { ouvrirMotif(dem, 'renvoyer'); }, { petit: true, id: id + 'R', aria: 'Renvoyer pour correction la demande ' + dem.NUMERO }));
         actions.appendChild(bouton('Refuser', 'secondaire', null, function () { ouvrirMotif(dem, 'refuser'); }, { petit: true, id: id + 'X', aria: 'Refuser la demande ' + dem.NUMERO }));
+        actions.appendChild(boutonLien('Voir', function () { ouvrirFicheDemande(dem); }, { id: id + 'O', aria: 'Voir la demande ' + dem.NUMERO }));
     }
     else {
         if (mode === 'agent' && dem.STATUT === ST.completer && concerneMoi(dem)) {
@@ -4173,7 +4185,8 @@ function ligneDemande(dem, mode, id) {
             actions.appendChild(boutonLien('Annuler', function () { ouvrirMotif(dem, 'annuler'); }, { id: id + 'A' }));
         }
         var billetsPrets = dem.STATUT === ST.emis && dem.BILLETS.length > 0;
-        actions.appendChild(billetsPrets ? boutonLien(dem.BILLETS.length > 1 ? 'Mes billets (' + dem.BILLETS.length + ')' : 'Mes billets', function () { ouvrirFicheDemande(dem, { billets: true }); }, { id: id + 'O', classe: 'wb-lien--fort', aria: 'Voir la demande ' + dem.NUMERO + ' et ses billets' })
+        var nomB = mode === 'agent' ? 'Mes billets' : 'Billets et documents';
+        actions.appendChild(billetsPrets ? boutonLien(dem.BILLETS.length > 1 ? nomB + ' (' + dem.BILLETS.length + ')' : nomB, function () { ouvrirFicheDemande(dem, { billets: true }); }, { id: id + 'O', classe: 'wb-lien--fort', aria: 'Voir la demande ' + dem.NUMERO + ' et ses billets' })
             : boutonLien('Voir', function () { ouvrirFicheDemande(dem); }, { id: id + 'O', aria: 'Voir la demande ' + dem.NUMERO }));
     }
     var voyageurP = personneParId(dem.VOYAGEUR);
@@ -4194,7 +4207,7 @@ function ouvrirFicheDemande(dem, o) {
     corps.push(tableauVoyageurs(vs, 'fV'));
     corps.push(recapDemande(dem));
     if (dem.BILLETS.length) {
-        corps.push(creer('h3', { classe: 'bi-sous-titre', id: 'fBTitre', texte: 'Billets et confirmations', attrs: { tabindex: '-1' } }), listePieces(dem.BILLETS, 'fB', 'billet.pdf', cellulePiece(dem, 'BILLETS')));
+        corps.push(creer('h3', { classe: 'bi-sous-titre', id: 'fBTitre', texte: 'Billets et documents', attrs: { tabindex: '-1' } }), listePieces(dem.BILLETS, 'fB', 'billet.pdf', cellulePiece(dem, 'BILLETS')));
     }
     if (dem.LIEN && /^https:\/\//i.test(dem.LIEN)) {
         corps.push(creer('p', {}, [creer('a', { classe: 'fr-link', texte: 'Ouvrir la réservation', attrs: { href: dem.LIEN, target: '_blank', rel: 'noopener noreferrer' } })]));
@@ -4202,9 +4215,17 @@ function ouvrirFicheDemande(dem, o) {
     if (dem.ORDRE_MISSION.length) {
         corps.push(creer('h3', { classe: 'bi-sous-titre', texte: 'Ordre de mission' }), listePieces(dem.ORDRE_MISSION, 'fO', 'ordre-de-mission.pdf', cellulePiece(dem, 'ORDRE_MISSION')));
     }
+    corps.push(blocPiecesJointes(dem, 'fP', peutJoindre(dem)));
     corps.push(blocHistorique(dem));
     corps.push(ligneMeta(dem));
     ouvrirPanneau({ titre: dem.NUMERO || 'Demande', sousTitre: dem.TYPE + ' · demandée ' + (texteHorodatage(dem.creeLe) ? 'le ' + texteHorodatage(dem.creeLe) + ' ' : '') + 'par ' + nomPersonne(personneParId(dem.DEMANDEUR)), cle: 'fiche', large: true, corps: corps });
+    if (o && o.pieces) {
+        var tp = document.getElementById(o.pieces + 'Titre');
+        if (tp) {
+            tp.scrollIntoView({ block: 'start' });
+            tp.focus({ preventScroll: true });
+        }
+    }
     if (o && o.billets) {
         var tb = document.getElementById('fBTitre');
         if (tb) {
@@ -4321,6 +4342,29 @@ function ligneMeta(o) {
         t.push('Modifié le ' + modifie + (o.modifiePar ? ' par ' + o.modifiePar : ''));
     }
     return t.length ? creer('p', { classe: 'w-mention bi-meta', texte: t.join(' · ') }) : null;
+}
+async function ajouterChoixSuivi() {
+    if (modeCentral() || !etat.t.personnes) {
+        return false;
+    }
+    await chargerMeta();
+    var info = infoColonne(etat.t.personnes, 'ROLE');
+    var o = info && info.options ? info.options : {};
+    var ch = Array.isArray(o.choices) ? o.choices : [];
+    if (!info || info.formule || (info.type !== 'ChoiceList' && info.type !== 'Choice') || ch.indexOf(ROLE_SUIVI) !== -1) {
+        return false;
+    }
+    var refusAvant = etat.refusStructure;
+    try {
+        await agir([['ModifyColumn', etat.t.personnes, 'ROLE', { widgetOptions: JSON.stringify(Object.assign({}, o, { choices: ch.concat([ROLE_SUIVI]) })) }]]);
+    }
+    catch (e) {
+        etat.refusStructure = refusAvant;
+        etat.choixSuiviRefuse = !!(e && (e.refusStructure || estRefusDroits(e)));
+        throw e;
+    }
+    logSecurite('INFO', 'Choix « ' + ROLE_SUIVI + ' » ajouté à ' + etat.t.personnes + '.ROLE');
+    return true;
 }
 async function validerDemande(dem, focus) {
     await executer([['UpdateRecord', etat.t.demandes, dem.id, { STATUT: ST.validee, VALIDEUR: etat.moi.id, MOTIF: '', MOTIF_PAR: '', HISTORIQUE: entreeHistorique(dem, 'Validée') }]], 'Validation…', 'Demande ' + dem.NUMERO + ' validée : elle part en réservation.');
@@ -4575,7 +4619,7 @@ function brouillonDepuis(dem) {
     var moi = etat.moi;
     var b = {
         pourQui: '', voyageur: null, nouveau: null, autresPrenoms: '', naissance: null,
-        raison: '', type: '', conges: false, ouverture: null, ayantsSeuls: false, autres: [], omPermanent: false, fichier: null, omExistant: [],
+        raison: '', type: '', conges: false, ouverture: null, ayantsSeuls: false, autres: [], omPermanent: false, fichier: null, omExistant: [], pieces: [], piecesRefusees: 0,
         trajet: 'Aller-retour', memesDates: true, posteAPoste: false, horsPays: false,
         aller: { date: null, depart: '', arrivee: '', contraintes: '' }, retour: { date: null, depart: '', arrivee: '', contraintes: '' },
         modes: [], autreMode: '', precisions: '', cartes: '', bagage: false, sagaie: false,
@@ -5295,10 +5339,16 @@ function etapeRecap() {
         ajout('Hébergement', [b.heb.ville, b.heb.arrivee !== null ? 'du ' + texteJour(b.heb.arrivee, { sansJour: true, court: true }) : '', b.heb.depart !== null ? 'au ' + texteJour(b.heb.depart, { sansJour: true, court: true }) : '', b.heb.personnes ? pluriel(b.heb.personnes, 'personne') : '', b.heb.precisions].filter(Boolean).join(' · '));
     }
     ajout('Frais sur place', b.frais.join(', '));
+    if (piecesEnPlace()) {
+        ajout('Pièces jointes', b.pieces.map(function (x) { return x.name; }).join(', '));
+    }
     ajout('Circuit', circuitPrevu());
     l.push(creer('dl', { classe: 'bi-recap' }, dl));
     if (t.om && !b.omPermanent && !b.fichier && !b.omExistant.length) {
         l.push(alerte('warning', null, 'Aucun ordre de mission n\'est joint. Vous pouvez envoyer la demande, mais il faudra le transmettre au service des billets dès que possible.'));
+    }
+    if (piecesEnPlace()) {
+        l.push(champPiecesDemande());
     }
     return l;
 }
@@ -5338,6 +5388,11 @@ async function envoyerDemande() {
             afficherLoader('Dépôt de l\'ordre de mission…');
             piece = (await deposerFichiers([b.fichier]))[0];
         }
+        var piecesJointes = [];
+        if (piecesEnPlace() && b.pieces.length) {
+            afficherLoader('Dépôt des pièces jointes…');
+            piecesJointes = await deposerFichiers(b.pieces);
+        }
         var aller = b.aller.date, retour = b.trajet === 'Aller-retour' ? b.retour.date : null;
         var champs = {
             VOYAGEUR: idVoyageur, TYPE: b.type, RAISON: texteBorne(b.raison, 2000), AYANTS_SEULS: t.ayantsSeuls && b.ayantsSeuls, CONGES_SUR_PLACE: t.conges && b.conges,
@@ -5353,6 +5408,9 @@ async function envoyerDemande() {
         };
         if (piece) {
             champs.ORDRE_MISSION = ['L', piece];
+        }
+        if (piecesJointes.length) {
+            champs.PIECES_JOINTES = ['L'].concat(src ? await piecesActuelles(src.id) : []).concat(piecesJointes);
         }
         var faux = { TYPE: b.type, DATE_ALLER: aller, HORS_PAYS: champs.HORS_PAYS, FRAIS_PREV: null, PRESTATIONS: [] };
         var idDem;
@@ -5480,6 +5538,9 @@ function vueAdmin(racine) {
     }
     var a = etat.admin;
     var corps = creer('div', { classe: 'wb-scene-corps' });
+    if (etat.t.demandes && !piecesEnPlace()) {
+        corps.appendChild(alerte('info', null, texteColonnePiecesAbsente(), { role: 'status', classe: 'wb-hors-section', id: 'aPiecesAbsentes' }));
+    }
     ({ traiter: vueTraiter, toutes: vueToutes, stats: vueStats, personnes: vuePersonnes, profils: vueProfils, types: vueTypes, circuit: vueCircuit, publier: vuePublier, droits: vueDroits })[a](corps);
     var scene = creer('div', { classe: 'w-acc__scene', id: 'aPrincipal' }, [creer('h2', { classe: 'w-titre-fluo', id: 'aTitre', texte: titreScene(), attrs: { tabindex: '-1' } })]);
     mettreEnSections(corps, scene);
@@ -5654,6 +5715,7 @@ function ouvrirTraitement(dem, focus) {
     if (dem.ORDRE_MISSION.length) {
         corps.push(creer('h3', { classe: 'bi-sous-titre', texte: 'Ordre de mission' }), listePieces(dem.ORDRE_MISSION, 'tO', 'ordre-de-mission.pdf', cellulePiece(dem, 'ORDRE_MISSION')));
     }
+    corps.push(blocPiecesJointes(dem, 'tP', false));
     var presta = prestationsPrevues(dem);
     var gest = liste('tGest', etat.personnes.filter(function (p) { return aRole(p, ROLE_GESTION) && p.actif; }).sort(function (a, b) { return comparerTexte(nomListe(a), nomListe(b)); }).map(function (p) { return { valeur: p.id, libelle: nomListe(p) }; }), dem.GESTIONNAIRE || '', { vide: 'Non attribuée' });
     var obs = saisie('tObs', dem.OBSERVATION, { multiligne: true, lignes: 2 });
@@ -5688,18 +5750,18 @@ function ouvrirTraitement(dem, focus) {
         majTotal();
         corps.push(creer('div', { classe: 'bi-deux' }, [champ('Agent responsable', gest), champ('Observation', obs)]));
         if (dem.STATUT === ST.validee || dem.STATUT === ST.emis) {
-            var f = creer('input', { classe: 'fr-upload', id: 'tBillets', attrs: { type: 'file', multiple: true, accept: 'application/pdf,.pdf,image/*' } });
+            var f = creer('input', { classe: 'fr-upload', id: 'tBillets', attrs: { type: 'file', multiple: true, accept: ACCEPT_PIECES } });
             f.addEventListener('change', function () { fichiers = Array.prototype.slice.call(f.files || []); });
-            corps.push(creer('h3', { classe: 'bi-sous-titre', texte: 'Billets' }));
+            corps.push(creer('h3', { classe: 'bi-sous-titre', texte: 'Billets et documents' }));
             if (dem.BILLETS.length) {
                 corps.push(listePieces(dem.BILLETS, 'tB', 'billet.pdf', cellulePiece(dem, 'BILLETS')));
             }
-            corps.push(creer('div', { classe: 'fr-upload-group' }, [creer('label', { classe: 'fr-label', attrs: { for: 'tBillets' } }, [dem.BILLETS.length ? 'Ajouter des fichiers' : 'Déposer les billets et confirmations', creer('span', { classe: 'fr-hint-text', texte: 'PDF ou images. Le voyageur les télécharge depuis sa page.' })]), f]));
+            corps.push(creer('div', { classe: 'fr-upload-group' }, [creer('label', { classe: 'fr-label', attrs: { for: 'tBillets' } }, [dem.BILLETS.length ? 'Ajouter des fichiers' : 'Déposer les billets et documents', creer('span', { classe: 'fr-hint-text', texte: 'PDF ou images, plusieurs fichiers possibles : billets, confirmations ou tout autre document pour le voyageur. Il les télécharge depuis sa page.' })]), f]));
             corps.push(creer('div', { classe: 'bi-deux' }, [champ('Lien de réservation', lien), champ('Coût réel' + suffixeDevise(), cout)]));
         }
     }
     else if (dem.BILLETS.length) {
-        corps.push(creer('h3', { classe: 'bi-sous-titre', texte: 'Billets' }), listePieces(dem.BILLETS, 'tB', 'billet.pdf', cellulePiece(dem, 'BILLETS')));
+        corps.push(creer('h3', { classe: 'bi-sous-titre', texte: 'Billets et documents' }), listePieces(dem.BILLETS, 'tB', 'billet.pdf', cellulePiece(dem, 'BILLETS')));
     }
     corps.push(blocHistorique(dem));
     corps.push(ligneMeta(dem));
@@ -5750,7 +5812,7 @@ function ouvrirTraitement(dem, focus) {
             }
         }
         if (statut === ST.emis && !(ch.BILLETS || dem.BILLETS).length) {
-            afficherErreur('Déposez au moins un billet avant d\'émettre.');
+            afficherErreur('Déposez au moins un fichier dans « Billets et documents » avant d\'émettre.');
             var nb = document.getElementById('tBillets');
             if (nb) {
                 nb.focus();
@@ -5984,7 +6046,7 @@ function optionsServices(courant) {
     }
     return l.sort(comparerTexte).map(function (s) { return { valeur: s, libelle: s }; });
 }
-var AIDES_ROLES = { 'Agent': 'Fait ses propres demandes, pour soi ou pour un collègue.', 'Valideur': 'Donne son accord aux déplacements des personnes de son service, avant les billets.', 'Gestionnaire billets': 'Traite les demandes de tout le poste : chiffre, réserve et dépose les billets ; voit les profils voyageurs.' };
+var AIDES_ROLES = { 'Agent': 'Fait ses propres demandes, pour soi ou pour un collègue.', 'Suivi du service': 'Voit, en consultation seule, les demandes des personnes de son service ; ne valide, ne modifie, ne refuse et n\'annule rien.', 'Valideur': 'Donne son accord aux déplacements des personnes de son service, avant les billets.', 'Gestionnaire billets': 'Traite les demandes de tout le poste : chiffre, réserve et dépose les « Billets et documents » ; voit les profils voyageurs.' };
 function casesRoles(nom, roles) {
     roles = Array.isArray(roles) ? roles : [];
     var options = ROLES.filter(function (r) { return r !== ROLE_DE_BASE; });
@@ -6641,7 +6703,7 @@ async function remplirPublier(zone) {
     }
     zone.appendChild(s2);
     var s3 = creer('section', { classe: 'w-section', attrs: { 'aria-labelledby': 'aSecTraitement' } }, [creer('h3', { classe: 'w-c3__titre', id: 'aSecTraitement', texte: '3. La page de traitement des gestionnaires', attrs: { tabindex: '-1' } }),
-        creer('p', { classe: 'w-mention', texte: 'Les gestionnaires billets y traitent les demandes (chiffrer, réserver, déposer les billets) et suivent les statistiques, sans les réglages. Elle est cachée aux agents par la table ' + titreTraitement() + '.' })]);
+        creer('p', { classe: 'w-mention', texte: 'Les gestionnaires billets y traitent les demandes (chiffrer, réserver, déposer les « Billets et documents ») et suivent les statistiques, sans les réglages. Elle est cachée aux agents par la table ' + titreTraitement() + '.' })]);
     if (info.traitement.length) {
         s3.appendChild(creer('ul', { classe: 'w-pages-liste' }, info.traitement.map(function (x, k) { return lignePage(x, k, x.cachee ? 'Pour les gestionnaires, cachée aux agents' : 'Pas encore cachée aux agents', 'aTraitSuppr', zone); })));
     }
@@ -6959,6 +7021,10 @@ async function installerCorps() {
             await chargerMeta();
             resoudreTables();
         }
+        if (!modeCentral() && await ajouterChoixSuivi().catch(function (e) { logSecurite('INFO', 'Choix « Suivi du service » non ajouté à la colonne ROLE', e); return false; })) {
+            await chargerMeta();
+            resoudreTables();
+        }
         await lireDonnees();
         etat.identiteTentee = false;
         await identifier();
@@ -6992,11 +7058,13 @@ var AIDE = {
         'Faire une demande de déplacement en cinq ou six étapes, pour soi, pour un collègue ou avec ses ayants droit.',
         'Suivre sa demande : où elle en est dans le circuit, qui doit agir, ce qui manque.',
         'Modifier, annuler ou compléter une demande ; refaire une demande à partir d\'une ancienne.',
-        'Télécharger ses billets dès qu\'ils sont déposés.',
+        'Joindre des pièces à sa demande (PDF ou images) : à la création, puis tant qu\'elle n\'est pas terminée ; les retirer aussi.',
+        'Télécharger ses billets et documents dès qu\'ils sont déposés.',
         'Garder son profil voyageur : autres prénoms, date de naissance, cartes et abonnements, ayants droit.',
         'Pour les valideurs : valider, renvoyer pour correction ou refuser les demandes de leur service.',
+        'Pour les personnes en « Suivi du service » : les demandes de leur service, en consultation seule.',
         'Faire une demande pour un collègue : il suffit de choisir son nom, son profil voyageur reste privé.',
-        'Pour les gestionnaires billets : traiter les demandes sur la page « ' + NOM_PAGE_TRAITEMENT + ' », cachée aux agents.'
+        'Pour les gestionnaires billets : traiter les demandes sur la page « ' + NOM_PAGE_TRAITEMENT + ' », cachée aux agents ; lire les pièces jointes des demandeurs, déposer les « Billets et documents » (billets, confirmations ou tout autre document, PDF ou images).'
     ],
     avant: [
         'Le widget a besoin de l\'accès complet au document.',
@@ -7005,12 +7073,12 @@ var AIDE = {
     ],
     etapes: {
         'Remplir son profil': { titre: 'une seule fois', points: ['Seulement si vous voyagez vous-même : trois étapes, moi, mes cartes, mes ayants droit.', 'Il est proposé quand vous faites une demande « Pour moi », et se modifie à tout moment avec « Mon profil voyageur ».'] },
-        'Faire sa demande': { titre: 'cinq ou six étapes', points: ['Qui voyage (pour moi ou pour quelqu\'un d\'autre), le déplacement, le trajet, le transport, sur place si le poste le propose, le récapitulatif.', 'Le récapitulatif montre le circuit que suivra la demande.'] },
-        'Suivre et télécharger': { titre: 'jusqu\'aux billets', points: ['Chaque ligne montre le statut et la personne qui doit agir.', 'Les billets se téléchargent depuis la demande, une fois émis.'] },
+        'Faire sa demande': { titre: 'cinq ou six étapes', points: ['Qui voyage (pour moi ou pour quelqu\'un d\'autre), le déplacement, le trajet, le transport, sur place si le poste le propose, le récapitulatif.', 'Le récapitulatif montre le circuit que suivra la demande.', 'Pièces jointes, facultatives, au récapitulatif : PDF ou images, plusieurs fichiers possibles.'] },
+        'Suivre et télécharger': { titre: 'jusqu\'aux billets', points: ['Chaque ligne montre le statut et la personne qui doit agir.', 'Les billets et documents se téléchargent depuis la demande, une fois émis.', '« Voir » : ajouter ou retirer des pièces jointes tant que la demande n\'est pas terminée.', '« Mon service » (Suivi du service ou valideur) : les demandes de votre service. En « Suivi du service », consultation seule.'] },
         'Installer': { titre: 'les tables de données et les réglages', points: ['Le widget crée ses tables de données (dont celle qui cachera la page de traitement) et ses réglages, et reprend la liste des personnes du poste si elle existe. Vous êtes ajouté comme gestionnaire des billets.', 'Si la structure du document est fermée, ouvrez-la d\'abord depuis votre fiche dans la page Admin du document.'] },
         'Types de déplacement': { titre: 'ce que chaque demande propose', points: ['Autres voyageurs, congés sur place, ordre de mission, poste à poste, validation.', 'Les modes de transport proposés.'] },
         'Circuit et règles': { titre: 'qui valide, quand', points: ['Le service du voyageur valide selon les règles cochées.', '« Pays du poste » : à renseigner si vous cochez « Destination hors du pays du poste ».', 'Les montants et le seuil des frais sont dans la devise du pays, choisie dans la page Admin du document ; aucun montant n\'est converti.', 'Les options « Sur place » selon le fonctionnement du poste.'] },
-        'Les personnes': { titre: 'la liste du poste et les rôles billets', points: ['La liste est commune aux outils du poste : WuitBillets ne change que les rôles billets (Valideur, Gestionnaire billets).', 'Sur un nouveau poste, « Gérer les services » d\'abord.', 'Les demandes d\'accès se traitent dans la page Admin du document s\'il a le formulaire commun, sinon dans l\'onglet « Demandes d\'accès ».'] },
+        'Les personnes': { titre: 'la liste du poste et les rôles billets', points: ['La liste est commune aux outils du poste : WuitBillets ne change que les rôles billets (Suivi du service, Valideur, Gestionnaire billets).', 'Sur un nouveau poste, « Gérer les services » d\'abord.', 'Les demandes d\'accès se traitent dans la page Admin du document s\'il a le formulaire commun, sinon dans l\'onglet « Demandes d\'accès ».'] },
         'Les droits': { titre: 'inviter, donner un rôle, poser les règles d\'accès', points: ['La marche à suivre complète : cachez cette page de paramétrage, puis posez vous-même les règles dans « Permissions avancées », dont celle qui cache la page de traitement, avant de partager les pages.', 'Si votre document vient du modèle commun, les règles sont déjà posées : vérifiez seulement avec « Voir en tant que ».'] },
         'Partager': { titre: 'le formulaire et les pages', points: ['Sans formulaire commun de demande d\'accès : « Créer le formulaire » (réservé aux propriétaires), puis, dans sa page, le bouton « Publier » et « Copier le lien ».', '« Partager les pages » crée la page des agents et la page de traitement (réservé aux propriétaires) ; la page de traitement est cachée dès sa création par la règle posée dans « Les droits ». Si le document a une page Admin, la page des agents y reste cachée jusqu\'à « Ouvrir aux agents ».'] }
     },
@@ -7019,6 +7087,8 @@ var AIDE = {
         { q: 'Ma demande est « à compléter » : que faire ?', r: 'Ouvrez-la : le motif indique ce qui manque. « Compléter » rouvre la demande ; une fois renvoyée, elle reprend le circuit là où elle s\'était arrêtée.' },
         { q: 'Puis-je annuler une demande ?', r: 'Oui, avec un motif, tant que les billets ne sont pas émis. Après, contactez directement le service des billets.' },
         { q: 'Qui voit mes données ?', r: 'Votre date de naissance, vos cartes et vos ayants droit ne sont vus que par vous, par ceux qui traitent les demandes de billets et par les propriétaires du document. Un collègue qui demande pour vous choisit seulement votre nom. La personne qui valide les demandes de votre service voit vos demandes, pas votre profil, une fois les droits du document réglés.' },
+        { q: 'Puis-je joindre des documents à ma demande ?', r: 'Oui : PDF ou images, plusieurs fichiers possibles, au récapitulatif de la demande, puis avec « Voir » tant que la demande n\'est pas terminée (ni billets émis, ni refusée, ni annulée). Vous pouvez aussi en retirer jusque-là. Le service des billets et la personne qui valide les voient.' },
+        { q: 'Que fait le rôle « Suivi du service » ?', r: 'La personne voit, dans « Mon service », les demandes des personnes de son service (le service de sa fiche), en consultation seule : elle ne valide, ne modifie, ne refuse et n\'annule rien, et n\'ajoute ni ne retire de pièce jointe. Elle continue à faire ses propres demandes. Ce qu\'elle voit dépend aussi des règles d\'accès du document.' },
         { q: 'Je ne trouve pas la page des demandes', r: 'Demandez votre accès avec le formulaire de demande d\'accès qui vous a été transmis. Une fois votre demande acceptée, un administrateur vous ouvre le document ; aucun message n\'est envoyé automatiquement.' }
     ]
 };
@@ -7028,7 +7098,7 @@ var AIDE_CENTRAL = {
     'Installer': { titre: 'les tables de données et les réglages', points: ['Le widget crée ses tables de données (dont celle qui cachera la page de traitement) et ses réglages ; il utilise la liste des personnes du poste de la page Admin du document.', 'Si la structure du document est fermée, ouvrez-la d\'abord depuis votre fiche dans la page Admin du document.'] },
     'Circuit et règles': { titre: 'qui valide, quand', points: ['Le service du voyageur valide selon les règles cochées.', 'Le pays du poste (règle « Destination hors du pays du poste ») et la devise se renseignent dans la page Admin du document, étape « Le poste » ; aucun montant n\'est converti.', 'Les options « Sur place » selon le fonctionnement du poste.'] },
     'Partager': { titre: 'les pages', points: ['Les personnes, leurs rôles, les services et les règles d\'accès se gèrent dans la page Admin du document : réglez-les avant de partager.', '« Partager les pages » crée la page des agents et la page de traitement (réservé aux propriétaires) ; la page de traitement est cachée dès sa création par la règle posée depuis la page Admin du document.', 'La page des agents reste cachée jusqu\'à « Ouvrir aux agents », dans la page Admin du document.'] },
-    'Personnes et droits': { titre: 'dans la page Admin du document', points: ['Les personnes, leurs rôles (Valideur, Gestionnaire billets), les services, les demandes d\'accès et les règles d\'accès se gèrent dans la page Admin du document.', 'Les gestionnaires billets consultent « Profils voyageurs » : qui a rempli son profil, sans pouvoir le modifier.'] }
+    'Personnes et droits': { titre: 'dans la page Admin du document', points: ['Les personnes, leurs rôles (Suivi du service, Valideur, Gestionnaire billets), les services, les demandes d\'accès et les règles d\'accès se gèrent dans la page Admin du document.', 'Les gestionnaires billets consultent « Profils voyageurs » : qui a rempli son profil, sans pouvoir le modifier.'] }
 };
 function contexteAide() {
     var etapesA = modeCentral() ? ETAPES_CENTRAL : ETAPES_ADMIN;
@@ -7136,6 +7206,14 @@ async function chargerTout() {
         await chargerMeta();
         resoudreTables();
     }
+    if (etat.peutParametrer && !modeCentral() && await ajouterChoixSuivi().catch(function (e) { logSecurite('INFO', 'Choix « Suivi du service » non ajouté à la colonne ROLE', e); return false; })) {
+        await chargerMeta();
+        resoudreTables();
+    }
+    if (etat.peutParametrer && !piecesEnPlace() && await ajouterColonnePieces()) {
+        await chargerMeta();
+        resoudreTables();
+    }
     await renommerListes();
     await corrigerNumerotation().catch(function (e) { logSecurite('AVERTISSEMENT', 'Numérotation non corrigée', e); });
     await lireDonnees();
@@ -7186,6 +7264,13 @@ async function chargerTout() {
     }
     dessiner();
 }
+function signalerChoixSuivi() {
+    if (etat.choixSuiviRefuse && etat.peutParametrer) {
+        etat.choixSuiviRefuse = false;
+        logSecurite('ERREUR', 'Choix « ' + ROLE_SUIVI + ' » non ajouté : structure fermée');
+        toast('Le rôle « Suivi du service » n\'a pas été ajouté aux choix de la colonne ROLE de la table des personnes : la structure du document est fermée. Ouvrez-la depuis votre fiche dans la page Admin du document (« Ouvrir la structure »), puis rechargez cette page.', { type: 'erreur', duree: 0 });
+    }
+}
 async function renommerPagesAnciennes(pages) {
     var act = pages.filter(function (x) { return NOMS_PAGE_ANCIENS.some(function (n) { return x.nom.indexOf(n) !== -1; }); }).map(function (x) {
         var nom = x.nom;
@@ -7225,6 +7310,7 @@ async function initialiser() {
         await chargerTout();
         masquerLoader();
         masquerErreur();
+        signalerChoixSuivi();
     }
     catch (e) {
         masquerLoader();
@@ -7535,6 +7621,7 @@ function blocDroits() {
     var gestionLu = { condition: condGestion, droits: { R: true, U: false, C: false, D: false }, note: 'gestionnaires' };
     var valideur = 'user.Personne.ROLE and "' + ROLE_VALIDEUR + '" in user.Personne.ROLE and user.Personne.INACTIF != True and rec.SERVICE and rec.SERVICE == user.Personne.SERVICE';
     var demandeur = 'rec.EMAIL_DEMANDEUR == user.Email or rec.EMAIL_VOYAGEUR == user.Email or rec.CREE_PAR == user.Email';
+    var suivi = 'user.Personne.ROLE and "' + ROLE_SUIVI + '" in user.Personne.ROLE and user.Personne.INACTIF != True and rec.SERVICE and rec.SERVICE == user.Personne.SERVICE';
     return [
         { titre: 'Ouvrir les règles', texte: 'Panneau de gauche, rubrique « Outils », « Permissions avancées ». En bas de la page, dans « Règles spéciales », la case « Autoriser les Éditeurs à modifier la structure » doit être décochée : sinon les personnes contournent toutes les règles. Si la page Admin du document a posé le verrou de structure, cette règle a deux lignes : gardez-les.', modele: modeleReglesSpeciales() },
         { titre: 'Reconnaître chaque personne', texte: 'Bouton « Ajouter des propriétés d\'utilisateur ». Nom : Personne. Table : ' + nomT('personnes', 'des personnes') + '. Colonne de la table : EMAIL. Attribut de l\'utilisateur : user.Email. Les règles qui suivent s\'en servent pour savoir qui est valideur, et de quel service.', modele: creer('p', { classe: 's-acl__enregistrer' }, [creer('code', { texte: 'Personne' }), ' = ligne de ', creer('strong', { texte: nomT('personnes', 'des personnes') }), ' dont ', creer('code', { texte: 'EMAIL' }), ' = ', creer('code', { texte: 'user.Email' })]) },
@@ -7549,13 +7636,13 @@ function blocDroits() {
             { colonnes: 'NAISSANCE, AUTRES_PRENOMS, TELEPHONE, GRADE, OM_PERMANENT, OM_FIN', regles: [proprio, { condition: condGestion, droits: lu, note: 'gestionnaires' }, { condition: moi, droits: { R: true, U: true } }, { droits: rien }] },
             { colonnes: 'SERVICE, ROLE, INACTIF', regles: [proprio, { droits: lu }] },
             { colonnes: 'Toutes', regles: [proprio, { condition: 'rec.CREE_PAR == user.Email and not rec.EMAIL', droits: tout(true), note: 'ligne provisoire' }, { condition: moi + ' or rec.CREE_PAR == user.Email', droits: { R: true, U: true, C: true, D: false } }, { droits: { R: true, U: false, C: true, D: false } }] }], 'aAclP') },
-        { titre: 'Les demandes de déplacement', texte: 'Le demandeur et le voyageur voient et modifient leurs demandes ; le valideur voit et valide celles de son service ; personne d\'autre ne les voit. Seuls les propriétaires et les gestionnaires billets chiffrent et déposent les billets ; seuls les propriétaires suppriment. Le statut « Billets émis » ne peut être posé que par eux.', modele: modeleAcl(nomT('demandes', 'des demandes'), [
+        { titre: 'Les demandes de déplacement', texte: 'Le demandeur et le voyageur voient et modifient leurs demandes ; le valideur voit et valide celles de son service ; personne d\'autre ne les voit. Seuls les propriétaires et les gestionnaires billets chiffrent et déposent les billets ; seuls les propriétaires suppriment. Le statut « Billets émis » ne peut être posé que par eux. La personne en « Suivi du service » lit les demandes de son service sans rien modifier (ligne « suivi du service », création non réglée : elle fait ses propres demandes comme avant). Les pièces jointes du demandeur (colonne PIECES_JOINTES) suivent les règles de la demande : aucune ligne à ajouter.', modele: modeleAcl(nomT('demandes', 'des demandes'), [
             { colonnes: 'PRESTATIONS, FRAIS_PREV, COUT, LIEN, BILLETS, OBSERVATION, GESTIONNAIRE', regles: [proprio, gestionCol, { droits: lu }] },
             { colonnes: 'STATUT', regles: [proprio, gestionCol, { condition: 'newRec.STATUT == "' + ST.emis + '" or rec.STATUT in ["' + ST.emis + '", "' + ST.refusee + '", "' + ST.annulee + '"]', droits: lu }, { droits: { R: true, U: true } }] },
-            { colonnes: 'Toutes', regles: [proprio, gestion, { condition: valideur, droits: { R: true, U: true, C: false, D: false } }, { condition: demandeur, droits: { R: true, U: true, C: true, D: false } }, { droits: tout(false) }] }], 'aAclD') },
-        { titre: 'Les voyageurs', texte: 'Mêmes personnes que pour la demande, mais la date de naissance et les autres prénoms ne sont lus que par le demandeur, le voyageur et ceux qui traitent les demandes : pas par la personne qui valide. Le demandeur peut retirer un voyageur de sa demande.', modele: modeleAcl(nomT('voyageurs', 'des voyageurs'), [{ colonnes: 'NAISSANCE, AUTRES_PRENOMS', regles: [proprio, gestionCol, { condition: 'rec.EMAIL_DEMANDEUR == user.Email or rec.EMAIL_VOYAGEUR == user.Email', droits: { R: true, U: true } }, { droits: rien }] }, { colonnes: 'Toutes', regles: [proprio, gestion, { condition: valideur, droits: { R: true, U: false, C: false, D: false } }, { condition: 'rec.EMAIL_DEMANDEUR == user.Email or rec.EMAIL_VOYAGEUR == user.Email', droits: tout(true) }, { droits: tout(false) }] }], 'aAclV') },
-        { titre: 'Les cartes et les ayants droit', texte: 'Chacun ne voit que les siens ; ceux qui traitent les demandes les lisent sans pouvoir les modifier. Posez les mêmes règles sur les deux tables.', modele: creer('div', {}, [modeleAcl(nomT('cartes', 'des cartes'), [{ colonnes: 'Toutes', regles: [proprio, gestionLu, { condition: moi, droits: tout(true) }, { droits: tout(false) }] }], 'aAclC'),
-            modeleAcl(nomT('ayants', 'des ayants droit'), [{ colonnes: 'Toutes', regles: [proprio, gestionLu, { condition: moi, droits: tout(true) }, { droits: tout(false) }] }], 'aAclY')]) },
+            { colonnes: 'Toutes', regles: [proprio, gestion, { condition: valideur, droits: { R: true, U: true, D: false } }, { condition: demandeur, droits: { R: true, U: true, C: true, D: false } }, { condition: suivi, droits: { R: true, U: false, D: false }, note: 'suivi du service' }, { droits: tout(false) }] }], 'aAclD') },
+        { titre: 'Les voyageurs', texte: 'Mêmes personnes que pour la demande, mais la date de naissance et les autres prénoms ne sont lus que par le demandeur, le voyageur et ceux qui traitent les demandes : pas par la personne qui valide. Le demandeur et le voyageur gèrent les voyageurs de leurs demandes, y compris un valideur, une personne en « Suivi du service » ou un gestionnaire pour ses propres demandes : le widget les retire et les recrée quand la demande est modifiée, d\'où leur ligne juste après celle des propriétaires. La personne en « Suivi du service » lit les voyageurs des demandes de son service, comme le valideur, sans la date de naissance ni les autres prénoms.', modele: modeleAcl(nomT('voyageurs', 'des voyageurs'), [{ colonnes: 'NAISSANCE, AUTRES_PRENOMS', regles: [proprio, gestionCol, { condition: 'rec.EMAIL_DEMANDEUR == user.Email or rec.EMAIL_VOYAGEUR == user.Email', droits: { R: true, U: true } }, { droits: rien }] }, { colonnes: 'Toutes', regles: [proprio, { condition: 'rec.EMAIL_DEMANDEUR == user.Email or rec.EMAIL_VOYAGEUR == user.Email', droits: tout(true) }, gestion, { condition: valideur, droits: { R: true, U: false, D: false } }, { condition: suivi, droits: { R: true, U: false, D: false }, note: 'suivi du service' }, { droits: tout(false) }] }], 'aAclV') },
+        { titre: 'Les cartes et les ayants droit', texte: 'Chacun ne voit que les siens ; ceux qui traitent les demandes les lisent sans pouvoir les modifier. Posez les mêmes règles sur les deux tables.', modele: creer('div', {}, [modeleAcl(nomT('cartes', 'des cartes'), [{ colonnes: 'Toutes', regles: [proprio, { condition: moi, droits: tout(true) }, gestionLu, { droits: tout(false) }] }], 'aAclC'),
+            modeleAcl(nomT('ayants', 'des ayants droit'), [{ colonnes: 'Toutes', regles: [proprio, { condition: moi, droits: tout(true) }, gestionLu, { droits: tout(false) }] }], 'aAclY')]) },
         etat.t.acces ? { titre: 'Les demandes d\'accès', texte: 'Seuls les propriétaires les lisent. Le formulaire publié fonctionne quand même : il reçoit ses propres règles, qui permettent seulement de créer une réponse.', modele: modeleAcl(nomT('acces', 'des demandes d\'accès'), [{ colonnes: 'Toutes', regles: [proprio, { droits: tout(false) }] }], 'aAclQ') } : null,
         { titre: 'Enregistrer', texte: 'Cliquez sur le bouton « Enregistrer », en haut à gauche des Permissions avancées. Il devient gris et affiche « Enregistré » : c\'est le seul signe que vos règles sont prises en compte. Si vous quittez la page avant, toutes les règles posées sont perdues, sans avertissement.', modele: creer('p', { classe: 's-acl__enregistrer' }, [creer('span', { classe: 's-acl__btn', texte: 'Enregistrer' }), ' devient ', creer('span', { classe: 's-acl__btn s-acl__btn--fait', texte: 'Enregistré' })]) },
         { titre: 'Vérifier' }
@@ -7574,15 +7661,15 @@ function etapeDroits() {
         introPlus: 'Si votre document vient du modèle commun, les règles d\'accès sont déjà posées : vérifiez seulement avec « Voir en tant que » (partie « Vérifier »).',
         carte1: 'Les personnes acceptées : vous les ajoutez avec le bouton « Partager » du document.',
         roles: [['Propriétaire', 'Les admins du document', 'Tout : régler WuitBillets, gérer les personnes et leurs rôles, ouvrir le document, régler le circuit et les droits ; et traiter, comme les gestionnaires.'],
-            ['Éditeur', 'Les agents, ceux qui valident et ceux qui traitent les demandes', 'Remplir son profil voyageur, faire ses demandes ou celles d\'un collègue, les suivre ; ceux qui valident valident celles de leur service ; les gestionnaires traitent les demandes sur « ' + NOM_PAGE_TRAITEMENT + ' ».'],
+            ['Éditeur', 'Les agents, ceux qui suivent ou valident les demandes de leur service et ceux qui traitent les demandes', 'Remplir son profil voyageur, faire ses demandes ou celles d\'un collègue, les suivre ; ceux qui valident valident celles de leur service ; ceux en « Suivi du service » voient celles de leur service, sans rien modifier ; les gestionnaires traitent les demandes sur « ' + NOM_PAGE_TRAITEMENT + ' ».'],
             ['Lecteur', 'Personne', 'Ce rôle ne permet pas de faire une demande : ne le donnez pas.']],
         titreQuiAdmin: 'Où se règlent les rôles ?',
-        quiAdmin: 'Les rôles billets (Valideur, Gestionnaire billets) se règlent dans « Les personnes » : une personne peut cumuler les deux, et toute personne active fait ses propres demandes. Le rôle dans le document (Propriétaire, Éditeur) se règle avec le bouton « Partager » du document. Un gestionnaire billets n\'a pas besoin d\'être propriétaire : il travaille sur « ' + NOM_PAGE_TRAITEMENT + ' ».',
+        quiAdmin: 'Les rôles billets (Suivi du service, Valideur, Gestionnaire billets) se règlent dans « Les personnes » : une personne peut les cumuler, et toute personne active fait ses propres demandes. Le rôle dans le document (Propriétaire, Éditeur) se règle avec le bouton « Partager » du document. Un gestionnaire billets n\'a pas besoin d\'être propriétaire : il travaille sur « ' + NOM_PAGE_TRAITEMENT + ' ».',
         confirmerPlus: 'Envoyez-lui aussi le lien de la page « ' + NOM_PAGE_UTILISATEURS + ' ».',
         carte3: 'Qui voit quelles demandes, et qui voit les données personnelles.',
         alerteBref: 'Sans les règles d\'accès, chaque agent voit les demandes, les dates de naissance et les cartes de tous les autres.',
-        coches: ['Un agent ne voit que ses demandes, ses cartes et ses ayants droit.', 'Un agent ne voit pas la date de naissance des autres.', 'Un valideur voit les demandes de son service, et seulement celles-là.', 'Personne d\'autre que vous ne voit la page de paramétrage ni les demandes d\'accès.'],
-        verifAvant: 'Testez avec un agent puis avec un valideur. Le lien « Voir en tant que », dans la fiche de chaque personne (« Les personnes »), ouvre le document comme elle le voit.'
+        coches: ['Un agent ne voit que ses demandes, ses cartes et ses ayants droit.', 'Un agent ne voit pas la date de naissance des autres.', 'Un valideur voit les demandes de son service, et seulement celles-là.', 'Une personne en « Suivi du service » voit les demandes de son service et ne peut rien y changer.', 'Personne d\'autre que vous ne voit la page de paramétrage ni les demandes d\'accès.'],
+        verifAvant: 'Testez avec un agent, avec un valideur, puis avec une personne en « Suivi du service ». Le lien « Voir en tant que », dans la fiche de chaque personne (« Les personnes »), ouvre le document comme elle le voit.'
     });
 }
 
@@ -7604,6 +7691,178 @@ async function fetchDelai(url, opts, delai) {
             clearTimeout(minuterie);
         }
     }
+}
+var ACCEPT_PIECES = 'application/pdf,.pdf,image/*';
+var AIDE_PIECES = 'PDF ou images, plusieurs fichiers possibles : tout document utile au service des billets. Vous pouvez en ajouter ou en retirer tant que la demande n\'est pas terminée.';
+function fichierPieceValide(f) { return !!f && (f.type === 'application/pdf' || /\.pdf$/i.test(f.name) || /^image\//.test(f.type)) && f.size > 0; }
+function texteColonnePiecesAbsente() {
+    if (!etat.peutParametrer) {
+        return 'Les pièces jointes des demandeurs ne sont pas encore disponibles : un propriétaire doit ouvrir la page de paramétrage des billets.';
+    }
+    if (etat.piecesRefusStructure) {
+        return 'La structure du document est fermée : ouvrez-la depuis votre fiche dans la page Admin du document (« Ouvrir la structure »), puis rechargez cette page pour ajouter la colonne des pièces jointes.';
+    }
+    return 'La colonne des pièces jointes n\'est pas encore dans le document : elle est ajoutée au chargement du widget par une personne qui a le droit de paramétrer WuitBillets (structure du document ouverte si elle est verrouillée). En attendant, les demandes se font sans pièces jointes.';
+}
+async function ajouterColonnePieces() {
+    etat.piecesRefusStructure = false;
+    var refusAvant = etat.refusStructure;
+    var tid = etat.t.demandes;
+    var def = tid ? colonnesTables(etat.t).demandes.filter(function (c) { return c.id === 'PIECES_JOINTES'; })[0] : null;
+    if (!def) {
+        return false;
+    }
+    try {
+        await chargerMeta();
+        var idMin = def.id.toLowerCase();
+        var visibles = etat.meta.colonnes[tid] || [];
+        if (visibles.some(function (c) { return c.colId.toLowerCase() === idMin; })) {
+            return false;
+        }
+        var homonyme = visibles.filter(function (c) { return normaliser(c.label) === normaliser(def.label) || c.colId.toLowerCase().indexOf(idMin) === 0; })[0];
+        if (!visibles.length || homonyme) {
+            logSecurite('INFO', 'Colonne ' + def.id + ' non ajoutée à ' + tid + (homonyme ? ' : colonne « ' + homonyme.colId + ' » de même libellé déjà présente' : ' : colonnes de la table non visibles'));
+            return false;
+        }
+        var donnees = await lireTable(tid);
+        if (donnees && Object.keys(donnees).some(function (k) { return k.toLowerCase() === idMin; })) {
+            logSecurite('INFO', 'Colonne ' + def.id + ' non ajoutée à ' + tid + ' : déjà présente, description non visible');
+            return false;
+        }
+        var rep = await agir([['AddColumn', tid, def.id, { type: 'Attachments', label: def.label, isFormula: false, formula: '' }]]);
+        var cree = rep && rep.retValues && rep.retValues[0] ? rep.retValues[0].colId : def.id;
+        if (String(cree).toLowerCase() !== idMin) {
+            await agir([['RemoveColumn', tid, cree]]);
+            logSecurite('INFO', 'Colonne ' + def.id + ' déjà présente dans ' + tid + ' sans être visible : doublon ' + cree + ' retiré');
+            return false;
+        }
+        await chargerMeta();
+        var info = infoColonne(tid, def.id);
+        if (info) {
+            await agir([['UpdateRecord', '_grist_Tables_column', info.ref, { description: def.description }]]);
+        }
+        logSecurite('INFO', 'Colonne ' + def.id + ' ajoutée à ' + tid);
+        return true;
+    }
+    catch (e) {
+        logSecurite('INFO', 'Colonne ' + def.id + ' non ajoutée à ' + tid, e);
+        etat.refusStructure = refusAvant;
+        if (e && (e.refusStructure || estRefusDroits(e))) {
+            etat.piecesRefusStructure = true;
+        }
+        return false;
+    }
+}
+function blocPiecesJointes(dem, prefixe, modifiable) {
+    if (!piecesEnPlace() || (!dem.PIECES_JOINTES.length && !modifiable)) {
+        return null;
+    }
+    var cellule = cellulePiece(dem, 'PIECES_JOINTES');
+    var l = [creer('h3', { classe: 'bi-sous-titre', id: prefixe + 'Titre', texte: 'Pièces jointes' + (dem.PIECES_JOINTES.length ? ' (' + dem.PIECES_JOINTES.length + ')' : ''), attrs: { tabindex: '-1' } })];
+    if (dem.PIECES_JOINTES.length) {
+        l.push(creer('ul', { classe: 'bi-pieces' }, dem.PIECES_JOINTES.map(function (id, k) {
+            var nom = nomPiece(id, 'piece-jointe');
+            return creer('li', { classe: 'bi-pieces__ligne' }, [boutonLien(nom, function () { return telechargerPiece(id, nom, cellule); }, { id: prefixe + k, classe: 'bi-piece', aria: 'Télécharger ' + nom }),
+                modifiable ? boutonLien('Retirer', function () { return retirerPieceJointe(dem, id, nom, prefixe); }, { id: prefixe + 'X' + k, aria: 'Retirer ' + nom }) : null]);
+        })));
+    }
+    else {
+        l.push(creer('p', { classe: 'w-mention', texte: 'Aucune pièce jointe.' }));
+    }
+    if (modifiable) {
+        var f = creer('input', { classe: 'fr-upload', id: prefixe + 'Ajout', attrs: { type: 'file', multiple: true, accept: ACCEPT_PIECES } });
+        f.addEventListener('change', function () {
+            var choisis = Array.prototype.slice.call(f.files || []);
+            if (choisis.length) {
+                relayer(ajouterPiecesJointes(dem, choisis, prefixe), 'Ajout des pièces jointes');
+            }
+        });
+        l.push(creer('div', { classe: 'fr-upload-group' }, [creer('label', { classe: 'fr-label', attrs: { for: prefixe + 'Ajout' } }, ['Ajouter des pièces jointes', creer('span', { classe: 'fr-hint-text', texte: AIDE_PIECES })]), f]));
+    }
+    return creer('div', { classe: 'bi-pj', id: prefixe + 'Bloc' }, l);
+}
+async function ecrirePiecesJointes(dem, calcul, succes, prefixe) {
+    var frais;
+    afficherLoader('Enregistrement…');
+    if (!(await statutInchange(etat.t.demandes, dem.id))) {
+        return null;
+    }
+    try {
+        frais = await piecesActuelles(dem.id);
+    }
+    catch (e) {
+        masquerLoader();
+        afficherErreur('La demande n\'a pas pu être relue : rien n\'a été enregistré. Réessayez.', e);
+        return null;
+    }
+    var r = await executer([['UpdateRecord', etat.t.demandes, dem.id, { PIECES_JOINTES: ['L'].concat(calcul(frais)) }]], 'Enregistrement…', succes);
+    if (r) {
+        dessiner();
+        var d2 = demandeParId(dem.id);
+        if (d2) {
+            ouvrirFicheDemande(d2, { pieces: prefixe });
+        }
+    }
+    return r;
+}
+async function piecesActuelles(id) {
+    var d = await lireTable(etat.t.demandes);
+    var i = (d.id || []).indexOf(id);
+    if (i === -1) {
+        throw new Error('Demande introuvable');
+    }
+    return piecesDe(colonneDe(d, 'PIECES_JOINTES', i));
+}
+async function ajouterPiecesJointes(dem, fichiers, prefixe) {
+    if (!peutJoindre(dem)) {
+        return null;
+    }
+    if (!fichiers.every(fichierPieceValide)) {
+        afficherErreur('Pièces jointes : PDF ou images seulement, fichiers non vides. Rien n\'a été ajouté.');
+        return null;
+    }
+    var ids;
+    afficherLoader('Dépôt des pièces jointes…');
+    if (!(await statutInchange(etat.t.demandes, dem.id))) {
+        return null;
+    }
+    try {
+        ids = await deposerFichiers(fichiers);
+        await lireNomsPieces();
+    }
+    catch (e) {
+        masquerLoader();
+        afficherErreur('Les fichiers n\'ont pas été déposés. Réessayez.', e);
+        return null;
+    }
+    return ecrirePiecesJointes(dem, function (l) { return l.concat(ids); }, ids.length > 1 ? ids.length + ' pièces jointes ajoutées.' : 'Pièce jointe ajoutée.', prefixe);
+}
+async function retirerPieceJointe(dem, id, nom, prefixe) {
+    if (!peutJoindre(dem)) {
+        return null;
+    }
+    var ok = await confirmerAction('Retirer cette pièce jointe ?', '« ' + nom + ' » ne sera plus jointe à la demande ' + (dem.NUMERO || '') + '.', 'Retirer', { danger: true });
+    if (!ok) {
+        return null;
+    }
+    return ecrirePiecesJointes(dem, function (l) { return l.filter(function (x) { return x !== id; }); }, 'Pièce jointe retirée.', prefixe);
+}
+function champPiecesDemande() {
+    var b = _dem.b;
+    var deja = _dem.mode === 'modifier' && _dem.source ? _dem.source.PIECES_JOINTES.length : 0;
+    var f = creer('input', { classe: 'fr-upload', id: 'dPieces', attrs: { type: 'file', multiple: true, accept: ACCEPT_PIECES } });
+    f.addEventListener('change', function () {
+        var choisis = Array.prototype.slice.call(f.files || []);
+        b.pieces = b.pieces.concat(choisis.filter(fichierPieceValide));
+        b.piecesRefusees = choisis.filter(function (x) { return !fichierPieceValide(x); }).length;
+        rendreDemande('dPieces');
+    });
+    return creer('div', { classe: 'fr-upload-group bi-om' }, [creer('label', { classe: 'fr-label', attrs: { for: 'dPieces' } }, ['Pièces jointes (facultatif)', creer('span', { classe: 'fr-hint-text', texte: AIDE_PIECES })]), f,
+        b.piecesRefusees ? creer('p', { classe: 'fr-error-text', id: 'dPiecesErr', texte: pluriel(b.piecesRefusees, 'fichier écarté', 'fichiers écartés') + ' : PDF ou images seulement, fichiers non vides.' }) : null,
+        deja ? creer('p', { classe: 'w-mention', texte: (deja > 1 ? deja + ' pièces déjà jointes : elles sont gardées.' : 'Une pièce déjà jointe : elle est gardée.') }) : null,
+        b.pieces.length ? creer('ul', { classe: 'bi-pieces' }, b.pieces.map(function (x, k) {
+            return creer('li', { classe: 'bi-pieces__ligne' }, [creer('span', { classe: 'bi-piece', texte: x.name }), boutonLien('Retirer', function () { b.pieces.splice(k, 1); b.piecesRefusees = 0; rendreDemande('dPieces'); }, { id: 'dPiecesX' + k, aria: 'Retirer ' + x.name })]);
+        })) : null]);
 }
 function fichierPdfValide(f) { return !!f && (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) && f.size > 0 && f.size <= TAILLE_MAX_PDF; }
 async function deposerFichiers(fichiers) {
