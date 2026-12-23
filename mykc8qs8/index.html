@@ -195,7 +195,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.10';
+var VERSION_WIDGET = '1.2.11';
 var HOMOLOGUE = false;
 var TAILLE_MAX_SVG = 200000;
 var _loaderTimeout = null;
@@ -886,6 +886,7 @@ var SERVICES = [
     { cle: 'billets', traitement: { id: 'TRAITEMENT_WUITBILLETS', titre: '🔑 TRAITEMENT WUITBILLETS ⚡', nom: '📥 ✈️ Traiter les billets' }, widgets: ['WuitBillets'], codes: ['re0dlvuw'], motif: /billet/i, sorte: 'page', icone: 'suitcase-2-line', nomDefaut: '✈️ Demander un billet', titre: 'Demander un billet', court: 'Billets' },
     { cle: 'salles', traitement: { id: 'TRAITEMENT_WUITSALLES', titre: '🔑 TRAITEMENT WUITSALLES ⚡', nom: '📥 🚪 Traiter les réservations des salles' }, widgets: ['WuitSalles'], codes: ['x3sameh4'], motif: /salle/i, sorte: 'copie', icone: 'building-line', nomDefaut: '🚪 Réserver une salle', titre: 'Réserver une salle', court: 'Salles' },
     { cle: 'trajets', traitement: { id: 'TRAITEMENT_WUITVEHICULES', titre: '🔑 TRAITEMENT WUITVÉHICULES ⚡', nom: '📥 🚙 Traiter les trajets' }, widgets: ['WuitVéhicules'], codes: ['vh4k8tqz'], motif: /v[eé]hicule|trajet/i, sorte: 'page', icone: 'car-line', nomDefaut: '🚙 Demander un trajet', titre: 'Demander un trajet', court: 'Trajets' },
+    { cle: 'depannage', traitement: { id: 'TRAITEMENT_WUITDEPANNAGE', titre: '🔑 TRAITEMENT WUITDÉPANNAGE ⚡', nom: '📥 🔧 Traiter les dépannages' }, widgets: ['WuitDépannage'], codes: ['lekiwn1l'], motif: /d[eé]pannage/i, sorte: 'page', icone: 'home-4-line', nomDefaut: '🔧 Demander un dépannage', titre: 'Demander un dépannage', court: 'Dépannage' },
     { cle: 'faq', widgets: ['FAQ', 'faq'], codes: ['te59yctw'], motif: /faq/i, sorte: 'copie', icone: 'questionnaire-line', nomDefaut: '❓ FAQ', titre: 'FAQ', court: 'FAQ' }
 ];
 var UTILISATEURS = { widgets: ['Gestion des utilisateurs', 'utilisateurs'], codes: ['ek56ijhj'], motif: /utilisateur/i };
@@ -1189,6 +1190,11 @@ function carteTextes(r) {
         return { phrase: 'Un véhicule avec chauffeur' + (c.sansChauffeur !== false ? ' ou sans chauffeur' : '') + ', pour vous ou pour un collègue.',
             etapes: [t1, 'Dites qui voyage et combien de personnes' + (c.motifObligatoire === true ? ', et le motif du trajet' : '') + '.', t3] };
     }
+    if (cle === 'depannage') {
+        return { phrase: 'Plomberie, électricité, chauffage, serrurerie, menuiserie : un problème dans les bureaux du poste ou dans votre logement, pour vous ou pour un collègue.',
+            etapes: ['Choisissez le problème, les bureaux ou le logement, le lieu et l\'endroit précis.', 'Indiquez l\'urgence ; ajoutez une photo si vous le pouvez.'].concat(c.validationChef === true ? ['La demande passe d\'abord par la personne qui donne l\'accord pour votre service.'] : [])
+                .concat(['Suivez la demande ; quand elle est résolue, confirmez « C\'est réglé ».']) };
+    }
     return { phrase: 'Les réponses aux questions les plus fréquentes, et la possibilité de poser la vôtre.', etapes: [] };
 }
 function estUrlGestion() { return /[?&]page=gestion(&|$)/.test(location.search || ''); }
@@ -1426,19 +1432,74 @@ function majBandeauRole() {
 }
 
 var MES = {
-    achats: { table: 'DEMANDES_WUITACHATS', titre: 'Mes demandes', moi: function (l, m) { return l.EMAIL_DEMANDEUR === m.email || l.EMAIL_BENEFICIAIRE === m.email || l.CREE_PAR === m.email; },
+    achats: { table: 'DEMANDES_WUITACHATS', cleTable: 'lignes', signature: ['NUMERO', 'ARTICLE', 'HORS_CATALOGUE', 'QUANTITE', 'STATUT'], parDemande: true, titre: 'Mes demandes', moi: function (l, m) { return l.EMAIL_DEMANDEUR === m.email || l.EMAIL_BENEFICIAIRE === m.email || l.CREE_PAR === m.email; },
         enCours: function (l) { return ['À valider par le service', 'À valider par le chef de service', 'En attente de traitement', 'En cours de traitement SGA'].indexOf(l.STATUT) !== -1; },
-        libelle: function (l) { return l.DESCRIPTION || 'Demande'; }, detail: function (l) { return [l.NUMERO, typeof l.CREE_LE === 'number' ? 'demandée ' + (joursDepuis(l.CREE_LE) === 0 ? 'aujourd\'hui, ' : 'le ') + texteDate(l.CREE_LE) : ''].filter(Boolean).join(' · '); } },
-    billets: { table: 'DEMANDES_DE_DEPLACEMENT_WUITBILLETS', titre: 'Mes demandes', moi: function (l, m) { return l.EMAIL_DEMANDEUR === m.email || l.EMAIL_VOYAGEUR === m.email || l.CREE_PAR === m.email; },
+        libelle: function (l) { return l._n > 1 ? pluriel(l._n, 'article') : l.DESCRIPTION || 'Demande'; }, detail: function (l) { return [l.NUMERO, typeof l.CREE_LE === 'number' ? 'demandée ' + (joursDepuis(l.CREE_LE) === 0 ? 'aujourd\'hui, ' : 'le ') + texteDate(l.CREE_LE) : ''].filter(Boolean).join(' · '); } },
+    billets: { table: 'DEMANDES_WUITBILLETS', cleTable: 'demandes', signature: ['VOYAGEUR', 'DEMANDEUR', 'TYPE', 'DATE_ALLER', 'STATUT'], titre: 'Mes demandes', moi: function (l, m) { return l.EMAIL_DEMANDEUR === m.email || l.EMAIL_VOYAGEUR === m.email || l.CREE_PAR === m.email; },
         enCours: function (l) { return ['Billets émis', 'Refusée', 'Annulée'].indexOf(l.STATUT) === -1; }, action: function (l) { return l.STATUT === 'À compléter'; },
         libelle: function (l) { return [l.DEPART_ALLER, l.ARRIVEE_ALLER].filter(Boolean).join(' - ') || 'Déplacement'; }, detail: function (l) { return [l.NUMERO, l.TYPE, typeof l.DATE_ALLER === 'number' ? texteDate(l.DATE_ALLER, false, true) : ''].filter(Boolean).join(' · '); } },
-    trajets: { table: 'TRAJETS_WUITVEHICULES', titre: 'Mes trajets', prochain: true, moi: function (l, m) { return l.EMAIL_DEMANDEUR === m.email || l.EMAIL_BENEFICIAIRE === m.email || l.CREE_PAR === m.email; },
+    trajets: { table: 'TRAJETS_WUITVEHICULES', cleTable: 'trajets', signature: ['BENEFICIAIRE', 'ADRESSE_DESTINATION', 'DEPART', 'MOBILISATION', 'STATUT'], titre: 'Mes trajets', prochain: true, moi: function (l, m) { return l.EMAIL_DEMANDEUR === m.email || l.EMAIL_BENEFICIAIRE === m.email || l.CREE_PAR === m.email; },
         enCours: function (l, maint) { return ['En attente de traitement', 'En cours de traitement', 'Validée'].indexOf(l.STATUT) !== -1 && (typeof l.DEPART !== 'number' || l.DEPART >= maint); },
         libelle: function (l) { return l.ADRESSE_DESTINATION || 'Trajet'; }, detail: function (l) { return typeof l.DEPART === 'number' ? texteDate(l.DEPART, true) : ''; }, quand: 'DEPART' },
     salles: { table: 'RESERVATIONS_WUITSALLES', titre: 'Mes réservations', prochain: true, moi: function (l, m) { return l.CREE_PAR === m.email; },
         enCours: function (l, maint) { return ['Annulée', 'Refusée'].indexOf(l.STATUT) === -1 && typeof l.DEBUT === 'number' && l.DEBUT >= maint; },
-        libelle: function (l) { return l.OBJET || 'Réservation'; }, detail: function (l) { return typeof l.DEBUT === 'number' ? texteDate(l.DEBUT, true) : ''; }, quand: 'DEBUT' }
+        libelle: function (l) { return l.OBJET || 'Réservation'; }, detail: function (l) { return typeof l.DEBUT === 'number' ? texteDate(l.DEBUT, true) : ''; }, quand: 'DEBUT' },
+    depannage: { table: 'DEMANDES_WUITDEPANNAGE', cleTable: 'demandes', signature: ['NUMERO', 'CATEGORIE', 'TYPE_LIEU', 'ENDROIT', 'URGENCE', 'STATUT'], prefixe: /^DEMANDES_WUITDEPANNAGE/, titre: 'Mes demandes', lieux: true,
+        motAction: 'à confirmer', conseilAction: 'Ouvrez le service pour confirmer que c\'est réglé.',
+        moi: function (l, m) { return l.EMAIL_DEMANDEUR === m.email || l.EMAIL_BENEFICIAIRE === m.email; },
+        enCours: function (l) { return ['Close', 'Annulée', 'Refusée'].indexOf(l.STATUT) === -1; }, action: function (l) { return l.STATUT === 'Résolue'; },
+        libelle: function (l) { var x = (etat.mes && etat.mes.lieux) || {}; var lieu = l.TYPE_LIEU === 'Logement' ? (x.logements || {})[l.LOGEMENT] : (x.bureaux || {})[l.BUREAU]; return [l.CATEGORIE, lieu].filter(Boolean).join(' · ') || 'Dépannage'; },
+        detail: function (l) { return [l.NUMERO, typeof l.CREE_LE === 'number' ? 'demandée ' + (joursDepuis(l.CREE_LE) === 0 ? 'aujourd\'hui, ' : 'le ') + texteDate(l.CREE_LE) : ''].filter(Boolean).join(' · '); } }
 };
+function aColonnes(tid, cols) {
+    var l = (etat.meta.colonnes[tid] || []).map(function (c) { return c.colId; });
+    return cols.every(function (c) { return l.indexOf(c) !== -1; });
+}
+function tableDemandes(d, cle) {
+    if (!d.signature) {
+        return tableParPrefixe(d.table);
+    }
+    var ok = function (tid) { return tid && etat.meta.tables[tid] && (!d.prefixe || d.prefixe.test(tid.toUpperCase())) && aColonnes(tid, d.signature); };
+    var r = (etat.services || []).filter(function (x) { return x.def.cle === cle; })[0];
+    var noter = (cfgDe(r).tables || {})[d.cleTable];
+    if (ok(noter)) {
+        return noter;
+    }
+    var l = Object.keys(etat.meta.tables).filter(function (tid) { return tid.indexOf('_grist') !== 0 && ok(tid); });
+    l.sort(function (a, b) { return (a.toUpperCase().indexOf(d.table) === 0 ? 0 : 1) - (b.toUpperCase().indexOf(d.table) === 0 ? 0 : 1) || a.localeCompare(b, 'fr'); });
+    return l[0] || null;
+}
+async function lireLieux() {
+    var x = {};
+    var cles = { bureaux: 'BUREAUX_WUITDEPANNAGE', logements: 'LOGEMENTS_WUITDEPANNAGE' };
+    var ks = Object.keys(cles);
+    for (var i = 0; i < ks.length; i++) {
+        x[ks[i]] = {};
+        var t = tableParPrefixe(cles[ks[i]]);
+        if (!t) {
+            continue;
+        }
+        try {
+            lignesColonnes(await lireTable(t)).forEach(function (l) { x[ks[i]][l.id] = String(l.LIBELLE || '').trim(); });
+        }
+        catch (e) {
+            logSecurite('INFO', 'Lieux non lus : ' + ks[i], e);
+        }
+    }
+    return x;
+}
+function parDemande(lignes) {
+    var g = [], parCle = {};
+    lignes.slice().sort(function (a, b) { return a.id - b.id; }).forEach(function (l) {
+        var k = l.NUMERO ? 'N' + l.NUMERO : '#' + l.id;
+        if (!parCle[k]) {
+            parCle[k] = Object.assign({}, l, { _n: 0 });
+            g.push(parCle[k]);
+        }
+        parCle[k]._n++;
+    });
+    return g;
+}
 function idDuJeton(t) {
     try {
         var b = String(t || '').split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
@@ -1475,7 +1536,7 @@ async function lireMesDemandes() {
     var cles = Object.keys(MES);
     for (var i = 0; i < cles.length; i++) {
         var d = MES[cles[i]];
-        var tid = tableParPrefixe(d.table);
+        var tid = tableDemandes(d, cles[i]);
         if (!tid) {
             continue;
         }
@@ -1492,6 +1553,12 @@ async function lireMesDemandes() {
         } }); });
         var miennes = lignes.filter(function (l) { return d.moi(l, m); });
         var cours = miennes.filter(function (l) { return d.enCours(l, maint); });
+        if (d.parDemande) {
+            cours = parDemande(cours);
+        }
+        if (d.lieux && cours.length && !etat.mes.lieux) {
+            etat.mes.lieux = await lireLieux();
+        }
         if (d.quand) {
             cours.sort(function (a, b) { return (a[d.quand] || 0) - (b[d.quand] || 0); });
         }
@@ -1530,18 +1597,27 @@ function etiquetteMes(cle) {
         return null;
     }
     var n = x ? x.cours.length : 0, a = x ? x.actions.length : 0;
-    var texte = a ? pluriel(a, 'à compléter', 'à compléter') : n ? (MES[cle] && MES[cle].prochain ? n + ' à venir' : n + ' en cours') : 'Aucune demande en attente';
+    var mot = (MES[cle] && MES[cle].motAction) || 'à compléter';
+    var texte = a ? pluriel(a, mot, mot) : n ? (MES[cle] && MES[cle].prochain ? n + ' à venir' : n + ' en cours') : 'Aucune demande en attente';
     return creer('p', { classe: 'fr-badge fr-badge--sm fr-badge--no-icon a-carte__nb ' + (a ? 'fr-badge--warning' : n ? 'fr-badge--info' : 'fr-badge--success'), texte: texte });
 }
 function totauxMes() {
     if (!etat.mes || !etat.mes.connu) {
         return null;
     }
-    var s = etat.mes.services, n = 0, nb = 0, a = 0, prochaine = null;
+    var s = etat.mes.services, n = 0, nb = 0, prochaine = null, actions = [];
     Object.keys(s).forEach(function (k) {
         n += s[k].cours.length;
         nb += s[k].cours.length ? 1 : 0;
-        a += s[k].actions.length;
+        if (s[k].actions.length) {
+            var mot = (MES[k] && MES[k].motAction) || 'à compléter';
+            var x = actions.filter(function (y) { return y.mot === mot; })[0];
+            if (!x) {
+                x = { mot: mot, n: 0, conseil: (MES[k] && MES[k].conseilAction) || 'Ouvrez le service pour la compléter.' };
+                actions.push(x);
+            }
+            x.n += s[k].actions.length;
+        }
     });
     if (s.salles && s.salles.cours.length) {
         prochaine = s.salles.cours[0];
@@ -1550,9 +1626,9 @@ function totauxMes() {
         return null;
     }
     return creer('div', { classe: 'a-gtot' }, [
-        creer('p', { classe: 'a-gtot__c' }, [creer('strong', { texte: pluriel(n, 'demande en cours', 'demandes en cours') }), creer('span', { texte: nb > 1 ? 'dans ' + nb + ' services' : 'dans 1 service' })]),
-        a ? creer('p', { classe: 'a-gtot__c a-gtot__c--action' }, [creer('strong', { texte: pluriel(a, 'demande à compléter', 'demandes à compléter') }), creer('span', { texte: 'Ouvrez le service pour la compléter.' })]) : null,
-        prochaine ? creer('p', { classe: 'a-gtot__c' }, [creer('strong', { texte: 'Prochaine réservation' }), creer('span', { texte: texteDate(prochaine.DEBUT, true) + (prochaine.OBJET ? ', ' + prochaine.OBJET : '') })]) : null]);
+        creer('p', { classe: 'a-gtot__c' }, [creer('strong', { texte: pluriel(n, 'demande en cours', 'demandes en cours') }), creer('span', { texte: nb > 1 ? 'dans ' + nb + ' services' : 'dans 1 service' })])
+    ].concat(actions.map(function (x) { return creer('p', { classe: 'a-gtot__c a-gtot__c--action' }, [creer('strong', { texte: pluriel(x.n, 'demande ' + x.mot, 'demandes ' + x.mot) }), creer('span', { texte: x.conseil })]); })).concat([
+        prochaine ? creer('p', { classe: 'a-gtot__c' }, [creer('strong', { texte: 'Prochaine réservation' }), creer('span', { texte: texteDate(prochaine.DEBUT, true) + (prochaine.OBJET ? ', ' + prochaine.OBJET : '') })]) : null]));
 }
 
 document.getElementById('bandeauVersion').textContent = 'v' + VERSION_WIDGET;
