@@ -177,7 +177,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.0.12';
+var VERSION_WIDGET = '1.0.13';
 var HOMOLOGUE = false;
 var TAILLE_MAX_SVG = 200000;
 var _loaderTimeout = null;
@@ -855,6 +855,7 @@ var SERVICES = [
     { cle: 'billets', traitement: { id: 'TRAITEMENT_WUITBILLETS', titre: '🔑 TRAITEMENT WUITBILLETS ⚡', nom: '📥 ✈️ Traiter les billets' }, widgets: ['WuitBillets'], codes: ['re0dlvuw'], motif: /billet/i, sorte: 'page', icone: 'suitcase-2-line', nomDefaut: '✈️ Demander un billet', titre: 'Demander un billet', court: 'Billets' },
     { cle: 'salles', traitement: { id: 'TRAITEMENT_WUITSALLES', titre: '🔑 TRAITEMENT WUITSALLES ⚡', nom: '📥 🚪 Traiter les réservations des salles' }, widgets: ['WuitSalles'], codes: ['x3sameh4'], motif: /salle/i, sorte: 'copie', icone: 'building-line', nomDefaut: '🚪 Réserver une salle', titre: 'Réserver une salle', court: 'Salles' },
     { cle: 'trajets', traitement: { id: 'TRAITEMENT_WUITVEHICULES', titre: '🔑 TRAITEMENT WUITVÉHICULES ⚡', nom: '📥 🚙 Traiter les trajets' }, widgets: ['WuitVéhicules'], codes: ['vh4k8tqz'], motif: /v[eé]hicule|trajet/i, sorte: 'page', icone: 'car-line', nomDefaut: '🚙 Demander un trajet', titre: 'Demander un trajet', court: 'Trajets' },
+    { cle: 'depannage', traitement: { id: 'TRAITEMENT_WUITDEPANNAGE', titre: '🔑 TRAITEMENT WUITDÉPANNAGE ⚡', nom: '📥 🔧 Traiter les dépannages' }, widgets: ['WuitDépannage'], codes: ['lekiwn1l'], motif: /d[eé]pannage/i, sorte: 'page', icone: 'home-4-line', nomDefaut: '🔧 Demander un dépannage', titre: 'Demander un dépannage', court: 'Dépannage' },
     { cle: 'faq', widgets: ['FAQ', 'faq'], codes: ['te59yctw'], motif: /faq/i, sorte: 'copie', icone: 'questionnaire-line', nomDefaut: '❓ FAQ', titre: 'FAQ', court: 'FAQ' }
 ];
 var UTILISATEURS = { widgets: ['Gestion des utilisateurs', 'utilisateurs'], codes: ['ek56ijhj'], motif: /utilisateur/i };
@@ -1154,7 +1155,7 @@ var CLE_AIDE = 'wuitgestion:aide';
 var AIDE = {
     resume: 'WuitGestion est la page d\'accueil des gestionnaires : les demandes en attente de chaque service que vous gérez, et ce que vous avez à faire.',
     fonctions: ['Voir d\'un coup d\'œil ce qui attend dans vos services.', 'Retrouver les étapes du traitement, service par service.', 'Savoir dans quelle page traiter chaque demande.'],
-    avant: ['Vous voyez un service si vous en êtes gestionnaire (ou valideur des salles), ou si vous êtes chauffeur et que le poste a coché « Les chauffeurs gèrent aussi les trajets » : c\'est réglé par l\'administrateur dans la page Admin du document, « Les personnes et leurs rôles ».', 'Le texte du haut s\'écrit dans la page Admin du document, « Mot des gestionnaires ».'],
+    avant: ['Les demandes en attente sont comptées comme dans chaque outil : une demande d\'achats compte une fois, quel que soit le nombre d\'articles ; une demande à valider dans un service où personne ne valide vous revient.', 'Vous voyez un service si vous en êtes gestionnaire (ou valideur des salles). Un chauffeur qui doit gérer les trajets reçoit le rôle « Gestionnaire trajets » dans la page Admin du document, « Les personnes et leurs rôles ».', 'Le texte du haut s\'écrit dans la page Admin du document, « Mot des gestionnaires ».'],
     questions: [{ q: 'Un service n\'apparaît pas.', r: 'Vous n\'avez pas le rôle de gestionnaire de ce service, ou sa page de traitement n\'est pas encore créée.' }, { q: 'Comment ouvrir la page de traitement ?', r: 'Dans la liste des pages, à gauche, sous « 📥 Gestion des demandes ».' }]
 };
 function afficherVue(vue, garderFocus) {
@@ -1233,12 +1234,14 @@ function majBandeauRole() {
 }
 
 var GESTION = [
-    { cle: 'achats', emoji: '🛒', nom: 'Achats', table: 'DEMANDES_WUITACHATS', protection: 'TRAITEMENT_WUITACHATS', page: '📥 🛒 Traiter les achats',
+    { cle: 'achats', emoji: '🛒', nom: 'Achats', table: 'DEMANDES_WUITACHATS', cleTable: 'lignes', signature: ['NUMERO', 'ARTICLE', 'HORS_CATALOGUE', 'QUANTITE', 'STATUT'], parDemande: true,
+        valideur: { statuts: ['À valider par le service', 'À valider par le chef de service'], role: 'ROLE_ACHATS', personne: 'BENEFICIAIRE' }, protection: 'TRAITEMENT_WUITACHATS', page: '📥 🛒 Traiter les achats',
         attente: function (l) { return ['En attente de traitement', 'En cours de traitement SGA'].indexOf(l.STATUT) !== -1; },
-        titre: function (l) { return [l.NUMERO, l.DESCRIPTION].filter(Boolean).join(' · ') || 'Demande'; }, qui: 'DEMANDEUR', quand: 'CREE_LE', depuis: true,
+        titre: function (l, n) { return [l.NUMERO, n > 1 ? pluriel(n, 'article') : l.DESCRIPTION].filter(Boolean).join(' · ') || 'Demande'; }, qui: 'DEMANDEUR', quand: 'CREE_LE', depuis: true,
         etapes: ['Ouvrez « À traiter » : les demandes du catalogue, et celles hors catalogue déjà validées par leur service.', 'Servez depuis le stock, ou passez une commande fournisseur.', 'À la livraison, enregistrez la réception : le stock et les demandes se mettent à jour.', 'Quand les fournitures sont remises, « Marquer comme remise » : la commande passe dans « Terminées » chez le demandeur (sinon d\'elle-même 15 jours après sa validation).', 'Si vous refusez, donnez un motif : le demandeur le voit.'],
         details: ['« À commander » liste les articles sous leur seuil de stock et les achats hors catalogue à commander.', '« Commandes fournisseur » suit chaque commande jusqu\'à sa réception.', '« Le catalogue » se tient à jour dans la même page : nouveaux articles, seuils, fournisseurs.'] },
-    { cle: 'billets', emoji: '✈️', nom: 'Billets', table: 'DEMANDES_DE_DEPLACEMENT_WUITBILLETS', protection: 'TRAITEMENT_WUITBILLETS', page: '📥 ✈️ Traiter les billets',
+    { cle: 'billets', emoji: '✈️', nom: 'Billets', table: 'DEMANDES_WUITBILLETS', cleTable: 'demandes', signature: ['VOYAGEUR', 'DEMANDEUR', 'TYPE', 'DATE_ALLER', 'STATUT'],
+        valideur: { statuts: ['À valider'], role: 'ROLE', personne: 'VOYAGEUR' }, protection: 'TRAITEMENT_WUITBILLETS', page: '📥 ✈️ Traiter les billets',
         attente: function (l) { return ['À valoriser', 'Validée'].indexOf(l.STATUT) !== -1; },
         titre: function (l) { return [l.NUMERO, [l.DEPART_ALLER, l.ARRIVEE_ALLER].filter(Boolean).join(' - ')].filter(Boolean).join(' · ') || 'Demande'; }, qui: 'VOYAGEUR', quand: 'CREE_LE', depuis: true,
         etapes: ['Vérifiez la demande : dates, voyageurs, ordre de mission joint ou permanent.', 'Valorisez : prestations et coût prévisionnel, puis envoyez au valideur.', 'Après la validation, réservez et joignez les billets : la demande passe à « Billets émis ».'],
@@ -1248,19 +1251,67 @@ var GESTION = [
         titre: function (l) { return l.OBJET || 'Réservation'; }, qui: 'DEMANDEUR', quand: 'DEBUT', depuis: false,
         etapes: ['Ouvrez « Réservations à traiter » : validez ou refusez chaque demande, avec un motif en cas de refus.', 'Vérifiez le planning avant de valider un créneau qui en chevauche un autre.', 'Les annulations restent visibles, grisées, avec qui et quand : rien à faire, sauf prévenir si besoin.'],
         details: ['« Toutes les réservations » montre aussi les annulées et les refusées, avec qui et quand.', '« Les salles » rappelle la capacité et les équipements de chaque salle.'] },
-    { cle: 'trajets', emoji: '🚙', nom: 'Trajets', table: 'TRAJETS_WUITVEHICULES', protection: 'TRAITEMENT_WUITVEHICULES', page: '📥 🚙 Traiter les trajets',
+    { cle: 'trajets', emoji: '🚙', nom: 'Trajets', table: 'TRAJETS_WUITVEHICULES', cleTable: 'trajets', signature: ['BENEFICIAIRE', 'ADRESSE_DESTINATION', 'DEPART', 'MOBILISATION', 'STATUT'], protection: 'TRAITEMENT_WUITVEHICULES', page: '📥 🚙 Traiter les trajets',
         attente: function (l, maint) { return ['En attente de traitement', 'En cours de traitement'].indexOf(l.STATUT) !== -1 && (typeof l.DEPART !== 'number' || l.DEPART >= maint); },
         titre: function (l) { return [l.NUMERO, l.ADRESSE_DESTINATION].filter(Boolean).join(' · ') || 'Trajet'; }, qui: 'BENEFICIAIRE', quand: 'DEPART', depuis: false,
         etapes: ['Ouvrez « Trajets à traiter » : affectez un véhicule et, sauf pour un trajet « Sans chauffeur », un chauffeur. Vérifiez les temps avant et après la course proposés.', 'Regroupez les trajets proches quand le widget le propose.', 'Suivez le « Planning » et les « Échéances à surveiller » du parc.'],
-        details: ['Un chauffeur indisponible ou un véhicule en entretien n\'est pas proposé.', 'Les avis des passagers arrivent dans « Tous les trajets ».'] }
+        details: ['Un chauffeur indisponible ou un véhicule en entretien n\'est pas proposé.', 'Les avis des passagers arrivent dans « Tous les trajets ».'] },
+    { cle: 'depannage', emoji: '🔧', nom: 'Dépannage', table: 'DEMANDES_WUITDEPANNAGE', cleTable: 'demandes', signature: ['NUMERO', 'CATEGORIE', 'TYPE_LIEU', 'ENDROIT', 'URGENCE', 'STATUT'], prefixe: /^DEMANDES_WUITDEPANNAGE/,
+        valideur: { statuts: ['À valider par le service'], role: 'ROLE_DEPANNAGE', personne: 'BENEFICIAIRE', accord: true }, protection: 'TRAITEMENT_WUITDEPANNAGE', page: '📥 🔧 Traiter les dépannages',
+        attente: function (l) { return ['Nouvelle', 'Prise en charge', 'En attente d\'une entreprise'].indexOf(l.STATUT) !== -1; },
+        rang: function (l) { var u = { 'Bloquante': 0, 'Urgente': 1, 'Normale': 2 }[l.URGENCE]; return u === undefined ? 3 : u; },
+        titre: function (l) { return [l.NUMERO, l.CATEGORIE].filter(Boolean).join(' · ') || 'Demande'; }, qui: 'BENEFICIAIRE', quand: 'CREE_LE', depuis: true,
+        etapes: ['Ouvrez « À traiter » : les demandes rangées par urgence, puis par ancienneté.', '« Traiter » : qui intervient, l\'intervention prévue, le message au demandeur ; « Enregistrer » prend la demande en charge.', '« En attente d\'une entreprise » quand une entreprise doit intervenir.', '« Marquer comme résolue » : le demandeur confirme « C\'est réglé » (close) ou « Le problème continue » (retour dans « À traiter »).'],
+        details: ['Joignez devis et rapports dans « Pièces jointes du gestionnaire ».', '« Statistiques » : par catégorie, par lieu et par année.'] }
 ];
+var ROLES_VALIDEUR = ['Valideur', 'Chef de service', 'Valider les demandes de mon service'];
+function valeursListe(v) {
+    if (v === null || v === undefined || v === '') {
+        return [];
+    }
+    if (Array.isArray(v)) {
+        return v[0] === 'L' ? v.slice(1) : v.slice();
+    }
+    return [v];
+}
+function aColonnes(tid, cols) {
+    var l = (etat.meta.colonnes[tid] || []).map(function (c) { return c.colId; });
+    return cols.every(function (c) { return l.indexOf(c) !== -1; });
+}
+function tableDemandes(g) {
+    if (!g.signature) {
+        return tableParPrefixe(g.table);
+    }
+    var ok = function (tid) { return tid && etat.meta.tables[tid] && (!g.prefixe || g.prefixe.test(tid.toUpperCase())) && aColonnes(tid, g.signature); };
+    var noter = (cfgDe(serviceGestion(g.cle)).tables || {})[g.cleTable];
+    if (ok(noter)) {
+        return noter;
+    }
+    var l = Object.keys(etat.meta.tables).filter(function (tid) { return tid.indexOf('_grist') !== 0 && ok(tid); });
+    l.sort(function (a, b) { return (a.toUpperCase().indexOf(g.table) === 0 ? 0 : 1) - (b.toUpperCase().indexOf(g.table) === 0 ? 0 : 1) || a.localeCompare(b, 'fr'); });
+    return l[0] || null;
+}
+function revientAuGestionnaire(g, l, pers) {
+    var v = g.valideur;
+    if (!v || v.statuts.indexOf(l.STATUT) === -1) {
+        return false;
+    }
+    if (v.accord && cfgDe(serviceGestion(g.cle)).validationChef !== true) {
+        return true;
+    }
+    var p = pers.parId[l[v.personne]];
+    var s = p ? String(p.SERVICE || '').trim() : '';
+    return !s || !pers.lignes.some(function (x) { return x.INACTIF !== true && String(x.SERVICE || '').trim() === s && valeursListe(x[v.role]).some(function (r) { return ROLES_VALIDEUR.indexOf(r) !== -1; }); });
+}
 async function lireGestion() {
     etat.gestion = [];
     var noms = {};
+    var pers = { lignes: [], parId: {} };
     var tp = tableParPrefixe('PERSONNES_DU_POSTE');
     if (tp) {
         try {
-            lignesColonnes(await lireTable(tp)).forEach(function (p) { noms[p.id] = [p.PRENOM, p.NOM].filter(Boolean).join(' ') || p.EMAIL || ''; });
+            pers.lignes = lignesColonnes(await lireTable(tp));
+            pers.lignes.forEach(function (p) { noms[p.id] = [p.PRENOM, p.NOM].filter(Boolean).join(' ') || p.EMAIL || ''; pers.parId[p.id] = p; });
         }
         catch (e) {
             logSecurite('INFO', 'Personnes non lues', e);
@@ -1270,7 +1321,7 @@ async function lireGestion() {
     for (var i = 0; i < GESTION.length; i++) {
         var g = GESTION[i];
         var prot = tableParPrefixe(g.protection);
-        var tid = tableParPrefixe(g.table);
+        var tid = tableDemandes(g);
         if (!prot || !tid) {
             continue;
         }
@@ -1287,13 +1338,27 @@ async function lireGestion() {
         catch (e2) {
             logSecurite('INFO', 'Demandes non lues : ' + g.nom, e2);
         }
-        var att = lignes.filter(function (l) { return g.attente(l, maint); }).map(function (l) {
-            var q = l[g.qui];
-            return { titre: g.titre(l), qui: typeof q === 'number' ? noms[q] || '' : String(q || ''), quand: typeof l[g.quand] === 'number' && l[g.quand] > 0 ? l[g.quand] : null };
+        var retenues = lignes.filter(function (l) { return g.attente(l, maint) || revientAuGestionnaire(g, l, pers); });
+        var groupes = [], parCle = {};
+        retenues.sort(function (a, b) { return a.id - b.id; }).forEach(function (l) {
+            var k = g.parDemande && l.NUMERO ? 'N' + l.NUMERO : '#' + l.id;
+            if (!parCle[k]) {
+                parCle[k] = { l: l, n: 0, quand: null };
+                groupes.push(parCle[k]);
+            }
+            var x = parCle[k];
+            x.n++;
+            if (typeof l[g.quand] === 'number' && l[g.quand] > 0 && (x.quand === null || l[g.quand] < x.quand)) {
+                x.quand = l[g.quand];
+            }
+        });
+        var att = groupes.map(function (x) {
+            var q = x.l[g.qui];
+            return { titre: g.titre(x.l, x.n), qui: typeof q === 'number' ? noms[q] || '' : String(q || ''), quand: x.quand, rang: g.rang ? g.rang(x.l) : 0 };
         });
         att.sort(function (a, b) {
             var x = a.quand === null ? Infinity : a.quand, y = b.quand === null ? Infinity : b.quand;
-            return x < y ? -1 : (x > y ? 1 : 0);
+            return a.rang - b.rang || (x < y ? -1 : (x > y ? 1 : 0));
         });
         etat.gestion.push({ g: g, attente: att });
     }
@@ -1363,6 +1428,13 @@ function textesGestion(g) {
                 : ['Aucune réservation ne demande de validation : elles sont prises tout de suite.', 'Suivez l\'occupation des salles dans le planning.', annul],
             details: g.details
         };
+    }
+    if (g.cle === 'depannage') {
+        var etD = g.etapes.slice();
+        if (c.validationChef === true) {
+            etD[0] = 'Ouvrez « À traiter » : les demandes rangées par urgence, puis par ancienneté. Elles arrivent après l\'accord du service ; celles d\'un service où personne ne donne l\'accord arrivent directement.';
+        }
+        return { etapes: etD, details: (c.couts === true ? ['Saisissez le coût TTC dans la fiche : les statistiques le totalisent.'] : []).concat(g.details) };
     }
     if (g.cle === 'trajets') {
         return {
