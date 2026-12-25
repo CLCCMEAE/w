@@ -195,7 +195,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.2.11';
+var VERSION_WIDGET = '1.2.12';
 var HOMOLOGUE = false;
 var TAILLE_MAX_SVG = 200000;
 var _loaderTimeout = null;
@@ -1469,13 +1469,28 @@ function tableDemandes(d, cle) {
     l.sort(function (a, b) { return (a.toUpperCase().indexOf(d.table) === 0 ? 0 : 1) - (b.toUpperCase().indexOf(d.table) === 0 ? 0 : 1) || a.localeCompare(b, 'fr'); });
     return l[0] || null;
 }
+function tableLieux(dem, cle, colRef, motif) {
+    var ok = function (tid) { return tid && etat.meta.tables[tid] && motif.test(tid.toUpperCase()) && aColonnes(tid, ['LIBELLE', 'INACTIF']); };
+    var info = dem ? (etat.meta.colonnes[dem] || []).filter(function (c) { return c.colId === colRef; })[0] : null;
+    var m = info ? /^Ref:([A-Za-z_][A-Za-z0-9_]*)$/.exec(info.type) : null;
+    if (m && ok(m[1])) {
+        return m[1];
+    }
+    var r = (etat.services || []).filter(function (x) { return x.def.cle === 'depannage'; })[0];
+    var noter = (cfgDe(r).tables || {})[cle];
+    if (ok(noter)) {
+        return noter;
+    }
+    return Object.keys(etat.meta.tables).filter(ok).sort(function (a, b) { return a.localeCompare(b, 'fr'); })[0] || null;
+}
 async function lireLieux() {
     var x = {};
-    var cles = { bureaux: 'BUREAUX_WUITDEPANNAGE', logements: 'LOGEMENTS_WUITDEPANNAGE' };
+    var cles = { bureaux: ['BUREAU', /^BUREAUX_(DU_POSTE_)?WUITDEPANNAGE/], logements: ['LOGEMENT', /^LOGEMENTS_WUITDEPANNAGE/] };
     var ks = Object.keys(cles);
+    var dem = tableDemandes(MES.depannage, 'depannage');
     for (var i = 0; i < ks.length; i++) {
         x[ks[i]] = {};
-        var t = tableParPrefixe(cles[ks[i]]);
+        var t = tableLieux(dem, ks[i], cles[ks[i]][0], cles[ks[i]][1]);
         if (!t) {
             continue;
         }
