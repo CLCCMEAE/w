@@ -703,7 +703,7 @@
     <aside class="w-panneau-aide" id="wPanneauAide" role="complementary" aria-label="Guide d'utilisation" hidden></aside>
   </div>
 <script>'use strict';
-var VERSION_WIDGET = '1.0.0';
+var VERSION_WIDGET = '1.0.1';
 var ID_TRAITEMENT = 'TRAITEMENT_WUITDEPANNAGE', TITRE_TRAITEMENT = '🔑 TRAITEMENT WUITDÉPANNAGE ⚡', NOM_PAGE_TRAITEMENT = '📥 🔧 Traiter les dépannages';
 var SCENES_GESTION_SEULES = ['traiter', 'demandes', 'stats'];
 var SCENES_TRAITEMENT = ['traiter', 'demandes', 'stats'];
@@ -773,9 +773,9 @@ var DEF_TABLES = {
         description: 'Personnes du poste qui utilisent les outils de la série : une ligne par personne, avec son service et ses rôles.' },
     demandes: { id: 'DEMANDES_WUITDEPANNAGE', titre: '🔧 DEMANDES WUITDÉPANNAGE ⚡', signature: ['NUMERO', 'CATEGORIE', 'TYPE_LIEU', 'ENDROIT', 'URGENCE', 'STATUT'], prefixe: /^DEMANDES_WUITDEPANNAGE/,
         description: 'Demandes de dépannage aux services généraux : une ligne par demande, de l\'envoi à la confirmation du demandeur.' },
-    bureaux: { id: 'BUREAUX_WUITDEPANNAGE', titre: '🏢 BUREAUX DU POSTE WUITDÉPANNAGE ⚡', signature: ['LIBELLE', 'INACTIF'], prefixe: /^BUREAUX_WUITDEPANNAGE/,
+    bureaux: { id: 'BUREAUX_WUITDEPANNAGE', titre: '🏢 BUREAUX DU POSTE WUITDÉPANNAGE ⚡', signature: ['LIBELLE', 'INACTIF'], prefixe: /^BUREAUX_(DU_POSTE_)?WUITDEPANNAGE/, refDepuis: 'BUREAU',
         description: 'Lieux des bureaux du poste proposés aux agents (bâtiment, étage, aile) : l\'agent précise ensuite l\'endroit exact.' },
-    logements: { id: 'LOGEMENTS_WUITDEPANNAGE', titre: '🏠 LOGEMENTS WUITDÉPANNAGE ⚡', signature: ['LIBELLE', 'INACTIF'], prefixe: /^LOGEMENTS_WUITDEPANNAGE/,
+    logements: { id: 'LOGEMENTS_WUITDEPANNAGE', titre: '🏠 LOGEMENTS WUITDÉPANNAGE ⚡', signature: ['LIBELLE', 'INACTIF'], prefixe: /^LOGEMENTS_WUITDEPANNAGE/, refDepuis: 'LOGEMENT',
         description: 'Logements du poste proposés aux agents. Une demande sur un logement n\'est visible que du demandeur, du bénéficiaire et des gestionnaires.' }
 };
 function colonnesTables(ids) {
@@ -1048,12 +1048,21 @@ function trouverTableParSignature(k) {
     var def = DEF_TABLES[k];
     var noter = etat.cfg && etat.cfg.tables ? etat.cfg.tables[k] : null;
     var ok = function (tid) { return tid && etat.meta.tables[tid] && (!def.prefixe || def.prefixe.test(tid.toUpperCase())) && def.signature.every(function (c) { return infoColonne(tid, c); }); };
+    var visee = def.refDepuis ? tableVisee(trouverTableParSignature('demandes'), def.refDepuis) : null;
+    if (ok(visee)) {
+        return visee;
+    }
     if (ok(noter)) {
         return noter;
     }
     var l = Object.keys(etat.meta.tables).filter(function (tid) { return tid.indexOf('_grist') !== 0 && ok(tid); });
     l.sort(function (a, b) { return (a.toUpperCase().indexOf(def.id) === 0 ? 0 : 1) - (b.toUpperCase().indexOf(def.id) === 0 ? 0 : 1) || comparerTexte(a, b); });
     return l[0] || null;
+}
+function tableVisee(tid, colId) {
+    var info = tid ? infoColonne(tid, colId) : null;
+    var m = info ? /^Ref:([A-Za-z_][A-Za-z0-9_]*)$/.exec(info.type) : null;
+    return m ? m[1] : null;
 }
 function resoudreTables() {
     Object.keys(DEF_TABLES).forEach(function (k) { etat.t[k] = trouverTableParSignature(k); });
